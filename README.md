@@ -21,7 +21,7 @@ Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility wi
 
 ## Getting started
 
-1. Download **`Ghosties-DockAlign-BGFX.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+1. Download **`Ghosties-DockAlign-v1.0.0.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
 3. On the main screen, check **Lockbar width** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
