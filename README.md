@@ -1,2 +1,170 @@
-# Ghosties-VPX-DockAlign
-A lightweight VR cabinet alignment and control utility for Visual Pinball X. Align your virtual table using docked VR controllers, customize Arcade2TV-XR controls, and tune physical nudging and plunger input.
+# Ghostie's DockAlign
+
+**Line up your virtual pinball table with your physical Arcade2TV-XR cabinet in Visual Pinball VR.**
+
+I built DockAlign because I wanted to put my Quest controllers in their holders, press one button, and have the virtual flippers line up with my hands. I also wanted the table to stay the same size every time I did it.
+
+DockAlign uses the two tracked controllers to position and orient the table. You set the width once, so small differences in controller placement won't resize the cabinet. DockAlign also includes a live control map, button remapping, physical nudging, and support for the optional pull plunger.
+
+**Once you've enabled automatic alignment, you can close DockAlign.** Launch tables directly in VPX or through your usual frontend. When you're ready to line up the table, dock both controllers and tap the alignment button.
+
+![Ghostie's DockAlign showing cabinet setup, table measurements and optional VR launch controls](docs/images/alignment.png)
+
+## What you'll need
+
+- Windows x64 and a working PC VR setup that can already play a VPX table through OpenXR.
+- **Visual Pinball X 10.8.1 BGFX x64** with its matching scripts. Build **10.8.1.5436** is the verified build.
+- Two tracked VR controllers and fixed holders on the cabinet.
+- For the included control layout, the original **X-Arcade Arcade2TV-XR** connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
+
+Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility with those builds is unverified. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
+
+## Getting started
+
+1. Download **`Ghosties-DockAlign-BGFX.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
+3. On the main screen, check **Lockbar width** and select **Save alignment**. You can fine-tune the fit after playing a table.
+4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
+5. Choose **Save all** to apply the cabinet preset, including the plunger axis and nudge setup. Choose **Save buttons only** if you already have analog controls you want to keep.
+6. Open **Automatic alignment**, browse to the exact `VPinballX_BGFX64.exe` you use, and choose **Install or refresh**. This installs the VPX plugin and updates your standard VPX profile. DockAlign backs up the profile before changing it.
+
+If you have several VPX installations, repeat step 6 for each supported copy. The last installation you refresh is also the one DockAlign uses for **Save and play in VR**.
+
+### Align your first table
+
+1. Start PC VR and open a table in VPX. Close any in-game menus.
+2. Wake both controllers. Place the left controller in the left holder and the right controller in the right holder. Look toward the holders so both controllers are visible to the headset.
+3. Tap and release **L5**, the middle button in the middle row of the left bank. You can also click the **left VR thumbstick** once.
+4. Keep the controllers still. By default you'll hear a soft tap followed by a rising chime when the alignment locks. Check the virtual flipper positions against your hands.
+
+You can pick up the controllers after the chime. Repeat the alignment whenever you change tables or reset your VR room origin.
+
+**If a controller falls asleep**, DockAlign cancels the request when it loses tracking and keeps the previous alignment. Wake both controllers, put them back in the holders, and press alignment again. This prevents a cancelled request from aligning the table while you're holding the controllers. If the left controller is asleep, use L5 to send the request from the cabinet.
+
+<details>
+<summary>Change or mute the alignment sounds</summary>
+
+Open **Alignment sounds** to preview or change each cue independently. Missing tracking and timeouts have spoken reminders by default. The voice clips are included with the app and play offline. Choose **Off** for any cue you want to silence.
+
+![Alignment sound choices and preview buttons](docs/images/sounds.png)
+
+</details>
+
+## Fine-tune the fit
+
+DockAlign uses one cabinet calibration across all tables. The defaults fit my setup. Start with a familiar table, then check a few others before settling on your measurements. Table authors sometimes model cabinets and playfields at slightly different heights.
+
+| Setting | Default | What increasing it does |
+| --- | ---: | --- |
+| Lockbar width | 65 cm | Makes the entire virtual table larger |
+| Table right | 0 cm | Moves the table to your right |
+| Table away | −25 cm | Moves the table farther from you |
+| Raise player | −3 cm | Makes you feel taller by lowering the table |
+
+Measure the width across the front of the cabinet where your hands rest. The spacing between the controller holders can be different.
+
+If the virtual buttons are 4 cm too far away, subtract 4 from **Table away**. If the playfield feels too high, increase **Raise player**. Choose **Save alignment**, return to the table, and tap alignment again. You can make these adjustments while a table is running.
+
+## Cabinet controls
+
+![Live Arcade2TV-XR cabinet map with labeled sticks, linked buttons, nudge readings and plunger travel](docs/images/cabinet.png)
+
+Read the map from the player's side. **L** and **R** identify the two button banks. Each bank is numbered left to right, starting at the top.
+
+| Physical control | Default action |
+| --- | --- |
+| Left and right side buttons | Left and right flippers |
+| Top left Menu button or R7 | Coin 1 |
+| Top right button | Start game |
+| L1 / R1 | Left / right MagnaSave |
+| L5 | DockAlign |
+| L4 or R4 | Table up |
+| L7 | Table down |
+| L8 | VPX tweak menu |
+| R2 | Launch ball |
+| Right stick left / right | Exit game / toggle coin door |
+| R5 / R8 | Coin-door volume up / down on supported ROMs |
+| L2, R3, R6 | Unassigned |
+
+Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
+
+### Why some controls are linked
+
+In purple mode, several physical controls send identical signals to the PC. Each linked pair has a matching letter and color on the map. Changing either position changes both.
+
+- **Link A** pairs the left side flipper with L3.
+- **Link B** pairs the right side flipper with L6.
+- **Link C** pairs L4 with R4.
+
+The two Coin 1 buttons send independent signals. You can reassign either one separately.
+
+The sticks also share inputs with the cabinet hardware.
+
+- **Left stick and physical nudge** share the same X/Y axes. Nudge tuning affects both.
+- **Right stick up/down and the physical plunger** share Axis 5. Pulling down on the stick mimics pulling the rod. Cabinet nudging pauses while the rod is pulled.
+
+### Nudge and plunger tuning
+
+| Control | Starting settings |
+| --- | --- |
+| Nudge | Intent Sensor, 60% strength, 15% dead zone on both axes |
+| Nudge axes | 9.80665 m/s² unit scale, 0.85 limit, X normal, Y reversed |
+| Plunger | Axis 5, 0% dead zone, 1.00× travel scale, 100% travel limit |
+
+**Tune nudge** shows live input and recent peaks. Release the plunger, center the left stick, and tap the cabinet. If the ball moves too much, lower strength in small steps. **Save nudge** applies those changes independently.
+
+**Tune plunger** compares raw pull with the travel sent to VPX. If the meter moves backward, check **Reverse pull**. For a separate plunger device, use **Detect pull plunger** with the rod at rest, then pull and release it. Choose **Use settings**, then **Save all**. Launch behavior also depends on the table.
+
+To save plunger changes while keeping your current nudge setup, clear **Include nudge in Save all**. Clearing that box preserves your current nudge settings.
+
+## Troubleshooting
+
+<details>
+<summary>Do I have to launch tables through DockAlign?</summary>
+
+No. With automatic alignment installed, the plugin loads inside VPX. DockAlign can stay closed and nothing needs to start with Windows. You still choose when to align by pressing the button.
+
+The optional **Save and play in VR** button uses private copies of VPX settings in DockAlign's `settings` folder. Normal launches use the standard VPX profile. A frontend that supplies a different executable or custom INI may bypass your setup.
+
+</details>
+
+<details>
+<summary>Buttons work on the map but do nothing in VPX</summary>
+
+Close VPX and verify the executable under **Automatic alignment**. Choose **Install or refresh**, save your controls again, and reopen the table. Check for custom INI files or table overrides.
+
+If only **Coin 1** fails, check that VPX is loading the matching 10.8.1 PinMAME scripts. An older `VPMKeys.vbs` can still expect fixed keyboard codes. If you keep 10.8.0 for another launcher, keep its scripts in its own installation.
+
+</details>
+
+<details>
+<summary>How do I adjust backglass volume?</summary>
+
+On Williams WPC tables, push the right stick right to open the coin door. Outside the service menu, press R5 to raise ROM volume or R8 to lower it. Push right again to close the door.
+
+These are service buttons. Inside a menu they can change the selected setting. Other ROMs may behave differently. ROM volume can affect music, speech, and effects together. VPX master volume is available separately in the action editor.
+
+</details>
+
+<details>
+<summary>Alignment stopped working after an update</summary>
+
+Check **Automatic alignment** and `settings/alignment.log`. If you moved DockAlign or the VPX update removed its plugin, choose **Install or refresh** again.
+
+An eligible replacement executable gets its own compatibility choice. Use **Review build choice** to reconsider it. If tracking behaves incorrectly, disable the trial and return to a working build.
+
+</details>
+
+## Settings, backups and removal
+
+Automatic alignment installs files under `plugins/DockAlign` in the selected VPX folder. It updates `%APPDATA%\VPinballX\10.8\VPinballX.ini`. Other VPX installations sharing that file can see those control settings. Gamepad input remains active while the table runs, even if another window has focus.
+
+To turn off automatic alignment, close VPX and choose **Automatic alignment → Disable**. This keeps your controls. You can then remove the dedicated `plugins/DockAlign` folder from each installation.
+
+To roll back the shared settings, close VPX and DockAlign, back up the current INI, and restore the appropriate `settings/before-normal-*.ini` backup as `VPinballX.ini`. Restoring a whole file also reverses later edits. Keep DockAlign's `settings` folder if you want to retain your calibration and custom mappings.
+
+## Reporting an issue
+
+Please include your VPX build, headset and OpenXR runtime, cabinet mode, table name, and whether you launched directly or through DockAlign. For alignment issues, include the relevant lines from `settings/alignment.log`. Remove personal paths before posting.
+
+The download includes a longer guide in `Start here.txt` and build and test notes in `source/Verification.txt`.
