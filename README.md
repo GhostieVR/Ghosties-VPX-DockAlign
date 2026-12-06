@@ -19,9 +19,13 @@ DockAlign uses the two tracked controllers to position and orient the table. You
 
 Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility with those builds is unverified. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
+## Updating from v1.0.0
+
+Close VPX and DockAlign. Merge the contents of the new DockAlign folder into your existing folder, replacing matching files and keeping **settings**. For direct launches, run **Automatic alignment → Install or refresh** in each VPX installation. The updated plugin identifies the active table for distance calibration.
+
 ## Getting started
 
-1. Download **`Ghosties-DockAlign-v1.0.0.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+1. Download **`Ghosties-DockAlign-v1.1.0.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
 3. On the main screen, check **Lockbar width** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
@@ -49,6 +53,21 @@ Open **Alignment sounds** to preview or change each cue independently. Missing t
 ![Alignment sound choices and preview buttons](docs/images/sounds.png)
 
 </details>
+
+## Keep the position you found in VR
+
+Align once on a familiar table. Use **Virtual Reality Settings → View Offset** in VPX to adjust X, Y and Z. Your existing height buttons work too. Exit VPX completely without recentering again, then open DockAlign before starting another table.
+
+**Keep position** saves the changes shown on the main screen. Your next alignment uses them on every table. Ignore the offer if you only wanted a temporary adjustment.
+
+![Example showing changes to Table right, Table away and Raise player](docs/images/position.png)
+
+**Automatically save position changes** is off by default. Enable it before aligning to skip the review. A windowless helper waits for VPX to finish writing its settings. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
+
+DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Width stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
+
+To undo a change, enter the previous measurements and choose **Save alignment**. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
+
 
 ## Fine-tune the fit
 
@@ -168,3 +187,16 @@ To roll back the shared settings, close VPX and DockAlign, back up the current I
 Please include your VPX build, headset and OpenXR runtime, cabinet mode, table name, and whether you launched directly or through DockAlign. For alignment issues, include the relevant lines from `settings/alignment.log`. Remove personal paths before posting.
 
 The download includes a longer guide in `Start here.txt` and build and test notes in `source/Verification.txt`.
+
+## Building from source
+
+For a ready-to-run Windows copy, use the ZIP attached to the [latest release](https://github.com/GhostieVR/Ghosties-VPX-DockAlign/releases/latest).
+
+To build on Windows x64, install LLVM-MinGW x64 UCRT and the .NET Framework 4 compiler. Use the OpenXR headers in `third-party/include` from [VPX revision af26b2d93](https://github.com/vpinball/vpinball/tree/af26b2d9392b4c9ec3e3edff4bbd69562085a44c). Run this from the repository root in PowerShell, adjusting both paths.
+
+```powershell
+.\source\Build.ps1 -Compiler C:\llvm-mingw\bin\clang.exe -OpenXRInclude C:\vpinball-src\third-party\include
+```
+
+This creates `DockAlign.exe`, `layer/DockAlign.dll` and `plugin/DockAlignPlugin.dll`. Keep the supplied manifest, sounds and plugin configuration alongside them. See [verification notes](source/Verification.txt) for the Windows integration tests and their local VPX dependencies.
+
