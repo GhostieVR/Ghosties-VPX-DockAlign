@@ -58,6 +58,8 @@ sealed partial class DockAlign : Form {
     }
 
     static string Read(string text, string section, string key) {
+        string bom=Bytes.GetString(Encoding.UTF8.GetPreamble());
+        if(text.StartsWith(bom,StringComparison.Ordinal))text=text.Substring(bom.Length);
         bool inside = false;
         foreach (string raw in text.Split('\n')) {
             string line = raw.Trim();
@@ -326,6 +328,9 @@ sealed partial class DockAlign : Form {
         Add(manual,"Enter VPX offsets...",24,394,174,38);
         tips.SetToolTip(manual,"Optional while playing. After exiting VPX, DockAlign checks the last table for you.");
         manual.Click+=(s,e)=>Try(()=>{CaptureCalibration();ReviewPosition();});
+        var support=new Button();
+        Add(support,"Status and backups",207,394,174,38);
+        support.Click+=(s,e)=>{Try(StatusPanel);showState();};
         SetupCapture(tips);
         Add(new Label{BackColor=Line},"",24,572,540,1);
         Add(new Label{Font=heading},"Launch a table",24,588,320,32);

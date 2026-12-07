@@ -1,13 +1,15 @@
-Ghostie's DockAlign  |  Arcade2TV-XR  |  VPX BGFX for Windows x64
+﻿Ghostie's DockAlign  |  Arcade2TV-XR  |  VPX BGFX for Windows x64
 
 Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
 Updating from an earlier version
-Close VPX and DockAlign. Merge the new DockAlign folder into your existing folder and keep settings. Open Automatic alignment → Install or refresh for each VPX installation you use. This refresh is important when switching tables in the editor.
+Close VPX and DockAlign. Extract Ghosties-DockAlign-v1.4.0.zip and merge the DockAlign folder into your existing installation. Replace matching files and keep settings.
 
-Your saved position and controls carry over. The old lockbar measurement stays in the profile for compatibility. Table scale starts at 100%, even if your old width was 65 cm. Recenter once in each game. If you used R7 for a second Coin 1, existing mappings are preserved on upgrade. Clear that action in Controls and nudge if you no longer want it.
+Before opening a table, open DockAlign and choose Automatic alignment → Install or refresh for each VPX folder that uses the plugin. This replaces the older plugin inside VPX, which can crash build 6935. Refresh your usual installation last.
+
+Check Status and backups, then launch a table and align once. Existing calibration and control assignments carry over.
 
 Open DockAlign.exe. The home screen shows whether automatic alignment
 is on. Controls and nudge gives access to the map, button assignments and
@@ -54,12 +56,22 @@ Windows sound choices depend on your sound scheme.
 
 Compatibility after a VPX update
 
-The original 10.8.1.5436 executable is verified and runs as before.
-A different Windows x64 VPinballX_BGFX64.exe with Visual Pinball BGFX
-product information and version 10.8.1.5436 or newer is eligible for a
-trial. The first launch asks whether to try alignment. Yes enables it.
-No skips alignment. Cancel leaves the decision unchanged. A new executable
-fingerprint gets its own choice, shared by both launch paths.
+DockAlign supports the plugin interfaces used by VPX 10.8.1 BGFX x64
+builds 5436 and 6935. Eligible 10.8.1 updates start enabled. A saved
+Skip choice still applies. Newer version families ask once per executable.
+Build 6935 includes the VPX fix for weak physical launches on some tables.
+
+Status and backups
+Refresh checks the player, plugin, connected cabinet and mapped pull axes.
+Copy diagnostics puts the displayed report on the clipboard.
+
+Export settings saves alignment, scale, auto-save, sounds and controls to
+JSON. Save edits first. Review device identifiers before sharing the file.
+Close VPX to import. Include controls only for matching devices. This can
+replace other controller bindings in DockAlign and managed direct launches.
+Import clears pending position changes. Recenter after importing.
+Previous settings and original affected files are in settings/import-backups.
+See README.md for recovery and the scope of a settings transfer.
 
 To reconsider, open Automatic alignment, browse to that executable and
 choose Review build choice. Restart VPX after changing the choice. If

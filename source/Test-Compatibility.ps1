@@ -49,6 +49,9 @@ if($LASTEXITCODE){throw 'Runtime compilation failed'}
 '{"file_format_version":"1.0.0","runtime":{"library_path":".\\mock.dll"}}'|Set-Content "$dir/runtime.json" -Encoding ascii
 $loader='C:\vPinball\VisualPinball\openxr_loader64.dll'
 function RunHost($scenario){
+    # Each simulation ends by changing its calibration and writing a height lock.
+    '0.70 0.03 0.05 -0.02' | Set-Content "$dir/settings/cabinet.txt" -Encoding ascii
+    if(Test-Path "$dir/settings/height-lock.txt"){Remove-Item -LiteralPath "$dir/settings/height-lock.txt"}
     $p=New-Object Diagnostics.ProcessStartInfo
     $p.UseShellExecute=$false
     $p.FileName=$exe
@@ -56,7 +59,8 @@ function RunHost($scenario){
     $p.Arguments='"'+$loader+'" mock.dll plugin\DockAlignPlugin.dll'
     foreach($key in 'XR_API_LAYER_PATH','XR_ENABLE_API_LAYERS','DOCKALIGN_PROFILE','DOCKALIGN_LOG','DOCKALIGN_TRIAL','TEST_MISSING','TEST_PASSTHROUGH','TEST_SKIPPED'){$p.EnvironmentVariables.Remove($key)}
     $p.EnvironmentVariables['XR_RUNTIME_JSON']="$dir/runtime.json"
-    $p.EnvironmentVariables['TEST_NEWER']='1'
+    $p.EnvironmentVariables['TEST_VERSIONED_MESSAGES']='1'
+    if($scenario -ne 'sameSeries'){$p.EnvironmentVariables['TEST_NEWER']='1'}
     $p.EnvironmentVariables['DOCKALIGN_TABLE']=(Resolve-Path $Table).Path
     $width=$app.GetMethod('TableWidth',$flags).Invoke($null,@((Resolve-Path $Table).Path))
     $p.EnvironmentVariables['TEST_NATIVE_M']=($width/100).ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -77,11 +81,18 @@ if((Test-Path $real) -and (Get-FileHash $real).Hash -eq '0FADE422A9F6A0AEEFA7432
     if($check.Invoke($null,@($copy,0)) -ne 1){throw 'Verified build rejected'}
     $stream=[IO.File]::Open($copy,'Append')
     try{$stream.WriteByte(0)}finally{$stream.Dispose()}
-    if($check.Invoke($null,@($copy,0)) -ne 2){throw 'Changed fingerprint not detected'}
+    if($check.Invoke($null,@($copy,0)) -ne 3){throw 'Changed fingerprint not detected'}
     'PASS verified and changed copies of the 5436 executable'
 }
 HostBuild '10,8,0,2051' 'Visual Pinball BGFX'
 Expect 0
+RunHost skip
+HostBuild '10,8,1,6935' 'Visual Pinball BGFX'
+Expect 3
+RunHost sameSeries
+$decision="$dir/settings/compat-$((Get-FileHash $exe).Hash).txt"
+[IO.File]::WriteAllText($decision,'skip')
+Expect 4
 RunHost skip
 HostBuild '10,9,0,1' 'Unrelated product'
 Expect 0

@@ -31,7 +31,7 @@ sealed partial class DockAlign {
         switch(state){
             case 1:return "Verified";
             case 2:return "Untested · choice pending";
-            case 3:return "Untested · trial enabled";
+            case 3:return "Alignment enabled";
             case 4:return "Untested · alignment skipped";
             default:return "Unsupported or missing";
         }
@@ -188,9 +188,9 @@ sealed partial class DockAlign {
                 string status=state==0?"Alignment unavailable. Select a Windows x64 VPX BGFX executable from 10.8.1.5436 onward.":!installed || !EnabledForNormal()?"Automatic alignment is off for this installation.":
                     !PluginCurrent(folder)?"Refresh this installation to update its alignment plugin.":
                     state==1?"Automatic alignment is enabled for this installation.":
-                    state==3?"Automatic alignment is enabled as an unverified trial.":
+                    state==3?"Automatic alignment is enabled. Check Status and backups for device details.":
                     state==2?"VPX will ask before trying alignment with this build.":"This build will run without automatic alignment.";
-                info.Text=status+"\n\nInstall or refresh also selects this copy of VPX for Save and play in VR. Use the folder with matching 10.8.1 scripts. Newer builds require a one-time choice.\n\nClose VPX before installing. Disable affects the shared VPX profile and keeps your controls.";
+                info.Text=status+"\n\nInstall or refresh also selects this copy of VPX for Save and play in VR. Use the folder with matching 10.8.1 scripts. Later 10.8.1 builds start enabled. Other newer versions prompt once.\n\nClose VPX before installing. Disable affects the shared VPX profile and keeps your controls.";
             };
             review.Click+=(s,e)=>Try(()=>{Compatibility(path.Text,2);describe();});
             choose.Click+=(s,e)=>{using(var pick=new OpenFileDialog{InitialDirectory=folder,Filter="VPX BGFX|VPinballX_BGFX64.exe"}){

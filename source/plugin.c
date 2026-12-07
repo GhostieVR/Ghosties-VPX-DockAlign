@@ -84,6 +84,8 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     char decision[16]={0};
     if(f){fread(decision,1,sizeof(decision)-1,f);fclose(f);}
     int state=!strcmp(decision,"allow")?3:!strcmp(decision,"skip")?4:2;
+    // Compatible 10.8.1 updates start enabled. Respect explicit per-executable choices.
+    if(state==2 && ms==MAKELONG(8,10) && HIWORD(ls)==1)state=3;
     if(!ask || (ask==1 && state!=2))return state;
     StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u has not been verified with Ghostie's DockAlign.\n\n"
         L"Try VR alignment with this build? Tracking or table placement may be wrong if VPX changed its controller handling.\n\n"
@@ -124,13 +126,24 @@ typedef struct {const char *path;float width,height;} TableInfo;
 typedef struct {void *info;void (*table)(TableInfo*);} PlayerAPI;
 static const Messages *messages;
 static unsigned endpoint,startId;
+static bool versionedMessages;
+// ABI 1 prepends an int (padded to pointer alignment on Windows x64)
+// to both function tables. Legacy hosts start with a function pointer.
+typedef struct {int version; Messages functions;} MessagesV1;
+typedef struct {int version; PlayerAPI functions;} PlayerV1;
+static const PlayerAPI *queryPlayer(void){
+    const void *raw=NULL;
+    unsigned query=messages->id("VPX",versionedMessages?"GetAPI:1":"GetAPI");
+    messages->broadcast(endpoint,query,&raw);
+    messages->release(query);
+    if(!raw || !versionedMessages)return raw;
+    const PlayerV1 *api=raw;
+    return api->version==1 ? &api->functions : NULL;
+}
 static void started(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
     SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
-    PlayerAPI *player=NULL;
-    unsigned query=messages->id("VPX","GetAPI");
-    messages->broadcast(endpoint,query,&player);
-    messages->release(query);
+    const PlayerAPI *player=queryPlayer();
     if(!player || !player->table)return;
     TableInfo info={0};player->table(&info);
     static wchar_t table[N];
@@ -141,10 +154,22 @@ static void started(unsigned id,void *ctx,void *data){
             if(log){fputs("Active table identified for position capture.\n",log);fclose(log);}
         }
 }
-static void watchTable(unsigned session,const Messages *api){
+static void watchTable(unsigned session,const void *api){
     if(!api || messages)return;
-    messages=api;endpoint=session;
-    startId=messages->id("VPX","OnGameStart");
+    int version;
+    memcpy(&version,api,sizeof version);
+    versionedMessages=version==1;
+    if(versionedMessages){
+        messages=&((const MessagesV1*)api)->functions;
+    }else{
+        const Messages *legacy=api;
+        MEMORY_BASIC_INFORMATION region;
+        if(!VirtualQuery(legacy->endpoint,&region,sizeof region) ||
+           !(region.Protect & (PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY)))return;
+        messages=legacy;
+    }
+    endpoint=session;
+    startId=messages->id("VPX",versionedMessages?"OnGameStart:1":"OnGameStart");
     messages->subscribe(session,startId,started,NULL);
 }
 __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api) {

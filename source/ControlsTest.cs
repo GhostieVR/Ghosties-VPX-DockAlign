@@ -190,6 +190,7 @@ class ControlsTest {
             using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
                 Render(home,Path.Combine(args[2],"Ghosties-DockAlign.png"));
                 PreviewDialog(home,"Automatic",Path.Combine(args[2],"DockAlign-Compatibility.png"));
+                PreviewDialog(home,"StatusPanel",Path.Combine(args[2],"DockAlign-Status.png"));
                 PreviewDialog(home,"EditSounds",Path.Combine(args[2],"DockAlign-Alignment-Sounds.png"));
             }
             return;

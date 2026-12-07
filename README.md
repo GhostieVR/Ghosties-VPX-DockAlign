@@ -13,21 +13,23 @@ DockAlign uses the two tracked controllers to position and orient the table. Eac
 ## What you'll need
 
 - Windows x64 and a working PC VR setup that can already play a VPX table through OpenXR.
-- **Visual Pinball X 10.8.1 BGFX x64** with its matching scripts. Build **10.8.1.5436** is the verified build.
+- **Visual Pinball X 10.8.1 BGFX x64** with its matching scripts. Tested with builds **5436** and **6935**.
 - Two tracked VR controllers and fixed holders on the cabinet.
 - Alignment works with other cabinets that can hold the two controllers in a repeatable position. For the included control layout, the original **X-Arcade Arcade2TV-XR** connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
 
-Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility with those builds is unverified. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
+Later 10.8.1 BGFX builds enable alignment automatically unless you selected Skip. DockAlign detects both the original VPX messages and the versioned messages used by build 6935. Later version families prompt once per executable. Other builds have limited testing. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
 ## Updating from an earlier version
 
-Close VPX and DockAlign. Merge the new DockAlign folder into your existing folder and keep **settings**. Open **Automatic alignment → Install or refresh** for each VPX installation you use. This refresh is important when switching tables in the editor.
+Close VPX and DockAlign. Extract **Ghosties-DockAlign-v1.4.0.zip** and merge the DockAlign folder into your existing installation. Replace matching files and keep **settings**.
 
-Your saved position and controls carry over. The old lockbar measurement stays in the profile for compatibility. Table scale starts at **100%**, even if your old width was 65 cm. Recenter once in each game. If you used R7 for a second Coin 1, existing mappings are preserved on upgrade. Clear that action in **Controls and nudge** if you no longer want it.
+**Before opening a table**, open DockAlign and choose **Automatic alignment → Install or refresh** for each VPX folder that uses the plugin. This replaces the older plugin inside VPX, which can crash build 6935. Refresh your usual installation last.
+
+Check **Status and backups**, then launch a table and align once. Existing calibration and control assignments carry over.
 
 ## Getting started
 
-1. Download **`Ghosties-DockAlign-v1.3.0.zip`** from this repository's **Releases** section. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+1. Download **`Ghosties-DockAlign-v1.4.0.zip`** from this repository's **Releases** section. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
 3. On the main screen, leave **Table scale (%)** at **100** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
@@ -142,6 +144,22 @@ The sticks also share inputs with the cabinet hardware.
 
 To save plunger changes while keeping your current nudge setup, clear **Include nudge in Save all**. Clearing that box preserves your current nudge settings.
 
+## Status and backups
+
+Choose **Refresh** after connecting a controller or aligning a table.
+
+![VPX compatibility, cabinet, plunger mappings and last alignment](docs/images/status.png)
+
+- **Copy diagnostics** copies the displayed report to your clipboard. Review it before posting. It includes the last recorded alignment time and scale. It omits table names, paths, hardware IDs and raw logs.
+- **Export settings** writes saved offsets, scale, auto-save, sounds, learned inputs and controller mappings to JSON. Save edits first. Review the file before sharing because it contains device IDs and may include other controllers.
+- **Import settings** works with VPX closed. By default it restores alignment, auto-save and sounds. It replaces unsaved edits and clears pending position adjustments. Align again afterward.
+- Select **Include controller mappings** for matching hardware IDs. This replaces matching input entries, including other controllers, nudge and plunger settings. When DockAlign manages direct VPX launches it also updates that profile, using separate direct mappings if present. Check **Controls and nudge** after changing hardware.
+- Each import saves a dated folder under `settings/import-backups`. Import `previous.json` to reapply previous values. For manual recovery, close both programs and copy the original affected files back to `settings`. If present, `direct.ini` belongs at `%APPDATA%/VPinballX/10.8/VPinballX.ini`. Whole-file recovery reverses later edits. Remove newly imported presets you no longer want when rolling back manually.
+
+Install paths, per-table profiles, plugin installation and graphics settings stay local. Keep a full installation backup for those.
+
+The plunger rows show mapped axes on connected controllers. The Arcade2TV-XR shares its pull axis with the right stick. Try partial and full releases in a game to check launch strength. Build 6935 includes the [VPX mechanical plunger fix](https://github.com/vpinball/vpinball/issues/3632).
+
 ## Troubleshooting
 
 <details>
@@ -176,7 +194,7 @@ These are service buttons. Inside a menu they can change the selected setting. O
 
 Check **Automatic alignment** and `settings/alignment.log`. If you moved DockAlign or the VPX update removed its plugin, choose **Install or refresh** again.
 
-An eligible replacement executable gets its own compatibility choice. Use **Review build choice** to reconsider it. If tracking behaves incorrectly, disable the trial and return to a working build.
+Each replacement executable uses the default for its version family. Use **Review build choice** to reconsider it. If tracking behaves incorrectly, disable the trial and return to a working build.
 
 </details>
 
@@ -206,6 +224,8 @@ DockAlign stores comparison copies beside its private INIs with the suffix `.ups
 Click **Check for updates** in the main window. DockAlign contacts the public GitHub Releases API only when you click. It compares versions locally and offers to open the release page. It sends no table names or settings. GitHub receives normal connection information and the DockAlign version. Downloads and installation remain manual. If GitHub is unavailable, alignment still works offline.
 
 ## Reporting an issue
+
+Start with **Status and backups → Copy diagnostics**.
 
 Please include your VPX build, headset and OpenXR runtime, cabinet mode, table name, and whether you launched directly or through DockAlign. For alignment issues, include the relevant lines from `settings/alignment.log`. Remove personal paths before posting.
 

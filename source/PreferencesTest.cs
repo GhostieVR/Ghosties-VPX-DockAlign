@@ -14,6 +14,67 @@ sealed partial class DockAlign {
     static void SyncTest(string dst,string src) {
         var p=new LaunchProfile(dst,src,"70",false);p.Check();p.Save();
     }
+    static void TestTransfer(string dir){
+        Directory.CreateDirectory(Data);
+        string direct=Path.Combine(dir,"direct.ini");
+        string id="SDLJoy_0300fa675e0400008e0200003e037801_1";
+        string marker=Path.Combine(Data,id+".preset");
+        string signals=XR.SignalFile(id);
+        string scale=Path.Combine(Data,"scale-percent.txt");
+        string path=Path.Combine(dir,"transfer.json");
+        string privateText=Mark+"[Input]\r\nMapping.Plunger0.Position = "+id+";516;P;0;1;1\r\nPlungerSensorCount = 1\r\nMapping.LeftFlipper = Key;225\r\n[Player]\r\nPlungerRetract = 0\r\nSecret = private-value\r\n";
+        Write(Profile,"0.65 0.012 -0.25 0.118");
+        Write(scale,"104.5");
+        Write(AutoPath,"1");
+        Write(SoundSettings,"off tap voice warning");
+        Write(marker,id);
+        Write(signals,"lf=4\r\nrf=5\r\n");
+        Write(PrivateIni,privateText,Bytes);
+        Write(direct,"[Input]\r\nMapping.LeftFlipper = Key;50\r\n",Bytes);
+        ExportBackup(path,Snapshot(direct));
+        Expect(!File.ReadAllText(path).Contains("private-value"),"export excludes unrelated settings");
+        var b=ReadBackup(path);
+        Write(Profile,"0.65 0 0 0");
+        Write(scale,"90");
+        File.Delete(AutoPath);
+        File.Delete(marker);
+        File.Delete(signals);
+        Write(SoundSettings,"off off");
+        Write(PrivateIni,Mark+"[Input]\r\nMapping.LeftFlipper = Key;40\r\n[Player]\r\nAudio = local\r\n",Bytes);
+        Write(direct,"[Input]\r\nMapping.LeftFlipper = Key;41\r\n",Bytes);
+        Write(LockPath,"v3 134411541231743700 1 private 0 0 0 0 0.65 0 0 1\r\nexample.vpx\r\n");
+        string previous=RestoreBackup(b,false,direct);
+        Expect(ScalePercent(Data)==104.5m && Values(Profile)[3]==-11.8m && File.Exists(AutoPath),"position, sign, scale and auto-save restored");
+        Expect(!File.Exists(LockPath) && LastLock().Contains("2026"),"pending position cleared and alignment time retained");
+        Expect(ReadCues(SoundSettings).SequenceEqual(new[]{0,1,6,5}),"sound choices restored");
+        Expect(Raw(PrivateIni).Contains("Key;40") && Raw(direct).Contains("Key;41") && !File.Exists(marker),"optional controls skipped");
+        Expect(ReadBackup(Path.Combine(previous,"previous.json")).Scale==90 && File.Exists(Path.Combine(previous,"direct.ini"))==false,"alignment-only backup");
+        string saved=Raw(PrivateIni);
+        using(File.Open(direct,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            bool failed=false;
+            try{RestoreBackup(b,true,direct);}catch(IOException){failed=true;}
+            Expect(failed && Raw(PrivateIni)==saved && !File.Exists(marker),"failed direct write rolls back private settings and newly created files");
+        }
+        string backup=RestoreBackup(b,true,direct);
+        Expect(Raw(PrivateIni).StartsWith(Mark) && Raw(PrivateIni).Contains("Audio = local") && Raw(PrivateIni).Contains("Key;225") && Raw(direct).Contains("Key;50"),"independent direct and private bindings, BOM and unrelated preferences");
+        Expect(Raw(Path.Combine(backup,"VPinballX.ini"))==saved && File.ReadAllText(marker)==id && File.Exists(signals),"original bytes and controller presets");
+        RestoreBackup(b,true,direct);
+        Expect(Read(Raw(PrivateIni),"Input","Mapping.Plunger0.Position").StartsWith(id),"repeat restore retains plunger axis");
+        b.Presets.Add("../bad.preset",id);
+        bool rejected=false;
+        try{RestoreBackup(b,true,direct);}catch(InvalidDataException){rejected=true;}
+        Expect(rejected,"reject paths outside cabinet settings");
+        b=ReadBackup(path);
+        b.Inputs["Mapping.LeftFlipper"]="bad\n[Plugin.Test]";
+        rejected=false;
+        try{ValidateBackup(b);}catch(InvalidDataException){rejected=true;}
+        Expect(rejected,"reject injected INI sections");
+        b=ReadBackup(path);
+        b.Scale=0;
+        rejected=false;
+        try{ValidateBackup(b);}catch(InvalidDataException){rejected=true;}
+        Expect(rejected,"reject invalid scale");
+    }
     public static class PreferenceTests {
         public static void Main(string[] args) {
             const string flex="[Plugin.FlexDMD]\r\nEnable = 1\r\n";
@@ -62,6 +123,7 @@ sealed partial class DockAlign {
                 bool rejected=false;try{parse(bad);}catch(Exception){rejected=true;}
                 Expect(rejected,"reject invalid or unpublished release");
             }
+            TestTransfer(dir);
             if(args.Length>1 && args[1]=="live")Console.WriteLine("GitHub latest "+LatestRelease().Tag);
             Console.WriteLine(checks+" preference checks passed");
         }

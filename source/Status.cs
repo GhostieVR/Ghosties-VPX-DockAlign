@@ -1,0 +1,331 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+sealed partial class DockAlign {
+    [DataContract]
+    sealed class CabinetBackup {
+        [DataMember(IsRequired=true)] public int DockAlignFormat=1;
+        [DataMember(IsRequired=true)] public decimal[] Position;
+        [DataMember(IsRequired=true)] public decimal Scale;
+        [DataMember(IsRequired=true)] public bool AutoSave;
+        [DataMember(IsRequired=true)] public string[] Sounds;
+        [DataMember(IsRequired=true)] public Dictionary<string,string> Inputs;
+        [DataMember] public Dictionary<string,string> DirectInputs;
+        [DataMember(IsRequired=true)] public Dictionary<string,string> Presets;
+    }
+
+    static readonly Regex PresetName=new Regex(@"\A(?:SDLJoy_[a-f0-9]{32}_\d+\.preset|arcade2tv-xr-purple-v1-SDLJoy_[a-f0-9]{32}_\d+\.inputs)\z",RegexOptions.IgnoreCase);
+    static readonly Regex InputName=new Regex(@"\A(?:Mapping\.[a-z0-9_.-]+|Devices|PlungerSensorCount|NudgeSensorCount|Device\.[a-z0-9_.-]+\.(?:Type|NoAutoLayout))\z",RegexOptions.IgnoreCase);
+    static readonly string[] PlayerControls={"PlungerRetract","SimulatedPlumb"};
+    static string PrivateIni {get{return Path.Combine(Data,"VPinballX.ini");}}
+
+    static Dictionary<string,string> ControlValues(string ini){
+        var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        bool input=false;
+        foreach(string raw in ini.TrimStart('\ufeff').Replace(Bytes.GetString(Encoding.UTF8.GetPreamble()),"").Split('\n')){
+            string line=raw.Trim();
+            if(line.StartsWith("["))input=line.Equals("[Input]",StringComparison.OrdinalIgnoreCase);
+            int at=line.IndexOf('=');
+            if(!input || at<1)continue;
+            string key=line.Substring(0,at).Trim();
+            if(InputName.IsMatch(key))result[key]=line.Substring(at+1).Trim();
+        }
+        foreach(string key in PlayerControls){
+            string value=Read(ini,"Player",key);
+            if(value!="")result[key]=value;
+        }
+        return result;
+    }
+    static CabinetBackup Snapshot(string directPath){
+        var b=new CabinetBackup{
+            Position=File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-25,-3},
+            Scale=ScalePercent(Data),AutoSave=File.Exists(AutoPath),
+            Sounds=ReadCues(SoundSettings).Select(i=>CueKeys[i]).ToArray(),
+            Inputs=ControlValues(InitialSettings(PrivateIni)),
+            DirectInputs=directPath==null?null:ControlValues(InitialSettings(directPath)),
+            Presets=new Dictionary<string,string>()
+        };
+        if(Directory.Exists(Data))foreach(string path in Directory.GetFiles(Data)){
+            string name=Path.GetFileName(path);
+            if(PresetName.IsMatch(name))b.Presets.Add(name,File.ReadAllText(path));
+        }
+        ValidateBackup(b);
+        return b;
+    }
+    static void ValidateBackup(CabinetBackup b){
+        const string error="Invalid or unsupported DockAlign settings file.";
+        if(b==null || b.DockAlignFormat!=1 || b.Position==null || b.Position.Length!=4 ||
+           b.Position[0]<10 || b.Position[0]>150 || b.Position.Skip(1).Any(v=>v< -100 || v>100) ||
+           b.Scale<10 || b.Scale>200 || b.Sounds==null || b.Sounds.Length!=4 ||
+           b.Sounds.Any(v=>!CueKeys.Contains(v)) || b.Sounds.Take(2).Contains("voice") ||
+           b.Inputs==null || b.Presets==null)throw new InvalidDataException(error);
+        ValidateInputs(b.Inputs);
+        if(b.DirectInputs!=null)ValidateInputs(b.DirectInputs);
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var item in b.Presets){
+            if(!names.Add(item.Key) || !PresetName.IsMatch(item.Key) || item.Value==null || item.Value.Length>32768)
+                throw new InvalidDataException(error);
+            if(item.Key.EndsWith(".preset",StringComparison.OrdinalIgnoreCase)){
+                if(!Regex.IsMatch(item.Value.Trim(),@"\ASDLJoy_[0-9a-f]{32}_[1-9]\d*\z"))
+                    throw new InvalidDataException(error);
+                continue;
+            }
+            var ids=new HashSet<string>();
+            foreach(string line in item.Value.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
+                if(!Regex.IsMatch(line,@"\A[a-zA-Z0-9_]+=(?:@?\d{1,5}(?:;[ox];-?\d+(?:\.\d+)?)?)?\z") ||
+                   !ids.Add(line.Split('=')[0]))throw new InvalidDataException(error);
+            }
+        }
+    }
+    static void ValidateInputs(Dictionary<string,string> inputs){
+        const string error="Invalid VPX input settings.";
+        var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var item in inputs){
+            string value=item.Value;
+            if(!keys.Add(item.Key) || (!InputName.IsMatch(item.Key) && !PlayerControls.Contains(item.Key)) ||
+               value==null || value.Length>16384 || value.Any(char.IsControl) || value.Any(c=>c>255))
+                throw new InvalidDataException(error);
+            int count;
+            if(item.Key.EndsWith("SensorCount",StringComparison.OrdinalIgnoreCase) && value!="" &&
+               (!int.TryParse(value,out count) || count<0 || count>100))throw new InvalidDataException(error);
+            if(PlayerControls.Contains(item.Key) && value!="0" && value!="1")throw new InvalidDataException(error);
+        }
+    }
+    static void ExportBackup(string path,CabinetBackup b){
+        ValidateBackup(b);
+        using(var stream=new MemoryStream()){
+            new DataContractJsonSerializer(typeof(CabinetBackup)).WriteObject(stream,b);
+            if(stream.Length>2097152)throw new InvalidDataException("Settings exceed the 2 MB transfer limit.");
+            Write(path,Utf8.GetString(stream.ToArray()));
+        }
+    }
+    static CabinetBackup ReadBackup(string path){
+        using(var stream=File.OpenRead(path)){
+            if(stream.Length>2097152)throw new InvalidDataException("Settings exceed the 2 MB transfer limit.");
+            var b=(CabinetBackup)new DataContractJsonSerializer(typeof(CabinetBackup)).ReadObject(stream);
+            ValidateBackup(b);
+            return b;
+        }
+    }
+    static string ApplyInputs(string ini,Dictionary<string,string> inputs){
+        string bom=Bytes.GetString(Encoding.UTF8.GetPreamble());
+        bool marked=ini.StartsWith(bom,StringComparison.Ordinal);
+        if(marked)ini=ini.Substring(bom.Length);
+        foreach(var item in inputs)
+            ini=Put(ini,PlayerControls.Contains(item.Key)?"Player":"Input",item.Key,item.Value);
+        return (marked?bom:"")+ini;
+    }
+    static void ReplaceBytes(string path,byte[] content){
+        if(content==null){File.Delete(path);return;}
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            File.WriteAllBytes(temp,content);
+            if(File.Exists(path))File.Replace(temp,path,null);
+            else File.Move(temp,path);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    static byte[] Existing(string path){return File.Exists(path)?File.ReadAllBytes(path):null;}
+    static string RestoreBackup(CabinetBackup b,bool controls,string directPath){
+        ValidateBackup(b);
+        RequireClosed();
+        using(Guard()){
+            string folder=Path.Combine(Data,"import-backups",DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv));
+            Directory.CreateDirectory(folder);
+            ExportBackup(Path.Combine(folder,"previous.json"),Snapshot(directPath));
+            var pending=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
+            pending[Profile]=Utf8.GetBytes(String.Join(" ",b.Position.Select((v,i)=>(v/DisplayCentimetresPerMetre(i)).ToString(Inv))));
+            pending[Path.Combine(Data,"scale-percent.txt")]=Utf8.GetBytes(b.Scale.ToString(Inv));
+            pending[SoundSettings]=Utf8.GetBytes(String.Join(" ",b.Sounds));
+            pending[AutoPath]=b.AutoSave?Utf8.GetBytes(DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)):null;
+            // A previous table's pending offsets belong to the old calibration.
+            if(File.Exists(LockPath)){
+                pending[Path.Combine(Data,"last-lock-time.txt")]=Utf8.GetBytes(Alignment.Load().Token.ToString(Inv));
+                pending[LockPath]=null;
+            }
+            if(controls){
+                foreach(var item in b.Presets)pending[Path.Combine(Data,item.Key)]=Utf8.GetBytes(item.Value);
+                pending[PrivateIni]=Existing(PrivateIni);
+                if(directPath!=null)pending[directPath]=Existing(directPath);
+            }
+            var before=pending.Keys.ToDictionary(p=>p,Existing);
+            foreach(var item in before){
+                if(item.Value!=null)File.WriteAllBytes(Path.Combine(folder,item.Key==directPath?"direct.ini":Path.GetFileName(item.Key)),item.Value);
+                if(item.Key==PrivateIni || item.Key==directPath){
+                    string ini=item.Value==null?InitialSettings(item.Key):Bytes.GetString(item.Value);
+                    pending[item.Key]=Bytes.GetBytes(ApplyInputs(ini,item.Key==directPath && b.DirectInputs!=null?b.DirectInputs:b.Inputs));
+                }
+            }
+            RequireClosed();
+            var done=new Stack<string>();
+            try{
+                foreach(var item in pending){
+                    if(!System.Collections.StructuralComparisons.StructuralEqualityComparer.Equals(before[item.Key],Existing(item.Key)))
+                        throw new IOException("Settings changed during import. Please try again.");
+                    ReplaceBytes(item.Key,item.Value);
+                    done.Push(item.Key);
+                }
+            }catch{
+                bool failed=false;
+                foreach(string path in done)try{ReplaceBytes(path,before[path]);}catch{failed=true;}
+                if(failed)throw new IOException("Recovery was incomplete. Restore the original files from "+folder);
+                throw;
+            }
+            return folder;
+        }
+    }
+
+    static string LastLock(){
+        string previous=Path.Combine(Data,"last-lock-time.txt");
+        if(!File.Exists(LockPath) && !File.Exists(previous))return "No saved alignment yet";
+        long token=File.Exists(LockPath)?Alignment.Load().Token:long.Parse(File.ReadAllText(previous),Inv);
+        return DateTime.FromFileTimeUtc(token).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz",Inv);
+    }
+    static string PullStatus(string ini,List<Pad> pads){
+        int count;
+        int.TryParse(Read(ini,"Input","PlungerSensorCount"),out count);
+        var mapped=new List<string>();
+        for(int i=0;i<Math.Min(count,100);i++){
+            string[] fields=Read(ini,"Input","Mapping.Plunger"+i+".Position").Split(';');
+            if(fields.Length<2 || !fields[0].StartsWith("SDLJoy_"))continue;
+            int axis;
+            if(!int.TryParse(fields[1],out axis) || axis<512)continue;
+            var pad=pads.FirstOrDefault(p=>p.Id==fields[0]);
+            if(pad==null)continue;
+            IntPtr handle=SDL.SDL_OpenJoystick(pad.Number);
+            try{
+                bool available=handle!=IntPtr.Zero && axis-512<SDL.SDL_GetNumJoystickAxes(handle);
+                mapped.Add((pad.Model==null?"Controller":pad.Model.Name)+" axis "+(axis-511)+(available?" mapped":" unavailable"));
+            }finally{if(handle!=IntPtr.Zero)SDL.SDL_CloseJoystick(handle);}
+        }
+        return mapped.Count==0?"No connected joystick with a mapped pull axis":String.Join(", ",mapped);
+    }
+    static List<KeyValuePair<string,string>> Diagnostics(){
+        var rows=new List<KeyValuePair<string,string>>();
+        Action<string,string> add=(key,value)=>rows.Add(new KeyValuePair<string,string>(key,value));
+        add("DockAlign",AppVersion.ToString());
+        string exe=Path.Combine(Root,"VPinballX_BGFX64.exe");
+        try{
+            int state=Compatibility(exe,0);
+            string version=File.Exists(exe)?FileVersionInfo.GetVersionInfo(exe).FileVersion:"Executable missing";
+            add("VPX BGFX",version);
+            add("Compatibility",state==3?"Eligible for alignment":BuildLabel(state));
+            if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
+            if(!File.Exists(Profile))add("Setup","Save cabinet alignment before playing.");
+            if(!File.Exists(Path.Combine(Home,"layer","DockAlign.dll")) || !File.Exists(Path.Combine(Home,"layer","DockAlign.json")))
+                add("Alignment layer","Missing files. Reinstall the release package.");
+            bool separate=!String.Equals(Root,AutoRoot,StringComparison.OrdinalIgnoreCase);
+            if(separate){
+                add("Installation","Direct launches use a different VPX folder.");
+                state=Compatibility(Path.Combine(AutoRoot,"VPinballX_BGFX64.exe"),0);
+            }
+            bool installed=File.Exists(Path.Combine(Installed,"DockAlignPlugin.dll"));
+            add("Automatic plugin",!installed?"Missing. Install under Automatic alignment.":
+                !PluginCurrent(AutoRoot)?"Outdated. Choose Install or refresh before playing.":
+                !OwnsNormal()?"Disabled or linked elsewhere. Check Automatic alignment.":
+                state==1 || state==3?"Current and enabled":"Installed. Review build choice.");
+        }catch{add("Installation","Check the selected folder under Automatic alignment.");}
+        try{
+            SDL.Start();
+            try{
+                var pads=SDL.Devices();
+                var names=pads.Where(p=>p.Model!=null).Select(p=>p.Model.Name).ToArray();
+                add("Cabinet",names.Length==0?"No recognized main port":String.Join(", ",names));
+                add("Launcher plunger",PullStatus(InitialSettings(PrivateIni),pads));
+                if(OwnsNormal())add("Direct VPX plunger",PullStatus(InitialSettings(Normal),pads));
+            }finally{SDL.Stop();}
+        }catch{add("Controllers","Check VPX and SDL364.dll, then refresh.");}
+        try{add("Last alignment",LastLock());}catch{add("Last alignment","Unreadable record. Align again.");}
+        try{add("Saved scale",ScalePercent(Data).ToString(Inv)+"%");}catch{add("Saved scale","Check the saved scale file.");}
+        return rows;
+    }
+    void Transfer(bool import){
+        using(FileDialog picker=import?(FileDialog)new OpenFileDialog():new SaveFileDialog{FileName="DockAlign-settings.json"}){
+            picker.Filter="DockAlign settings (*.json)|*.json";
+            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+            if(!import){
+                if(!picker.FileName.EndsWith(".json",StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Choose a file ending in .json.");
+                using(Guard())ExportBackup(picker.FileName,Snapshot(OwnsNormal()?Normal:null));
+                Say("Saved settings exported to "+picker.FileName);
+                return;
+            }
+            var b=ReadBackup(picker.FileName);
+            bool direct=OwnsNormal();
+            bool includeControls;
+            using(var confirm=new Form{Text="Import DockAlign settings",Font=new Font("Segoe UI",10),
+                StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,280),
+                FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
+                var summary=new Label{Bounds=new Rectangle(20,20,460,82),Text=
+                    "Restore "+b.Scale+"% scale, cabinet offsets, sounds and auto-save ("+(b.AutoSave?"on":"off")+")? DockAlign backs up the current settings first. Import clears pending position changes and replaces unsaved edits."};
+                var include=new CheckBox{Bounds=new Rectangle(20,109,460,29),Text="Include controller mappings, nudge and plunger settings"};
+                var detail=new Label{Bounds=new Rectangle(20,141,460,65),ForeColor=Muted,Text=
+                    "Matching input entries for all devices will be replaced in "+(direct?"DockAlign and direct VPX launches.":"DockAlign.")+" For another cabinet, leave this unchecked unless device IDs match."};
+                var cancel=new Button{Text="Cancel",Bounds=new Rectangle(242,222,106,36),DialogResult=DialogResult.Cancel};
+                var apply=new Button{Text="Import",Bounds=new Rectangle(360,222,120,36),DialogResult=DialogResult.OK};
+                confirm.Controls.AddRange(new Control[]{summary,include,detail,cancel,apply});
+                confirm.CancelButton=cancel;
+                Style(confirm,apply);
+                if(confirm.ShowDialog(this)!=DialogResult.OK)return;
+                includeControls=include.Checked;
+            }
+            string folder=RestoreBackup(b,includeControls,direct?Normal:null);
+            displayed=Values(Profile);
+            for(int i=0;i<4;i++)measures[i].Value=displayed[i];
+            scalePercent.Value=b.Scale;
+            autoSave.Checked=b.AutoSave;
+            ReviewPosition();
+            Say("Settings imported. Align again. Backup saved under settings\\import-backups.");
+            MessageBox.Show(this,"Import complete. Align again in VPX.\n\nPrevious settings and original files are in "+folder,Brand);
+        }
+    }
+    void StatusPanel(){
+        using(var f=new Form{Text=Brand+"   /   Status and backups",Font=new Font("Segoe UI",10),
+            StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(600,590),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScroll=true}){
+            Banner(f,"Status and backups","VPX compatibility and cabinet settings",76);
+            var report=new Panel{AutoScroll=true,BackColor=Field};
+            report.SetBounds(22,94,556,260);
+            report.AccessibleName="Diagnostics";
+            f.Controls.Add(report);
+            var hint=new Label{ForeColor=Muted,Text="A mapped axis can be shared with a stick. Test the physical release in a table."};
+            hint.SetBounds(22,362,556,25);f.Controls.Add(hint);
+            Func<string,int,int,int,Button> button=(title,x,y,width)=>{
+                var btn=new Button{Text=title};btn.SetBounds(x,y,width,37);f.Controls.Add(btn);return btn;
+            };
+            var refresh=button("Refresh",22,395,112);
+            var copy=button("Copy diagnostics",144,395,177);
+            Action populate=()=>{
+                var rows=Diagnostics();
+                report.Tag=String.Join(Environment.NewLine,rows.Select(row=>row.Key+"  "+row.Value));
+                while(report.Controls.Count>0)report.Controls[0].Dispose();
+                int y=6;
+                foreach(var row in rows){
+                    int height=Math.Max(27,TextRenderer.MeasureText(row.Value,f.Font,new Size(350,0),TextFormatFlags.WordBreak).Height+8);
+                    report.Controls.Add(new Label{Text=row.Key,ForeColor=Muted,Bounds=new Rectangle(14,y,156,height),TextAlign=ContentAlignment.MiddleLeft});
+                    report.Controls.Add(new Label{Text=row.Value,UseMnemonic=false,ForeColor=Light,Bounds=new Rectangle(172,y,350,height),TextAlign=ContentAlignment.MiddleLeft});
+                    y+=height;
+                }
+                copy.Text="Copy diagnostics";
+            };
+            refresh.Click+=(s,e)=>Try(populate);
+            copy.Click+=(s,e)=>Try(()=>{Clipboard.SetText((string)report.Tag);copy.Text="Copied";});
+            var note=new Label{Text="Export saved alignment, sounds and input mappings. Close VPX before importing. You can skip controls when sharing with another cabinet."};
+            note.SetBounds(22,459,556,50);f.Controls.Add(note);
+            button("Export settings...",22,522,165).Click+=(s,e)=>Try(()=>Transfer(false));
+            button("Import settings...",197,522,165).Click+=(s,e)=>Try(()=>{Transfer(true);refresh.PerformClick();});
+            f.CancelButton=button("Close",466,522,112);
+            ((Button)f.CancelButton).DialogResult=DialogResult.Cancel;
+            Style(f,copy);
+            populate();
+            f.ShowDialog(this);
+        }
+    }
+}

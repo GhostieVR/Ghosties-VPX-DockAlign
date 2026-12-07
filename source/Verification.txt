@@ -1,3 +1,19 @@
+v1.4.0 compatibility, diagnostics and settings transfer
+
+Build with source/Build.ps1. Run Test-Preferences.ps1 with VPX closed.
+It exercises JSON transfer, independent launcher and direct inputs, optional
+controls, invalid input, stale capture removal and rollback on a locked file.
+Use separate PowerShell processes for the other tests described below.
+
+Windows x64 checks used VPX BGFX 5436 and 6935 with an isolated test table
+and simulated OpenXR runtime. Both loaded the plugin and identified the table.
+The synthetic tests cover both message layouts, reload, alignment, lost
+tracking, skip decisions and newer-version prompts. A cabinet user confirmed
+the 6935 compatibility repair before the new settings UI was packaged.
+The status panel reports mapped axes. Physical release force needs a game test.
+
+Earlier release notes follow.
+
 v1.3.0 scale verification
 Build first. Run Test-Scale.ps1 with -Compiler, -Standard and -Wide
 (two saved VPX paths, narrower first). This checks repeated table changes,

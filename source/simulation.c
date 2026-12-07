@@ -186,14 +186,24 @@ static void checkPulse(void) {
 // Exercise the plugin's real game-start callback, including an editor reload.
 typedef void (*Event)(unsigned,void*,void*);
 static Event onStart;
-static unsigned msgId(const char *group,const char *name){(void)group;return !strcmp(name,"OnGameStart")?1:2;}
+static unsigned msgId(const char *group,const char *name){
+    assert(!strcmp(group,"VPX"));
+    int versioned=getenv("TEST_VERSIONED_MESSAGES")!=NULL;
+    if(!strcmp(name,versioned?"OnGameStart:1":"OnGameStart"))return 1;
+    if(!strcmp(name,versioned?"GetAPI:1":"GetAPI"))return 2;
+    return 3;
+}
 static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){assert(id==1 && !onStart);onStart=cb;}
 static void unsub(unsigned id,Event cb,void *ctx){assert(id==1 && cb==onStart);onStart=NULL;}
 static char tablePath[131072];
 typedef struct {const char *path;float width,height;} MockInfo;
 static void tableInfo(MockInfo *t){t->path=tablePath;}
 static struct {void *info;void (*table)(MockInfo*);} mockPlayer={NULL,tableInfo};
-static void broadcast(unsigned endpoint,unsigned id,void *out){assert(id==2);*(void**)out=&mockPlayer;}
+static struct {int version; void *info;void (*table)(MockInfo*);} playerV1={1,NULL,tableInfo};
+static void broadcast(unsigned endpoint,unsigned id,void *out){
+    assert(id==2);
+    *(void**)out=getenv("TEST_VERSIONED_MESSAGES")?(void*)&playerV1:(void*)&mockPlayer;
+}
 static void releaseId(unsigned id){}
 static struct {
     void *endpoint,*info;
@@ -203,7 +213,14 @@ static struct {
     void (*broadcast)(unsigned,unsigned,void*);
     void *send;
     void (*release)(unsigned);
-} messages={NULL,NULL,msgId,sub,unsub,broadcast,NULL,releaseId};
+} messages={(void*)msgId,NULL,msgId,sub,unsub,broadcast,NULL,releaseId};
+static struct {int version; __typeof__(messages) functions;} messagesV1;
+static void *hostAPI(void){
+    if(!getenv("TEST_VERSIONED_MESSAGES"))return &messages;
+    messagesV1.version=1;
+    messagesV1.functions=messages;
+    return &messagesV1;
+}
 int main(int argc, char **argv) {
     assert(argc == 3 || argc == 4);
     HMODULE loader = LoadLibraryA(argv[1]), mock = LoadLibraryA(argv[2]);
@@ -213,7 +230,7 @@ int main(int argc, char **argv) {
         assert(plugin && GetProcAddress(plugin,"DockAlignPluginUnload"));
         void (*load)(unsigned,void*) = (void (*)(unsigned,void*))GetProcAddress(plugin,"DockAlignPluginLoad");
         assert(load);
-        load(1,&messages);
+        load(1,hostAPI());
         if(getenv("TEST_SKIPPED")){
             assert(!GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",NULL,0));
             puts("PASS skipped host left untouched");return 0;
@@ -223,10 +240,12 @@ int main(int argc, char **argv) {
         SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
         strcpy(tablePath,"first.vpx");
         assert(onStart);onStart(1,NULL,NULL);
+        wchar_t captured[32];
+        assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",captured,32)==9 && !wcscmp(captured,L"first.vpx"));
         void (*unload)(void)=(void (*)(void))GetProcAddress(plugin,"DockAlignPluginUnload");
         unload();
         assert(!onStart && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
-        load(2,&messages);
+        load(2,hostAPI());
         assert(WideCharToMultiByte(CP_UTF8,0,file,-1,tablePath,sizeof tablePath,NULL,NULL));
         assert(onStart);onStart(1,NULL,NULL);
         puts("PASS game-start table discovery after plugin reload");
