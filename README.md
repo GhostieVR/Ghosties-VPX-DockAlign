@@ -1,6 +1,6 @@
 # Ghostie's DockAlign
 
-**Line up your virtual pinball table with your physical Arcade2TV-XR cabinet in Visual Pinball VR.**
+**Line up your virtual pinball table with your physical cabinet in Visual Pinball VR.**
 
 I built DockAlign because I wanted to put my Quest controllers in their holders, press one button, and have the virtual flippers line up with my hands. I also wanted the table to stay the same size every time I did it.
 
@@ -15,9 +15,13 @@ DockAlign uses the two tracked controllers to position and orient the table. You
 - Windows x64 and a working PC VR setup that can already play a VPX table through OpenXR.
 - **Visual Pinball X 10.8.1 BGFX x64** with its matching scripts. Build **10.8.1.5436** is the verified build.
 - Two tracked VR controllers and fixed holders on the cabinet.
-- For the included control layout, the original **X-Arcade Arcade2TV-XR** connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
+- Alignment works with other cabinets that can hold the two controllers in a repeatable position. For the included control layout, the original **X-Arcade Arcade2TV-XR** connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
 
 Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility with those builds is unverified. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
+
+## Updating from v1.1.0
+
+Close VPX and DockAlign. Merge the Windows download into your existing DockAlign folder and keep **settings**. The native files are unchanged. Review conflicting settings on your next launcher session. Use **Check for updates** for future releases.
 
 ## Updating from v1.0.0
 
@@ -181,6 +185,23 @@ Automatic alignment installs files under `plugins/DockAlign` in the selected VPX
 To turn off automatic alignment, close VPX and choose **Automatic alignment → Disable**. This keeps your controls. You can then remove the dedicated `plugins/DockAlign` folder from each installation.
 
 To roll back the shared settings, close VPX and DockAlign, back up the current INI, and restore the appropriate `settings/before-normal-*.ini` backup as `VPinballX.ini`. Restoring a whole file also reverses later edits. Keep DockAlign's `settings` folder if you want to retain your calibration and custom mappings.
+
+### How launcher settings follow VPX
+
+**Save and play in VR** launches VPX with private global and table INIs. On each launch DockAlign compares normal VPX settings with the last copy it saw. A newly added table plugin setting can now reach a table you have already played.
+
+- Changes to shared preferences follow normal VPX when the private value still matches the previous normal value. Changes made only in the private profile stay there.
+- If both copies disagree about a changed value, check the rows you want from normal VPX. Leave rows unchecked to keep your private choices. Cancel stops the launch before the profiles are written.
+- On the first upgrade there is no history. DockAlign imports new keys, keeps private-only values and asks about differing existing values and private plugin overrides. Some numbers may simply use different decimal formatting.
+- Cabinet controls, alignment position and scale, DockAlign activation, editor preferences and recent history stay separate. Direct VPX launches continue to use their usual settings.
+
+The launcher reads the standard 10.8 global INI (falling back to the selected installation) and the table's matching INI (falling back to the folder INI). It cannot discover arbitrary custom profiles passed by other frontends. If a whole source file is missing, the private copy stays available. Removing a key inside an available file can clear an inherited override.
+
+DockAlign stores comparison copies beside its private INIs with the suffix `.upstream`. Keep these files private along with your settings. Before migration or a merge that changes an existing profile, DockAlign saves the prior INI under `settings/profile-backups`. To undo, close both programs, restore the matching private INI and its saved comparison copy if present. To review an older profile again, move its `.upstream` file aside. Your cabinet measurements live separately in `cabinet.txt`.
+
+### Checking for updates
+
+Click **Check for updates** in the main window. DockAlign contacts the public GitHub Releases API only when you click. It compares versions locally and offers to open the release page. It sends no table names or settings. GitHub receives normal connection information and the DockAlign version. Downloads and installation remain manual. If GitHub is unavailable, alignment still works offline.
 
 ## Reporting an issue
 

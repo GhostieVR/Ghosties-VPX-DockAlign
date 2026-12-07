@@ -1,3 +1,12 @@
+v1.2.0 launcher and update checks
+Run source/Test-Preferences.ps1 after building. Add -Live for an optional
+request to GitHub. The default tests use temporary INIs and offline release
+fixtures. Run Build-Test.ps1, Test-Auto.ps1 and Test-Compatibility.ps1 in
+separate PowerShell processes so the CLR loads the intended executable.
+The native plugin and layer are unchanged from v1.1.0. The Windows package
+retains those binaries. A local rebuild may produce different binary hashes.
+Plugin loading alone does not establish in-headset rendering.
+
 ﻿Ghostie's DockAlign
 
 v1.1.0 position capture

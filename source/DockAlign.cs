@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
@@ -132,12 +132,13 @@ sealed partial class DockAlign : Form {
         var folder = new DirectoryInfo(Path.GetDirectoryName(path));
         if (!File.Exists(side))
             side = Path.Combine(folder.FullName, folder.Name + ".ini");
-        string globalText = Prepare(InitialSettings(ini), width, true);
-        string src = File.Exists(local) ? local : side;
-        string tableText =
-            Prepare(File.Exists(src) ? Bytes.GetString(File.ReadAllBytes(src)) : "", width, false);
-        Write(ini, globalText, Bytes);
-        Write(local, tableText, Bytes);
+        string normal = new[] { Normal, Path.Combine(Root, "VPinballX.ini") }.FirstOrDefault(File.Exists);
+        var shared = new LaunchProfile(ini, normal, width, true);
+        var tableProfile = new LaunchProfile(local, File.Exists(side) ? side : null, width, false);
+        shared.Check();
+        tableProfile.Check();
+        shared.Save();
+        tableProfile.Save();
         var start = new ProcessStartInfo(exe, "-Ini \"" + ini + "\" -TableIni \"" + local + "\" -Play \"" +
                                                   path + "\"");
         start.UseShellExecute = false;
@@ -186,7 +187,9 @@ sealed partial class DockAlign : Form {
         if (!File.Exists(selected))
             return;
         SaveProfile();
-        var start = Configure(selected, Data, measures[0].Value.ToString(Inv));
+        ProcessStartInfo start;
+        try { start = Configure(selected, Data, measures[0].Value.ToString(Inv)); }
+        catch (OperationCanceledException) { return; }
         Write(Last, selected);
         Write(Log, "");
         lastMessage = "";
@@ -230,7 +233,7 @@ sealed partial class DockAlign : Form {
         ClientSize=new Size(590,Math.Min(770,Screen.FromControl(this).WorkingArea.Height-70));
         AutoScroll=true;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
-        Banner(this,Brand,"Arcade2TV-XR    /    VPX BGFX",84);
+        AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    Arcade2TV-XR    /    VPX BGFX",84,178));
         var heading=new Font("Segoe UI",13,FontStyle.Bold);
         Add(new Label{Font=heading},"Cabinet setup",24,102,245,32);
         var indicator=new Label{TextAlign=ContentAlignment.MiddleCenter};

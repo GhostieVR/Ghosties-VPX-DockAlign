@@ -1,5 +1,8 @@
 Ghostie's DockAlign  |  Arcade2TV-XR  |  VPX BGFX for Windows x64
 
+Updating from v1.1.0? Close VPX and DockAlign, merge the new files into
+your existing folder and keep settings. The native files are unchanged.
+
 Updating from v1.0.0? Close VPX and DockAlign. Merge the extracted files
 into your existing folder and keep settings. For direct launches, use
 Automatic alignment > Install or refresh in every VPX installation.
@@ -371,12 +374,19 @@ its documented manifest switch. The selected OpenXR runtime is inherited.
 This is a precaution based on a simulated runtime interaction. Compatibility
 with your actual streaming and headset setup still needs a physical test.
 
-On first use it copies the global VPX INI and each selected table's INI, if
-present, into settings beside the utility. VPX receives those private paths
-through -Ini and -TableIni. Changes made in these copies persist separately.
-Normal VPX data such as ROM state, scores, plugins and logs can still be shared.
-The cabinet profile and latest alignment log also live under settings.
+How launcher settings follow VPX
 
-Automatic mode is independent of the private launcher settings.
-To refresh all copied preferences, close DockAlign and rename its settings
-folder before opening it again. Keep cabinet.txt if you want to reuse the fit.
+Save and play in VR launches VPX with private global and table INIs. On each launch DockAlign compares normal VPX settings with the last copy it saw. A newly added table plugin setting can now reach a table you have already played.
+
+- Changes to shared preferences follow normal VPX when the private value still matches the previous normal value. Changes made only in the private profile stay there.
+- If both copies disagree about a changed value, check the rows you want from normal VPX. Leave rows unchecked to keep your private choices. Cancel stops the launch before the profiles are written.
+- On the first upgrade there is no history. DockAlign imports new keys, keeps private-only values and asks about differing existing values and private plugin overrides. Some numbers may simply use different decimal formatting.
+- Cabinet controls, alignment position and scale, DockAlign activation, editor preferences and recent history stay separate. Direct VPX launches continue to use their usual settings.
+
+The launcher reads the standard 10.8 global INI (falling back to the selected installation) and the table's matching INI (falling back to the folder INI). It cannot discover arbitrary custom profiles passed by other frontends. If a whole source file is missing, the private copy stays available. Removing a key inside an available file can clear an inherited override.
+
+DockAlign stores comparison copies beside its private INIs with the suffix .upstream. Keep these files private along with your settings. Before migration or a merge that changes an existing profile, DockAlign saves the prior INI under settings/profile-backups. To undo, close both programs, restore the matching private INI and its saved comparison copy if present. To review an older profile again, move its .upstream file aside. Your cabinet measurements live separately in cabinet.txt.
+
+Checking for updates
+
+Click Check for updates in the main window. DockAlign contacts the public GitHub Releases API only when you click. It compares versions locally and offers to open the release page. It sends no table names or settings. GitHub receives normal connection information and the DockAlign version. Downloads and installation remain manual. If GitHub is unavailable, alignment still works offline.
