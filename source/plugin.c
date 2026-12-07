@@ -141,9 +141,19 @@ static void started(unsigned id,void *ctx,void *data){
             if(log){fputs("Active table identified for position capture.\n",log);fclose(log);}
         }
 }
+static void watchTable(unsigned session,const Messages *api){
+    if(!api || messages)return;
+    messages=api;endpoint=session;
+    startId=messages->id("VPX","OnGameStart");
+    messages->subscribe(session,startId,started,NULL);
+}
 __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api) {
     (void)session; (void)api;
-    if(GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",value,N))return;
+    if(GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",value,N)){
+        // VPX can unload and reload plugins between games in one editor process.
+        if(GetEnvironmentVariableW(L"DOCKALIGN_NATIVE",value,N))watchTable(session,api);
+        return;
+    }
     DWORD len=GetModuleFileNameW(NULL,value,N);
     if(!len || len>=N || !wcsrchr(value,L'\\') ||
        _wcsicmp(wcsrchr(value,L'\\')+1,L"VPinballX_BGFX64.exe"))return;
@@ -184,11 +194,7 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
     HMODULE sdl=GetModuleHandleW(L"SDL364.dll");
     Hint set=sdl?(Hint)GetProcAddress(sdl,"SDL_SetHintWithPriority"):NULL;
     if(set) set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS","1",2);
-    if(api && !messages){
-        messages=api;endpoint=session;
-        startId=messages->id("VPX","OnGameStart");
-        messages->subscribe(session,startId,started,NULL);
-    }
+    watchTable(session,api);
     f=_wfopen(logFile,L"a");
     if(f){fprintf(f,"Automatic DockAlign enabled in VPX (PID %lu).\n",GetCurrentProcessId()); fclose(f);}
 }

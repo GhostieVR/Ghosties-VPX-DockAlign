@@ -1,17 +1,19 @@
 Ghostie's DockAlign  |  Arcade2TV-XR  |  VPX BGFX for Windows x64
 
-Updating from v1.1.0? Close VPX and DockAlign, merge the new files into
-your existing folder and keep settings. The native files are unchanged.
+Recommended location
+Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
+Another permanent writable location works too.
 
-Updating from v1.0.0? Close VPX and DockAlign. Merge the extracted files
-into your existing folder and keep settings. For direct launches, use
-Automatic alignment > Install or refresh in every VPX installation.
+Updating from an earlier version
+Close VPX and DockAlign. Merge the new DockAlign folder into your existing folder and keep settings. Open Automatic alignment → Install or refresh for each VPX installation you use. This refresh is important when switching tables in the editor.
+
+Your saved position and controls carry over. The old lockbar measurement stays in the profile for compatibility. Table scale starts at 100%, even if your old width was 65 cm. Recenter once in each game. If you used R7 for a second Coin 1, existing mappings are preserved on upgrade. Clear that action in Controls and nudge if you no longer want it.
 
 Open DockAlign.exe. The home screen shows whether automatic alignment
 is on. Controls and nudge gives access to the map, button assignments and
-sensor settings. Save alignment stores the table size and offsets.
+sensor settings. Save alignment stores your scale percentage and offsets.
 
-New installations start with a 65 cm lockbar, Table right at 0 cm,
+New installations start with 100% scale, Table right at 0 cm,
 Table away at -25 cm and Raise player at -3 cm. This brings the table
 25 cm closer and raises it 3 cm relative to the dock midpoint. Adjust
 these values for your cabinet. Existing saved measurements take priority.
@@ -142,7 +144,7 @@ The wired Solo preset shows three linked groups.
   Button 6     SR and L6     Right flipper
   Button 1     L4 and R4     Table up
 
-TL (Menu, displayed as Button 11) and R7 add Coin 1 independently.
+TL (Menu, displayed as Button 11) adds Coin 1. R7 is free on new profiles.
 L2 (Button 4), R3 (Button 9) and R6 (Button 10) are unassigned by
 default. Click any of them to choose an action.
 Press a button to light up every position sharing its signal. Changing
@@ -252,10 +254,7 @@ First headset test
 
 1. Connect the headset for PC VR as usual. Run DockAlign.exe normally.
    Keep the layer folder beside it. No installer or registry setup is needed.
-2. Set Lockbar width to the virtual cabinet width you want, in centimeters.
-   The starting width is 65 cm. For physical alignment, measure across
-   the outside edges of the cabinet where your hands rest. The distance between
-   the controller holders can be different.
+2. Leave Table scale (%) at 100 for the size saved by the table author.
 3. Choose a familiar VR table and click Save and play in VR. You can also drop
    a .vpx onto the window, or onto DockAlign.exe to play it directly.
 4. Wait for Ready in the utility. Wake both controllers, dock left on the left
@@ -312,11 +311,11 @@ Raise player changes your height relative to the table. Add 3 cm to feel
 Existing alignments stay in place. An old Move up value of -5 now appears
 as +5 in Raise player. The saved file still stores the table offset.
 Choose Save alignment, return to the game and tap alignment again.
-Only change width when you want the whole cabinet resized.
-For a slightly smaller table, try 64.0 cm from 65.0 cm (1.5% smaller).
-The arrows adjust width by 1 mm. Keep the offsets unchanged, click Save
-alignment, then dock and tap alignment again. Compare both side rails from
-your playing position. Return to the previous width to undo the change.
+At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
+
+To resize every table proportionally, change Table scale (%), click Save alignment and align again. Try 95 for smaller or 105 for larger. Return to 100 for native size. The percentage is shared and accepts 10 to 200. Position auto-save leaves it alone.
+
+With a direct VPX launch, the previous VPX size may appear until you align. Save and play in VR also sets the initial width in the private table profile. DockAlign reads the saved playfield bounds, adds the same 2.25 inches of cabinet allowance as VPX and applies your percentage. It leaves the table file untouched. If the saved bounds are unavailable, alignment stops and records the problem in settings/alignment.log. Save editor changes and reload before aligning. Use the standard VPX profiles or the supported INI arguments. If you change the VPX controller width ratio during play, save and reload before aligning.
 
 The profile is shared across tables. Each alignment uses the current dock
 height and direction, plus your saved offsets. VPX still determines the
@@ -341,7 +340,7 @@ if both calculated endpoints move less than 15 mm and the saved profile
 is unchanged, it reuses the last lock to reduce small tracking shifts.
 Changing any measurement bypasses this tolerance.
 It averages positions, levels the cabinet, applies your offsets and gives VPX
-one pair of points at your chosen width. Afterward it withholds further grip
+one pair of points calculated for this table and your chosen percentage. Afterward it withholds further grip
 updates from this build's alignment routine. It issues a second click and
 release internally on the VPX OpenXR left-stick action to end the toggle.
 The normal headset view goes through unchanged. Locked means the layer

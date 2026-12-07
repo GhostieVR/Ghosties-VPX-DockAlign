@@ -130,7 +130,9 @@ class ControlsTest {
             pose(-.75m,3,-5);review();pose(2.25m,-2,1);keep.PerformClick();
             Check(File.ReadAllText(profile)==original,"stale preview");
             pose(-.75m,3,-5);review();keep.PerformClick();
-            Check(fields.Select(f=>f.Value).SequenceEqual(new decimal[]{65,2.5m,-22,2}),"three displayed axes and fixed width");
+            Check(fields.Select(f=>f.Value).SequenceEqual(new decimal[]{65,2.5m,-22,2}),"three displayed axes and preserved legacy width");
+            var percent=(NumericUpDown)app.GetField("scalePercent",Private).GetValue(home);
+            Check(percent.Value==100,"legacy 65 cm profile starts at 100 percent");
             Check(File.ReadAllText(Path.Combine(data,"before-alignment-"+token+".txt"))==original,"exact backup");
             Render(home,Path.Combine(dir,"saved.png"));
             Check(!keep.Visible,"one use");
@@ -298,12 +300,17 @@ class ControlsTest {
             Check(home.Text=="Ghostie's DockAlign","branded main window");
             Render(home,Path.Combine(dir,"home.png"));
             CheckBanner(home);
+            var scale=(NumericUpDown)app.GetField("scalePercent",Private).GetValue(home);
+            Check(scale.Value==100,"fresh native size");
+            scale.Value=97.5m;
+            app.GetMethod("SaveProfile",Private).Invoke(home,null);
         }
         string heightProfile=(string)app.GetField("Profile",Static).GetValue(null);
         Directory.CreateDirectory(Path.GetDirectoryName(heightProfile));
         File.WriteAllText(heightProfile,"0.64 0 -0.25 -1");
         using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
             var fields=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
+            Check(((NumericUpDown)app.GetField("scalePercent",Private).GetValue(home)).Value==97.5m,"custom scale survives reopen independently of legacy width");
             Check(fields.Select(f=>f.Value).SequenceEqual(new decimal[]{64,0,-25,100}),"old negative table offset raises player");
             foreach(decimal height in new decimal[]{100,0,-3.5m,2.5m}){
                 fields[3].Value=height;
@@ -326,7 +333,7 @@ class ControlsTest {
         }
         Check(pairs.Select(x=>grid.Items[x[0]].ForeColor).Distinct().Count()==3,"three factory colors");
         Check(grid.Items[17].SubItems[1].Text=="Unassigned" && grid.Items[17].SubItems[2].Text=="Button 10","R6 available by default");
-        Check(grid.Items[2].SubItems[1].Text=="Coin 1" && grid.Items[18].SubItems[1].Text=="Coin 1","TL and R7 retain Coin 1");
+        Check(grid.Items[2].SubItems[1].Text=="Coin 1" && grid.Items[18].SubItems[1].Text=="Unassigned","TL adds credit and R7 is free");
         foreach(int button in new[]{9,10}){
             SDL_SetJoystickVirtualButton(pad,button,1);Call("UpdateInputs");
             Check((grid.Items[2].BackColor==PressedRow)==(button==10) &&
@@ -382,7 +389,7 @@ class ControlsTest {
         string[] actions = { "LeftFlipper", "RightFlipper", "Credit1",    "Start",
                              "LeftMagna",   "VRUp",         "VRControllerCalibration",   "VRDown",
                              "InGameUI",    "RightMagna",   "LaunchBall", "Service3",
-                             "Credit1",     "Service2",     "ExitGame",   "CoinDoor" };
+                             "Service2",     "ExitGame",   "CoinDoor" };
         string[] signals = { "4",
                              "5",
                              "10",
@@ -395,7 +402,6 @@ class ControlsTest {
                              "6",
                              "258",
                              "259",
-                             "256",
                              "257",
                              "515;x;-0.500000",
                              "515;o;0.500000" };
@@ -538,12 +544,12 @@ class ControlsTest {
         Check(Read(text, "Mapping.VRControllerCalibration").Contains("OpenXR;12 | " + id + ";1"),
               "dock shortcut");
         Check(!Read(text, "Mapping.VRCenter").Contains(id), "no duplicate recenter");
-        Check(Read(text, "Mapping.Credit1") == "Key;34 | " + id + ";8 | " + id + ";256", "both Coin 1 inputs");
+        Check(Read(text, "Mapping.Credit1") == "Key;34 | " + id + ";8", "primary Coin 1 input");
         var merge=app.GetMethod("MergeCabinet",Static);
         string device=Read(text,"Mapping.Plunger0.Position").Split(';')[0];
         string normal="[PlayerVR]\r\nAskToTurnOn = 1\r\n[Input]\r\nMapping.Credit1 = Key;34 | OpenXR;11\r\n";
         string merged=(string)merge.Invoke(null,new object[]{normal,text,id,device});
-        Check(Read(merged,"Mapping.Credit1")=="Key;34 | OpenXR;11 | "+id+";8 | "+id+";256","normal credits");
+        Check(Read(merged,"Mapping.Credit1")=="Key;34 | OpenXR;11 | "+id+";8","normal credits");
         Check(Read(merged,"Mapping.Plunger0.Position")==Read(text,"Mapping.Plunger0.Position"),"normal rod");
         var sensor=app.GetMethod("Sensor",Static);
         var putSetting=app.GetMethod("Put",Static);
@@ -583,7 +589,7 @@ class ControlsTest {
         Field<ComboBox>("pull").SelectedIndex=-1;
         Call("SaveButtons");
         string changed=File.ReadAllText(ini);
-        Check(Read(changed,"Mapping.Credit1").Contains(id+";256")&&!Read(changed,"Mapping.Credit1").Contains(id+";8"),"independent duplicate action");
+        Check(!Read(changed,"Mapping.Credit1").Contains(id+";256")&&!Read(changed,"Mapping.Credit1").Contains(id+";8"),"R7 stays unassigned");
         Check(Read(changed,"Mapping.Pause").Contains(id+";8")&&Read(changed,"Mapping.Custom1").Contains(id+";8"),"multiple actions");
         Check(!Read(changed,"Mapping.Start").Contains(id),"unassign");
         Check(Read(changed,"Mapping.LaunchBall").Contains(id+";6")&&Read(changed,"Mapping.RightMagna").Contains(id+";258")&&Read(changed,"Mapping.UIDown").Contains(id+";258"),"swap with companions");

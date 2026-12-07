@@ -1,10 +1,19 @@
+v1.3.0 scale verification
+Build first. Run Test-Scale.ps1 with -Compiler, -Standard and -Wide
+(two saved VPX paths, narrower first). This checks repeated table changes,
+controller multipliers and missing files. Test-Auto.ps1 now also takes
+-Table. Build-Test.ps1 exercises the scale control, private startup width,
+105% simulated alignment and exit capture. Legacy v2 position records
+still use the old width calculation. New v3 records carry the scale used.
+The automatic and compatibility tests simulate VPX game-start callbacks.
+Use a headset to confirm actual scale and alignment with your cabinet.
+
 v1.2.0 launcher and update checks
 Run source/Test-Preferences.ps1 after building. Add -Live for an optional
 request to GitHub. The default tests use temporary INIs and offline release
 fixtures. Run Build-Test.ps1, Test-Auto.ps1 and Test-Compatibility.ps1 in
 separate PowerShell processes so the CLR loads the intended executable.
-The native plugin and layer are unchanged from v1.1.0. The Windows package
-retains those binaries. A local rebuild may produce different binary hashes.
+A local rebuild may produce different binary hashes.
 Plugin loading alone does not establish in-headset rendering.
 
 ﻿Ghostie's DockAlign

@@ -57,6 +57,9 @@ function RunHost($scenario){
     foreach($key in 'XR_API_LAYER_PATH','XR_ENABLE_API_LAYERS','DOCKALIGN_PROFILE','DOCKALIGN_LOG','DOCKALIGN_TRIAL','TEST_MISSING','TEST_PASSTHROUGH','TEST_SKIPPED'){$p.EnvironmentVariables.Remove($key)}
     $p.EnvironmentVariables['XR_RUNTIME_JSON']="$dir/runtime.json"
     $p.EnvironmentVariables['TEST_NEWER']='1'
+    $p.EnvironmentVariables['DOCKALIGN_TABLE']=(Resolve-Path $Table).Path
+    $width=$app.GetMethod('TableWidth',$flags).Invoke($null,@((Resolve-Path $Table).Path))
+    $p.EnvironmentVariables['TEST_NATIVE_M']=($width/100).ToString([Globalization.CultureInfo]::InvariantCulture)
     if($scenario -eq 'skip'){$p.EnvironmentVariables['TEST_SKIPPED']='1'}
     if($scenario -eq 'missing'){
         $p.EnvironmentVariables['TEST_MISSING']='1'

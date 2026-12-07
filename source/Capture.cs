@@ -62,6 +62,7 @@ sealed partial class DockAlign {
         public decimal Yaw,X,Y;
         public decimal[] Start,Next;
         public bool Complete;
+        public decimal CapturedScale;
         public string Detail="";
         public DateTime Time {get{return DateTime.FromFileTimeUtc(Token);}}
         public string Backup {get{return Path.Combine(Data,"before-alignment-"+Token.ToString(Inv)+".txt");}}
@@ -72,9 +73,9 @@ sealed partial class DockAlign {
         public static Alignment Load(){
             string[] lines=File.ReadAllLines(LockPath,Utf8);
             string[] v=lines[0].Split(' ');
-            if(v.Length!=11 || v[0]!="v2" || lines.Length<2)
+            if(!((v.Length==11 && v[0]=="v2") || (v.Length==12 && v[0]=="v3")) || lines.Length<2)
                 throw new InvalidDataException("Start a fresh table and align once with the updated DockAlign.");
-            return new Alignment{Token=long.Parse(v[1]),Pid=int.Parse(v[2]),Source=v[3],Table=lines[1],
+            return new Alignment{CapturedScale=v[0]=="v3"?Num(v[11]):0m,Token=long.Parse(v[1]),Pid=int.Parse(v[2]),Source=v[3],Table=lines[1],
                 Yaw=Num(v[5]),X=Num(v[6]),Y=Num(v[7]),
                 Start=new[]{100*Num(v[8]),100*Num(v[9]),100*Num(v[10]),-100*Num(v[4])}};
         }
@@ -87,14 +88,15 @@ sealed partial class DockAlign {
         }
         // Match VPX controller centering. The 5 cm lockbar gap scales with the playfield.
         public decimal OriginY(string global){
-            decimal width=TableWidth(Table);
+
             string side=LocalIni(),local=File.Exists(side)?File.ReadAllText(side,Bytes):"";
             Func<string,decimal,decimal> setting=(key,def)=>{
                 string s=Read(local,"PlayerVR",key);
                 if(s.Length==0)s=Read(global,"PlayerVR",key);
                 return s.Length==0?def:Num(s);
             };
-            decimal scale=Start[0]*setting("ControllerLockbarScale",1)/width;
+            // v2 captures used the saved cabinet width. v3 records the exact scale at alignment, even if the user changes it later.
+            decimal scale=CapturedScale>0?CapturedScale:Start[0]*setting("ControllerLockbarScale",1)/TableWidth(Table);
             return Y+setting("ControllerCabYOffset",0)+5*Math.Max(.1m,Math.Min(2m,scale));
         }
         public void Check(){
@@ -198,6 +200,7 @@ sealed partial class DockAlign {
         using(Guard()){
             Sync();
             Write(Profile,String.Join(" ",Fields().Select((v,i)=>(v/DisplayCentimetresPerMetre(i)).ToString(Inv)))+"\r\n");
+            Write(Path.Combine(Data,"scale-percent.txt"),scalePercent.Value.ToString("0.0",Inv)+"\r\n");
             displayed=Fields();
         }
     }
@@ -211,7 +214,7 @@ sealed partial class DockAlign {
         displayed=Fields();
         Add(autoSave,"Automatically save position changes for all tables when VPX exits",24,434,540,30);
         autoSave.Checked=File.Exists(AutoPath);
-        tips.SetToolTip(autoSave,"Applies to future alignments, even with DockAlign closed. Leave off to review each change. Width stays fixed.");
+        tips.SetToolTip(autoSave,"Applies to future alignments, even with DockAlign closed. Leave off to review each change. Position capture leaves your scale percentage unchanged.");
         autoSave.Click+=(s,e)=>{
             Try(()=>SetAuto(autoSave.Checked));
             autoSave.Checked=File.Exists(AutoPath);

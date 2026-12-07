@@ -4,7 +4,7 @@
 
 I built DockAlign because I wanted to put my Quest controllers in their holders, press one button, and have the virtual flippers line up with my hands. I also wanted the table to stay the same size every time I did it.
 
-DockAlign uses the two tracked controllers to position and orient the table. You set the width once, so small differences in controller placement won't resize the cabinet. DockAlign also includes a live control map, button remapping, physical nudging, and support for the optional pull plunger.
+DockAlign uses the two tracked controllers to position and orient the table. Each table starts at its authored scale when you align. You can adjust one percentage for all games. DockAlign also includes a live control map, button remapping, physical nudging, and support for the optional pull plunger.
 
 **Once you've enabled automatic alignment, you can close DockAlign.** Launch tables directly in VPX or through your usual frontend. When you're ready to line up the table, dock both controllers and tap the alignment button.
 
@@ -19,19 +19,17 @@ DockAlign uses the two tracked controllers to position and orient the table. You
 
 Other eligible BGFX builds can be tried with a one-time opt-in. Compatibility with those builds is unverified. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
-## Updating from v1.1.0
+## Updating from an earlier version
 
-Close VPX and DockAlign. Merge the Windows download into your existing DockAlign folder and keep **settings**. The native files are unchanged. Review conflicting settings on your next launcher session. Use **Check for updates** for future releases.
+Close VPX and DockAlign. Merge the new DockAlign folder into your existing folder and keep **settings**. Open **Automatic alignment → Install or refresh** for each VPX installation you use. This refresh is important when switching tables in the editor.
 
-## Updating from v1.0.0
-
-Close VPX and DockAlign. Merge the contents of the new DockAlign folder into your existing folder, replacing matching files and keeping **settings**. For direct launches, run **Automatic alignment → Install or refresh** in each VPX installation. The updated plugin identifies the active table for distance calibration.
+Your saved position and controls carry over. The old lockbar measurement stays in the profile for compatibility. Table scale starts at **100%**, even if your old width was 65 cm. Recenter once in each game. If you used R7 for a second Coin 1, existing mappings are preserved on upgrade. Clear that action in **Controls and nudge** if you no longer want it.
 
 ## Getting started
 
-1. Download **`Ghosties-DockAlign-v1.1.0.zip`** from this repository's **Releases** section. Extract the entire folder somewhere permanent where you can save files. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+1. Download **`Ghosties-DockAlign-v1.3.0.zip`** from this repository's **Releases** section. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
-3. On the main screen, check **Lockbar width** and select **Save alignment**. You can fine-tune the fit after playing a table.
+3. On the main screen, leave **Table scale (%)** at **100** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
 5. Choose **Save all** to apply the cabinet preset, including the plunger axis and nudge setup. Choose **Save buttons only** if you already have analog controls you want to keep.
 6. Open **Automatic alignment**, browse to the exact `VPinballX_BGFX64.exe` you use, and choose **Install or refresh**. This installs the VPX plugin and updates your standard VPX profile. DockAlign backs up the profile before changing it.
@@ -68,7 +66,7 @@ Align once on a familiar table. Use **Virtual Reality Settings → View Offset**
 
 **Automatically save position changes** is off by default. Enable it before aligning to skip the review. A windowless helper waits for VPX to finish writing its settings. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
 
-DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Width stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
+DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Your chosen percentage stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
 
 To undo a change, enter the previous measurements and choose **Save alignment**. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
 
@@ -79,12 +77,16 @@ DockAlign uses one cabinet calibration across all tables. The defaults fit my se
 
 | Setting | Default | What increasing it does |
 | --- | ---: | --- |
-| Lockbar width | 65 cm | Makes the entire virtual table larger |
+| Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
 | Table away | −25 cm | Moves the table farther from you |
 | Raise player | −3 cm | Makes you feel taller by lowering the table |
 
-Measure the width across the front of the cabinet where your hands rest. The spacing between the controller holders can be different.
+At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
+
+To resize every table proportionally, change **Table scale (%)**, click **Save alignment** and align again. Try 95 for smaller or 105 for larger. Return to 100 for native size. The percentage is shared and accepts 10 to 200. Position auto-save leaves it alone.
+
+With a direct VPX launch, the previous VPX size may appear until you align. **Save and play in VR** also sets the initial width in the private table profile. DockAlign reads the saved playfield bounds, adds the same 2.25 inches of cabinet allowance as VPX and applies your percentage. It leaves the table file untouched. If the saved bounds are unavailable, alignment stops and records the problem in settings/alignment.log. Save editor changes and reload before aligning. Use the standard VPX profiles or the supported INI arguments. If you change the VPX controller width ratio during play, save and reload before aligning.
 
 If the virtual buttons are 4 cm too far away, subtract 4 from **Table away**. If the playfield feels too high, increase **Raise player**. Choose **Save alignment**, return to the table, and tap alignment again. You can make these adjustments while a table is running.
 
@@ -97,7 +99,7 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 | Physical control | Default action |
 | --- | --- |
 | Left and right side buttons | Left and right flippers |
-| Top left Menu button or R7 | Coin 1 |
+| Top left Menu button | Coin 1 |
 | Top right button | Start game |
 | L1 / R1 | Left / right MagnaSave |
 | L5 | DockAlign |
@@ -107,7 +109,7 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 | R2 | Launch ball |
 | Right stick left / right | Exit game / toggle coin door |
 | R5 / R8 | Coin-door volume up / down on supported ROMs |
-| L2, R3, R6 | Unassigned |
+| L2, R3, R6, R7 | Unassigned |
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
 

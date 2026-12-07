@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][string]$OpenXRInclude,
     [Parameter(Mandatory)][string]$Table,
@@ -27,7 +27,7 @@ if ($LASTEXITCODE) {throw 'Controller test compilation failed'}
 if ($LASTEXITCODE) {throw 'Height capture test failed'}
 & "$test\ControlsTest.exe" "$controls\DockAlign.exe" --virtual
 if ($LASTEXITCODE) {throw 'Controller test failed'}
-& $cc "-I$include" -municode "$PSScriptRoot\SoundTest.c" -o "$test\SoundTest.exe"
+& $cc "-I$include" -municode "$PSScriptRoot\SoundTest.c" -lole32 -lshell32 -o "$test\SoundTest.exe"
 if ($LASTEXITCODE) {throw 'Sound test compilation failed'}
 & "$test\SoundTest.exe" "$test\test-sounds.txt"
 if ($LASTEXITCODE) {throw 'Sound test failed'}
@@ -40,7 +40,13 @@ $original="$env:APPDATA\VPinballX\10.8\VPinballX.ini"
 $hash=(Get-FileHash $original).Hash
 $assembly=[Reflection.Assembly]::LoadFrom($exe)
 $configure=$assembly.GetType('DockAlign').GetMethod('Configure',[Reflection.BindingFlags]'Static,NonPublic')
+'97.5'|Set-Content -Encoding ascii "$test\scale-percent.txt"
 $start=$configure.Invoke($null,@($tablePath,$test,'70'))
+$width=$assembly.GetType('DockAlign').GetMethod('TableWidth',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($tablePath))
+$side=[regex]::Match($start.Arguments,'-TableIni "([^"]+)"').Groups[1].Value
+$match=Select-String -LiteralPath $side -Pattern '^LockbarWidth = ([0-9.]+)'
+if(!$match -or [math]::Abs([double]$match.Matches[0].Groups[1].Value-$width*0.975) -gt 0.00001){throw 'Incorrect per-table startup width'}
+'PASS private launcher applies 97.5 percent to native table width'
 if ($start.EnvironmentVariables['SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS'] -ne '1') {throw 'Missing background controller input for VR'}
 if (!$start.Arguments.Contains('-TableIni "') -or !$start.Arguments.Contains('-Play "'+$tablePath+'"')) {throw 'Missing private table settings or play argument'}
 $ini=Join-Path $test 'VPinballX.ini'
@@ -66,7 +72,9 @@ Copy-Item "$package\layer" $isolated -Recurse
 Copy-Item "$test\cabinet.txt","$test\alignment-sounds.txt" "$isolated\settings"
 '1'|Set-Content -Encoding ascii "$isolated\settings\auto-save.txt"
 $width=$assembly.GetType('DockAlign').GetMethod('TableWidth',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($tablePath))
-$start.EnvironmentVariables['TEST_FINAL_Y']=(2+5*55/$width).ToString([Globalization.CultureInfo]::InvariantCulture)
+'105.0' | Set-Content -Encoding ascii "$isolated\settings\scale-percent.txt"
+$start.EnvironmentVariables['TEST_NATIVE_M']=($width*1.05/100).ToString([Globalization.CultureInfo]::InvariantCulture)
+$start.EnvironmentVariables['TEST_FINAL_Y']='7.25'
 $start.EnvironmentVariables['XR_API_LAYER_PATH']="$isolated\layer"
 $start.EnvironmentVariables['DOCKALIGN_PROFILE']="$isolated\settings\cabinet.txt"
 $start.EnvironmentVariables['DOCKALIGN_LOG']="$isolated\settings\alignment.log"
@@ -79,7 +87,7 @@ $stderr=$process.StandardError.ReadToEndAsync()
 if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Simulation exceeded one minute' }
 Write-Output $stdout.Result
 if ($process.ExitCode) {throw "Simulation failed $($process.ExitCode) $($stderr.Result)"}
-if (!(Select-String -Path "$isolated\settings\height-lock.txt" -Pattern '^v2 \d+ \d+ private 0\.02000000 ')) {throw 'Private height lock missing'}
+if (!(Select-String -Path "$isolated\settings\height-lock.txt" -Pattern '^v3 \d+ \d+ private 0\.02000000 ')) {throw 'Private height lock missing'}
 for($i=0;$i -lt 100 -and !(Test-Path "$isolated\settings\last-save.txt");$i++){Start-Sleep -Milliseconds 100}
 if((Get-Content "$isolated\settings\cabinet.txt") -ne '0.55 0.01 0.02 -0.01'){throw "Silent exit capture failed in $isolated"}
 if((Get-FileHash $original).Hash -ne $hash){throw 'Global settings changed'}

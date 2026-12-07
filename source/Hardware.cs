@@ -68,7 +68,7 @@ sealed partial class DockAlign {
             new Binding("r21","R4 · Right bank, middle left",1068,368,"button",""),
             new Binding("r22","R5 · Right bank, middle center",1186,368,"button","259","Service3"),
             new Binding("r23","R6 · Right bank, middle right",1304,368,"button","9"),
-            new Binding("r31","R7 · Right bank, bottom left",1009,486,"button","256","Credit1"),
+            new Binding("r31","R7 · Right bank, bottom left",1009,486,"button","256"),
             new Binding("r32","R8 · Right bank, bottom right",1127,486,"button","257","Service2"),
             new Binding("stickL","← · Right stick, push left",851,378,"west",Axis(3,true),"ExitGame"),
             new Binding("stickR","→ · Right stick, push right",969,378,"east",Axis(3,false),"CoinDoor")
@@ -126,7 +126,6 @@ sealed partial class DockAlign {
             if(r.Id=="r32")value=signals("VolumeDown").FirstOrDefault()??value;
             if(r.Id=="l22" && value==null)value=signals("VRCenter").FirstOrDefault();
             if(r.Id=="coin")value=list.Contains("10")?"10":signals("Credit3").FirstOrDefault();
-            if(r.Id=="r31")value=list.LastOrDefault();
             if(value!=null)r.Signal=value;
         }
     }
@@ -145,7 +144,7 @@ sealed partial class DockAlign {
         }
         else if(legacy){
             // Resolve legacy owners before adding newly documented panel inputs.
-            if(model==XR)foreach(var r in rows.Where(r=>r.Defaults.Length==0))r.Signal=r.Shared="";
+            if(model==XR)foreach(var r in rows.Where(r=>r.Defaults.Length==0 && r.Id!="r31"))r.Signal=r.Shared="";
             ImportLegacy(text,id,rows);
         }
         else return;

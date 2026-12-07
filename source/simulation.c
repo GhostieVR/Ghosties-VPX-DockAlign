@@ -182,6 +182,28 @@ static void checkPulse(void) {
     frame(0);
     frame(0);
 }
+
+// Exercise the plugin's real game-start callback, including an editor reload.
+typedef void (*Event)(unsigned,void*,void*);
+static Event onStart;
+static unsigned msgId(const char *group,const char *name){(void)group;return !strcmp(name,"OnGameStart")?1:2;}
+static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){assert(id==1 && !onStart);onStart=cb;}
+static void unsub(unsigned id,Event cb,void *ctx){assert(id==1 && cb==onStart);onStart=NULL;}
+static char tablePath[131072];
+typedef struct {const char *path;float width,height;} MockInfo;
+static void tableInfo(MockInfo *t){t->path=tablePath;}
+static struct {void *info;void (*table)(MockInfo*);} mockPlayer={NULL,tableInfo};
+static void broadcast(unsigned endpoint,unsigned id,void *out){assert(id==2);*(void**)out=&mockPlayer;}
+static void releaseId(unsigned id){}
+static struct {
+    void *endpoint,*info;
+    unsigned (*id)(const char*,const char*);
+    void (*subscribe)(unsigned,unsigned,Event,void*);
+    void (*unsubscribe)(unsigned,Event,void*);
+    void (*broadcast)(unsigned,unsigned,void*);
+    void *send;
+    void (*release)(unsigned);
+} messages={NULL,NULL,msgId,sub,unsub,broadcast,NULL,releaseId};
 int main(int argc, char **argv) {
     assert(argc == 3 || argc == 4);
     HMODULE loader = LoadLibraryA(argv[1]), mock = LoadLibraryA(argv[2]);
@@ -191,12 +213,23 @@ int main(int argc, char **argv) {
         assert(plugin && GetProcAddress(plugin,"DockAlignPluginUnload"));
         void (*load)(unsigned,void*) = (void (*)(unsigned,void*))GetProcAddress(plugin,"DockAlignPluginLoad");
         assert(load);
-        load(1,NULL);
-        load(2,NULL);
+        load(1,&messages);
         if(getenv("TEST_SKIPPED")){
             assert(!GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",NULL,0));
             puts("PASS skipped host left untouched");return 0;
         }
+        wchar_t file[32768];
+        assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",file,32768));
+        SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
+        strcpy(tablePath,"first.vpx");
+        assert(onStart);onStart(1,NULL,NULL);
+        void (*unload)(void)=(void (*)(void))GetProcAddress(plugin,"DockAlignPluginUnload");
+        unload();
+        assert(!onStart && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
+        load(2,&messages);
+        assert(WideCharToMultiByte(CP_UTF8,0,file,-1,tablePath,sizeof tablePath,NULL,NULL));
+        assert(onStart);onStart(1,NULL,NULL);
+        puts("PASS game-start table discovery after plugin reload");
         wchar_t layers[256];
         assert(GetEnvironmentVariableW(L"XR_ENABLE_API_LAYERS",layers,256));
         assert(!wcscmp(layers,L"XR_APILAYER_LOCAL_dock_align"));
@@ -270,6 +303,8 @@ int main(int argc, char **argv) {
         assert(out.pose.position.x==.314f && (out.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT));
         puts("PASS native grip tracking preserved");return 0;
     }
+    assert(getenv("TEST_NATIVE_M"));
+    double native=strtod(getenv("TEST_NATIVE_M"),NULL);
     for (int j = 0; j < 72; j++) {
         double angle = j * 3.141592653589793 / 36, x = cos(angle), z = sin(angle), span = .24 + j * .012;
         for (int k = 0; k <= 30; k++) {
@@ -280,7 +315,7 @@ int main(int argc, char **argv) {
             assert(frame(1) == (k == 30));
         }
         for (int h = 0; h < 2; h++) {
-            double d = (h - .5) * .7 + .03;
+            double d = (h - .5) * native + .03;
             assert(fabs(output[h].x - (1 + x * d + .05 * z)) < .0001);
             assert(fabs(output[h].z - (-2 + z * d - .05 * x)) < .00001);
             assert(fabs(output[h].y - .88) < .00001);
@@ -290,7 +325,7 @@ int main(int argc, char **argv) {
             assert(!frame(1));
         checkPulse();
     }
-    puts("PASS 72 headings, variable grip spacing, jitter, fixed width, offsets, one delivery, removal, held "
+    puts("PASS 72 headings, variable grip spacing, jitter, native width, offsets, one delivery, removal, held "
          "button, release and repeat.");
     input->p[0] = (XrVector3f){0, 1, 0};
     input->p[1] = (XrVector3f){.5, 1, 0};
@@ -374,9 +409,9 @@ int main(int argc, char **argv) {
     input->p[0].y=input->p[1].y=1.f;
     for(int k=0;k<40;k++)frame(0);
     assert(frame(1));
-    assert(fabs(output[1].x - output[0].x - .55) < .00001 && fabs(output[0].y - 1.02) < .00001);
+    assert(fabs(output[1].x - output[0].x - native) < .00001 && fabs(output[0].y - 1.02) < .00001);
     checkPulse();
-    puts("PASS live profile reload and deliberate width and height adjustment.");
+    puts("PASS live profile reload and legacy width ignored and height adjustment retained.");
     OK(destroy(instance));
     // Model VPX flushing the final position after the layer shuts down.
     if(getenv("TEST_FINAL_Y")){

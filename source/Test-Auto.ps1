@@ -1,4 +1,4 @@
-﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory)
+﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[Parameter(Mandatory)][string]$Table)
 $ErrorActionPreference='Stop'
 $cc=(Resolve-Path $Compiler).Path
 $inc=(Resolve-Path $OpenXRInclude).Path
@@ -24,9 +24,13 @@ $p.WorkingDirectory=$dir
 $p.Arguments='"C:\vPinball\VisualPinball\openxr_loader64.dll" mock.dll test.dll'
 foreach($key in 'XR_API_LAYER_PATH','XR_ENABLE_API_LAYERS','DOCKALIGN_PROFILE','DOCKALIGN_LOG'){$p.EnvironmentVariables.Remove($key)}
 $p.EnvironmentVariables['XR_RUNTIME_JSON']="$dir\runtime.json"
+$app=[Reflection.Assembly]::LoadFrom((Join-Path (Split-Path $PSScriptRoot) 'DockAlign.exe')).GetType('DockAlign')
+$p.EnvironmentVariables['DOCKALIGN_TABLE']=(Resolve-Path $Table).Path
+$width=$app.GetMethod('TableWidth',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@((Resolve-Path $Table).Path))
+$p.EnvironmentVariables['TEST_NATIVE_M']=($width/100).ToString([Globalization.CultureInfo]::InvariantCulture)
 $proc=[Diagnostics.Process]::Start($p)
 if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Timeout'}
 if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
-if (!(Select-String -Path "$dir\settings\height-lock.txt" -Pattern '^v2 \d+ \d+ normal 0\.02000000 ')) {throw 'Direct height lock missing'}
+if (!(Select-String -Path "$dir\settings\height-lock.txt" -Pattern '^v3 \d+ \d+ normal 0\.02000000 ')) {throw 'Direct height lock missing'}
 "PASS automatic plugin load with installed OpenXR loader in $dir"

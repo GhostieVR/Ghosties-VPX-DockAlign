@@ -7,13 +7,15 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <wchar.h>
+#include "NativeScale.h"
 
 typedef XrVector3f Point;
 typedef struct {
     Point left, right;
 } Pair;
 typedef struct {
-    double width, right, forward, up;
+    double width, right, forward, up; // width is retained only for old cabinet.txt readers
+    double nativeWidth, span, scale;
 } Profile;
 typedef struct {
     int count;
@@ -207,8 +209,8 @@ static void recordLock(void) {
     static char utf[131072];
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
     if(!n || n>=32768 || !WideCharToMultiByte(CP_UTF8,0,table,-1,utf,sizeof utf,NULL,NULL))utf[0]=0;
-    fprintf(out,"v2 %llu %lu %s %.8f %.8f %.8f %.8f %.8f %.8f %.8f\n%s\n",
-        token.QuadPart,GetCurrentProcessId(),source,profile.up,yaw,x,y,profile.width,profile.right,profile.forward,utf);
+    fprintf(out,"v3 %llu %lu %s %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\n%s\n",
+        token.QuadPart,GetCurrentProcessId(),source,profile.up,yaw,x,y,profile.width,profile.right,profile.forward,profile.scale,utf);
     if(!fclose(out))lastToken=token.QuadPart;
 }
 
@@ -221,10 +223,22 @@ static bool readProfile(void) {
     fclose(file);
     if (!ok)
         return false;
-    Profile p;
+    Profile p={0};
     if (sscanf(values, "%lf %lf %lf %lf", &p.width, &p.right, &p.forward, &p.up) != 4 ||
         !(p.width >= 0.1 && p.width <= 1.5 && fabs(p.right) <= 1 && fabs(p.forward) <= 1 && fabs(p.up) <= 1))
         return false;
+    // The old cabinet width is never interpreted as a percentage.
+    static wchar_t scaleFile[32768];
+    siblingPath(scaleFile,profilePath,L"scale-percent.txt");
+    p.scale=1.0;
+    FILE *scale=_wfopen(scaleFile,L"r");
+    if(scale){
+        double percent;
+        int parsed=fscanf(scale,"%lf",&percent);
+        fclose(scale);
+        if(parsed!=1 || !(percent>=10 && percent<=200))return false;
+        p.scale=percent/100.;
+    }else if(GetFileAttributesW(scaleFile)!=INVALID_FILE_ATTRIBUTES)return false;
     profile = p;
     return true;
 }
@@ -264,7 +278,7 @@ static bool sample(XrTime time, Pair p, Pair *out) {
     double cx = (a[0] + b[0]) / divisor + profile.right * x + profile.forward * z;
     double cy = (a[1] + b[1]) / divisor + profile.up;
     double cz = (a[2] + b[2]) / divisor + profile.right * z - profile.forward * x;
-    double half = profile.width / 2;
+    double half = profile.span * profile.scale / 2;
     out->left = (Point){cx - half * x, cy, cz - half * z};
     out->right = (Point){cx + half * x, cy, cz + half * z};
     return true;
@@ -410,6 +424,8 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         report("Sampling. Keep both controllers still and visible.");
         if (!readProfile())
             finish("Invalid profile. Save the measurements again and retry.");
+        else if (!alignmentWidth(&profile.nativeWidth,&profile.span))
+            finish("Cannot determine native width. Check the active table, its INI and the DockAlign plugin. Position retained.");
         else
             playStartCue();
     }
@@ -442,8 +458,8 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         lastBase=base; lastProfile=profile; lastLock=result; haveLock=true;
         char message[220];
         snprintf(message, sizeof message,
-                 "Locked. Width %.1f cm, height %.1f cm, measured grip spacing %.1f cm (%d samples).",
-                 profile.width * 100, result.left.y * 100,
+                 "Locked. Scale %.1f%%. Width %.1f cm, height %.1f cm, measured grip spacing %.1f cm (%d samples).",
+                 profile.scale*100, profile.nativeWidth * profile.scale * 100, result.left.y * 100,
                  distance(samples.anchor.left, samples.anchor.right) * 100, samples.count);
         recordLock();
         finish(message);

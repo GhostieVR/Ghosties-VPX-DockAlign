@@ -32,6 +32,16 @@ sealed partial class DockAlign : Form {
     static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     // VPX settings may mix legacy Windows bytes and UTF-8. Only edit ASCII keys.
     static readonly Encoding Bytes = Encoding.GetEncoding(28591);
+    readonly NumericUpDown scalePercent=new NumericUpDown { Minimum=10, Maximum=200, DecimalPlaces=1,
+        Increment=1, TextAlign=HorizontalAlignment.Right, AccessibleName="Table scale percent" };
+    static decimal ScalePercent(string data) {
+        string file=Path.Combine(data,"scale-percent.txt");
+        if(!File.Exists(file))return 100m;
+        decimal value;
+        if(!decimal.TryParse(File.ReadAllText(file).Trim(),NumberStyles.AllowDecimalPoint,Inv,out value) || value<10 || value>200)
+            throw new InvalidDataException("Table scale must be between 10 and 200 percent. Remove scale-percent.txt to restore 100%.");
+        return value;
+    }
     readonly NumericUpDown[] measures = new NumericUpDown[4];
     readonly Label status = new Label();
     readonly Label table = new Label();
@@ -93,7 +103,7 @@ sealed partial class DockAlign : Form {
         bool marked = text.StartsWith(bom, StringComparison.Ordinal);
         if (marked)
             text = text.Substring(bom.Length);
-        text = Put(text, "Player", "LockbarWidth", width);
+        if(!global)text = Put(text, "Player", "LockbarWidth", width);
         text = Put(text, "PlayerVR", "AskToTurnOn", "0");
         text = Put(text, "PlayerVR", "ControllerLockbarScale", "1");
         text = Put(text, "PlayerVR", "ControllerCabYOffset", "0");
@@ -133,6 +143,7 @@ sealed partial class DockAlign : Form {
         if (!File.Exists(side))
             side = Path.Combine(folder.FullName, folder.Name + ".ini");
         string normal = new[] { Normal, Path.Combine(Root, "VPinballX.ini") }.FirstOrDefault(File.Exists);
+        width=(TableWidth(path)*ScalePercent(data)/100m).ToString("0.######",Inv);
         var shared = new LaunchProfile(ini, normal, width, true);
         var tableProfile = new LaunchProfile(local, File.Exists(side) ? side : null, width, false);
         shared.Check();
@@ -267,9 +278,9 @@ sealed partial class DockAlign : Form {
         Add(sounds,"Alignment sounds...",390,220,174,32);
         sounds.Click+=(s,e)=>Try(EditSounds);
         Add(new Label{ForeColor=Muted},"Dock both controllers and tap alignment or click the left thumbstick. If tracking drops, wake both controllers, dock them and try again.",24,256,540,46);
-        string[] names={"Lockbar width (cm)","Table right (cm)","Table away (cm)","Raise player (cm)"};
+        string[] names={"Table scale (%)","Table right (cm)","Table away (cm)","Raise player (cm)"};
         string[] help={
-            "Sets the size of the entire virtual table. Measure the lockbar from side to side.",
+            "100% uses the size saved in each table. Try 105% for 5% larger or 95% for 5% smaller. Save alignment and recenter to apply.",
             "Increase to move the table right. Decrease to move it left.",
             "Increase to move the table farther away. Decrease to bring it closer.",
             "Positive makes you feel taller by lowering the table. Negative makes you feel shorter. Zero uses the dock height."
@@ -290,6 +301,16 @@ sealed partial class DockAlign : Form {
             field.AccessibleName=names[i];field.AccessibleDescription=help[i];
             tips.SetToolTip(label,help[i]);tips.SetToolTip(field,help[i]);
             foreach(Control child in field.Controls)tips.SetToolTip(child,help[i]);
+            if(i==0){
+                // Retain the legacy profile slot for rollback and pending v2 captures.
+                field.Visible=false;
+                scalePercent.Value=ScalePercent(Data);
+                scalePercent.SetBounds(x+151,y,111,30);
+                scalePercent.AccessibleDescription=help[i];
+                tips.SetToolTip(scalePercent,help[i]);
+                foreach(Control child in scalePercent.Controls)tips.SetToolTip(child,help[i]);
+                Controls.Add(scalePercent);
+            }
             Controls.Add(field);
             measures[i] = field;
 
@@ -299,7 +320,7 @@ sealed partial class DockAlign : Form {
         save.Click += (s, e) => Try(() => {
             SaveProfile();
             ReviewPosition();
-            Say("Saved. Tap alignment again in VPX to apply these measurements.");
+            Say("Saved. Tap alignment in VPX to apply the scale and position.");
         });
         var manual=new Button();
         Add(manual,"Enter VPX offsets...",24,394,174,38);

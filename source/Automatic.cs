@@ -131,7 +131,7 @@ sealed partial class DockAlign {
             text=Put(text,"Input","Mapping.VRControllerCalibration","OpenXR;12"+(action.Length==0?"":" | "+action));
         text=Put(text,"PlayerVR","ControllerLockbarScale","1");
         text=Put(text,"PlayerVR","ControllerCabYOffset","0");
-        text=Put(text,"Player","LockbarWidth",width);
+        // Direct launches calculate width at alignment. Never impose a shared cabinet width.
         return (marked?bom:"")+Put(text,"Plugin.DockAlign","Enable","1");
     }
     static string CommitNormal(string old,string next) {
