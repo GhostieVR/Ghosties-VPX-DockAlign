@@ -79,6 +79,9 @@ $start.EnvironmentVariables['XR_API_LAYER_PATH']="$isolated\layer"
 $start.EnvironmentVariables['DOCKALIGN_PROFILE']="$isolated\settings\cabinet.txt"
 $start.EnvironmentVariables['DOCKALIGN_LOG']="$isolated\settings\alignment.log"
 $start.WorkingDirectory=$isolated
+@('[Player]','LockbarHeight = 87','[PlayerVR]','ControllerCabZOffset = 3','TableOffsetZ = 4') | Set-Content -Encoding ascii "$isolated\baseline.ini"
+@('[PlayerVR]','TableOffsetZ = 1') | Set-Content -Encoding ascii "$isolated\table.ini"
+$start.Arguments+=' -Ini "'+$isolated+'\baseline.ini" -TableIni "'+$isolated+'\table.ini"'
 $start.RedirectStandardOutput=$true
 $start.RedirectStandardError=$true
 $process=[Diagnostics.Process]::Start($start)
@@ -87,7 +90,7 @@ $stderr=$process.StandardError.ReadToEndAsync()
 if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Simulation exceeded one minute' }
 Write-Output $stdout.Result
 if ($process.ExitCode) {throw "Simulation failed $($process.ExitCode) $($stderr.Result)"}
-if (!(Select-String -Path "$isolated\settings\height-lock.txt" -Pattern '^v3 \d+ \d+ private 0\.02000000 ')) {throw 'Private height lock missing'}
+if (!(Select-String -Path "$isolated\settings\height-lock.txt" -Pattern '^v4 \d+ \d+ private 0\.02000000 ')) {throw 'Private height lock missing'}
 for($i=0;$i -lt 100 -and !(Test-Path "$isolated\settings\last-save.txt");$i++){Start-Sleep -Milliseconds 100}
 if((Get-Content "$isolated\settings\cabinet.txt") -ne '0.55 0.01 0.02 -0.01'){throw "Silent exit capture failed in $isolated"}
 if((Get-FileHash $original).Hash -ne $hash){throw 'Global settings changed'}

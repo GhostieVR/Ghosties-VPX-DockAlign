@@ -32,5 +32,5 @@ $proc=[Diagnostics.Process]::Start($p)
 if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Timeout'}
 if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
-if (!(Select-String -Path "$dir\settings\height-lock.txt" -Pattern '^v3 \d+ \d+ normal 0\.02000000 ')) {throw 'Direct height lock missing'}
+if (!(Select-String -Path "$dir\settings\height-lock.txt" -Pattern '^v4 \d+ \d+ normal 0\.02000000 ')) {throw 'Direct height lock missing'}
 "PASS automatic plugin load with installed OpenXR loader in $dir"

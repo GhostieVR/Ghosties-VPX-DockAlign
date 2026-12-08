@@ -163,7 +163,7 @@ static void report(const char *message) {
     }
 }
 
-// Record only the last delivered pair. VPX resets TableZ at this point.
+// Record the delivered pair and room calibration inputs before VPX writes its final offsets.
 // Store the source and baseline so a later import cannot stack corrections.
 static ULONGLONG lastToken;
 static void startSaver(void){
@@ -209,8 +209,25 @@ static void recordLock(void) {
     static char utf[131072];
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
     if(!n || n>=32768 || !WideCharToMultiByte(CP_UTF8,0,table,-1,utf,sizeof utf,NULL,NULL))utf[0]=0;
-    fprintf(out,"v3 %llu %lu %s %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\n%s\n",
-        token.QuadPart,GetCurrentProcessId(),source,profile.up,yaw,x,y,profile.width,profile.right,profile.forward,profile.scale,utf);
+    fprintf(out,"v4 %llu %lu %s %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\n%s\n",
+        token.QuadPart,GetCurrentProcessId(),source,profile.up,yaw,x,y,profile.width,profile.right,profile.forward,profile.scale,
+        50.0*(result.left.y+result.right.y),profile.span*profile.scale*100,profile.nativeWidth*100,utf);
+    static wchar_t host[32768];
+    n=GetModuleFileNameW(NULL,host,32768);
+    if(!n || n>=32768 || !WideCharToMultiByte(CP_UTF8,0,host,-1,utf,sizeof utf,NULL,NULL))utf[0]=0;
+    fprintf(out,"%s\n",utf);
+    const wchar_t *keys[]={L"OverrideLockbarWidth",L"OverrideLockbarHeight",L"LockbarHeight",
+        L"ControllerCabWidthOffset",L"ControllerCabYOffset",L"ControllerCabZOffset",L"TableOffsetZ"};
+    for(int i=0;i<7;i++){
+        wchar_t value[128];
+        const wchar_t *section=i==2?L"Player":L"PlayerVR";
+        GetPrivateProfileStringW(section,keys[i],L"",value,128,globalIni);
+        if(i==6){
+            wchar_t local[128];
+            if(GetPrivateProfileStringW(section,keys[i],L"",local,128,tableIni))wcscpy(value,local);
+        }
+        fprintf(out,"%ls=%ls\n",keys[i],value);
+    }
     if(!fclose(out))lastToken=token.QuadPart;
 }
 
@@ -338,8 +355,17 @@ static bool settled(XrSpace base,XrTime time,Pair *out) {
 static const char lostMessage[]="Tracking lost. Alignment cancelled. Wake and dock both controllers, then press recenter again.";
 static bool expired(XrTime time) { return time<start || time-start>8000000000LL; }
 
+#include "Motion.h"
+static bool motionPending;
+
 static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *info, XrViewState *state,
                                    uint32_t capacity, uint32_t *count, XrView *output) {
+    // VPX may create OpenXR before initializing joystick input.
+    if(motionPending){
+        motionPending=false;
+        startMotion();
+    }
+    tickMotion();
     XrResult rc = views(session, info, state, capacity, count, output);
     if (rc == XR_SUCCESS && capacity) {
         AcquireSRWLockExclusive(&lock);
@@ -349,7 +375,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             ReleaseSRWLockExclusive(&lock);
             return rc;
         }
-        if(!announced){report("Ready. Dock both awake controllers and tap alignment once.");announced=true;}
+        if(!announced){report("Once the table is visible, wake and dock both controllers. Immediately press alignment and keep both docked.");announced=true;}
         collect(info->space,info->displayTime);
         // Latch loss even if VPX skips querying grips on this frame. A newly
         // tracked pair may be in the player's hands rather than the holders.
@@ -498,6 +524,7 @@ static XrResult XRAPI_CALL onButton(XrSession session, const XrActionStateGetInf
 }
 
 static XrResult XRAPI_CALL onDestroy(XrInstance instance) {
+    stopMotion();
     XrResult rc = destroy(instance);
     startSaver();
     left = right = stick = XR_NULL_HANDLE;
@@ -562,6 +589,7 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     lastToken=0;DeleteFileW(capturePath);
     siblingPath(soundSettings,profilePath,L"alignment-sounds.txt");
     findSoundFiles();
+    motionPending=true;
     passthrough=false;
     report("OpenXR connected. Waiting for VPX grip actions.");
     return XR_SUCCESS;

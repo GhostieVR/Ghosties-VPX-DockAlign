@@ -45,12 +45,14 @@ static bool readMultiplier(const wchar_t *file,double *scale) {
     return true;
 }
 
+static wchar_t globalIni[32768],tableIni[32768];
 static bool alignmentWidth(double *width,double *span) {
-    static wchar_t table[32768],global[32768],side[32768],folder[32768];
+    static wchar_t table[32768],folder[32768];
+    wchar_t *global=globalIni,*side=tableIni;
+    global[0]=side[0]=0;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
     if(!n || n>=32768 || !nativeWidth(table,width))return false;
-    // The private launcher explicitly writes a multiplier of one to both INIs.
-    if(GetEnvironmentVariableW(L"DOCKALIGN_PRIVATE_CAPTURE",NULL,0)){*span=*width;return true;}
+
     n=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.8\\VPinballX.ini",global,32768);
     if(!n || n>32768)return false;
     wcscpy(side,table);
@@ -74,8 +76,10 @@ static bool alignmentWidth(double *width,double *span) {
         if(dst){DWORD len=GetFullPathNameW(argv[++i],32768,dst,NULL);if(!len || len>=32768)valid=false;}
     }
     LocalFree(argv);
+    if(!valid)return false;
+    if(GetEnvironmentVariableW(L"DOCKALIGN_PRIVATE_CAPTURE",NULL,0)){*span=*width;return true;}
     double multiplier=1.;
-    if(!valid || !readMultiplier(global,&multiplier) || !readMultiplier(side,&multiplier))return false;
+    if(!readMultiplier(global,&multiplier) || !readMultiplier(side,&multiplier))return false;
     *span=*width/multiplier;
     return true;
 }

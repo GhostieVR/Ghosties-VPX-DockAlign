@@ -19,7 +19,8 @@ sealed partial class DockAlign {
         return s=="input" || s=="plugin.dockalign" || s=="recentdir" || s=="version" ||
             s=="editor" || s=="cvedit" || s.StartsWith("defaultprops\\") ||
             (s=="player" && k=="lockbarwidth") ||
-            (s=="playervr" && (k=="tablex" || k=="tabley" || k=="tablez" || k=="orientation" ||
+            (s=="playervr" && (k=="roomyaw" || k=="roomoffsetx" || k=="roomoffsety" || k=="roomoffsetz" ||
+                k=="tablex" || k=="tabley" || k=="tablez" || k=="orientation" ||
                 k=="scaletofixedwidth" || k=="scaleabsolute" || k=="scalerelative" || k=="asktoturnon" || k=="controllerlockbarscale" || k=="controllercabyoffset"));
     }
     static Dictionary<string,string> PreferenceValues(string text) {
@@ -112,7 +113,7 @@ sealed partial class DockAlign {
             if(original!=null && (old==null || (next!=original && source!=null && old!=source))) {
                 string folder=Path.Combine(Path.GetDirectoryName(path),"profile-backups");
                 Directory.CreateDirectory(folder);
-                string backup=Path.Combine(folder,Path.GetFileName(path)+"."+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv));
+                string backup=Path.Combine(folder,Path.GetFileName(path)+"."+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+"-"+Guid.NewGuid().ToString("N"));
                 File.Copy(path,backup);
                 if(File.Exists(baseline))File.Copy(baseline,backup+".upstream");
             }

@@ -31,7 +31,12 @@ sealed partial class DockAlign {
         Write(signals,"lf=4\r\nrf=5\r\n");
         Write(PrivateIni,privateText,Bytes);
         Write(direct,"[Input]\r\nMapping.LeftFlipper = Key;50\r\n",Bytes);
+        Write(SetupFile,"generic");
+        Write(FilterFile,"15 80 25 85");
+        Write(Generic.SignalFile(id),"input1=4");
         ExportBackup(path,Snapshot(direct));
+        Write(SetupFile,"xr");
+        Write(FilterFile,"0 0 0 100");
         Expect(!File.ReadAllText(path).Contains("private-value"),"export excludes unrelated settings");
         var b=ReadBackup(path);
         Write(Profile,"0.65 0 0 0");
@@ -55,7 +60,9 @@ sealed partial class DockAlign {
             try{RestoreBackup(b,true,direct);}catch(IOException){failed=true;}
             Expect(failed && Raw(PrivateIni)==saved && !File.Exists(marker),"failed direct write rolls back private settings and newly created files");
         }
+        Expect(!GenericMode && FilterValues()=="0 0 0 100","optional filter and mode import skipped");
         string backup=RestoreBackup(b,true,direct);
+        Expect(GenericMode && FilterValues()=="15 80 25 85","filter and cabinet mode transfer");
         Expect(Raw(PrivateIni).StartsWith(Mark) && Raw(PrivateIni).Contains("Audio = local") && Raw(PrivateIni).Contains("Key;225") && Raw(direct).Contains("Key;50"),"independent direct and private bindings, BOM and unrelated preferences");
         Expect(Raw(Path.Combine(backup,"VPinballX.ini"))==saved && File.ReadAllText(marker)==id && File.Exists(signals),"original bytes and controller presets");
         RestoreBackup(b,true,direct);
@@ -123,6 +130,11 @@ sealed partial class DockAlign {
                 bool rejected=false;try{parse(bad);}catch(Exception){rejected=true;}
                 Expect(rejected,"reject invalid or unpublished release");
             }
+            string firstTable=Path.Combine(dir,"firstTable.vpx"),second=Path.Combine(dir,"second.VPX");
+            Write(firstTable,"");Write(firstTable+".bak","");
+            Expect(NextTable(firstTable)==null,"single table and unrelated files");
+            Write(second,"");
+            Expect(NextTable(firstTable)==second && NextTable(second)==firstTable,"random selection excludes current table");
             TestTransfer(dir);
             if(args.Length>1 && args[1]=="live")Console.WriteLine("GitHub latest "+LatestRelease().Tag);
             Console.WriteLine(checks+" preference checks passed");

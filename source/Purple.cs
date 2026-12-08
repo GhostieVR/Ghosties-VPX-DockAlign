@@ -9,8 +9,8 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 sealed partial class DockAlign {
-    bool FindPlayer() {
-        if (File.Exists(Path.Combine(Root, "VPinballX_BGFX64.exe")))
+    bool FindPlayer(bool browseFolder=false) {
+        if (!browseFolder && File.Exists(Path.Combine(Root, "VPinballX_BGFX64.exe")))
             return true;
         using (var pick = new OpenFileDialog { Title = "Locate VPX BGFX",
                                                Filter = "VPX BGFX|VPinballX_BGFX64.exe" }) {

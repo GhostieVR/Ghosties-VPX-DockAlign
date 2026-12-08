@@ -1,0 +1,184 @@
+// SDL3 joystick axis events are consumed by VPX before its mapping dead zone.
+// Smooth the usable excursion and encode it back into the original axis range.
+#include <stdint.h>
+#include <shlobj.h>
+typedef union {
+    struct { uint32_t type,reserved; uint64_t time; uint32_t device; uint8_t axis,pad[3]; int16_t value; } a;
+    uint8_t bytes[128];
+} MotionEvent;
+typedef struct { uint8_t bytes[16]; } MotionGuid;
+typedef bool (*EventFilter)(void*,MotionEvent*);
+typedef struct {
+    uint32_t device;
+    int axis,sign,dead;
+    double target,output;
+    uint64_t last;
+    int sent;
+} MotionAxis;
+static MotionAxis motionAxes[3];
+static int smoothMs,releaseMs,curvePercent,maxPull;
+static SRWLOCK motionLock=SRWLOCK_INIT;
+static bool filtering;
+static EventFilter previousFilter;
+static void *previousData;
+static bool (*getFilter)(EventFilter*,void**);
+static void (*setFilter)(EventFilter,void*);
+static bool (*pushEvent)(MotionEvent*);
+static uint64_t (*ticksNS)(void);
+static uint32_t *(*joysticks)(int*);
+static MotionGuid (*joystickGuid)(uint32_t);
+static void (*freeSDL)(void*);
+
+static void advanceMotion(MotionAxis *m,uint64_t now){
+    double elapsed=now>m->last?(now-m->last)/1e6:0;
+    m->last=now;
+    if(m->sign){
+        double drop=releaseMs?32768.0*elapsed/releaseMs:65536;
+        m->output=fmax(m->target,m->output-drop);
+    }else{
+        m->output+=(m->target-m->output)*(-expm1(-elapsed/smoothMs));
+    }
+    if(fabs(m->output-m->target)<0.5)m->output=m->target;
+}
+static int motionValue(MotionAxis *m){
+    double value=m->output;
+    if(m->sign)value*=m->sign;
+    else if(fabs(value)>=0.5)value+=copysign(m->dead,value);
+    return (int)lround(fmin(32767,fmax(-32768,value)));
+}
+static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
+    advanceMotion(m,now);
+    if(m->sign){
+        double pull=raw*m->sign;
+        double full=m->sign>0?32767:32768;
+        m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
+        if(m->target>0)m->target*=maxPull*0.01;
+        if(!releaseMs || m->target>m->output)m->output=m->target;
+    }else{
+        m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
+    }
+    return motionValue(m);
+}
+
+// A frame supplies the decay samples even when the physical axis stops reporting.
+// Mark these events so the SDL filter never feeds its own output back as input.
+#define MOTION_TAIL 0x44414c54u
+static bool filterMotion(void *unused,MotionEvent *event){
+    bool tail=event->a.type==0x600 && event->a.reserved==MOTION_TAIL;
+    if(tail)event->a.reserved=0;
+    if(previousFilter && !previousFilter(previousData,event))return false;
+    if(event->a.type!=0x600)return true;
+    bool keep=true;
+    AcquireSRWLockExclusive(&motionLock);
+    for(int i=0;i<3;i++){
+        MotionAxis *m=&motionAxes[i];
+        if(!m->device || event->a.device!=m->device || event->a.axis!=m->axis)continue;
+        // Re-evaluate under the lock in case hardware moved while the frame queued a tail.
+        int value=tail?motionValue(m):sampleMotion(m,event->a.value,ticksNS());
+        keep=value!=m->sent;
+        event->a.value=(int16_t)value;
+        m->sent=value;
+        break;
+    }
+    ReleaseSRWLockExclusive(&motionLock);
+    return keep;
+}
+static void tickMotion(void){
+    if(!filtering)return;
+    for(int i=0;i<3;i++){
+        MotionEvent event={0};
+        AcquireSRWLockExclusive(&motionLock);
+        MotionAxis *m=&motionAxes[i];
+        if(m->device){
+            advanceMotion(m,ticksNS());
+            if(motionValue(m)!=m->sent){
+                event.a.type=0x600;
+                event.a.reserved=MOTION_TAIL;
+                event.a.device=m->device;
+                event.a.axis=(uint8_t)m->axis;
+                event.a.time=m->last;
+            }
+        }
+        ReleaseSRWLockExclusive(&motionLock);
+        if(event.a.type)pushEvent(&event);
+    }
+}
+static uint32_t motionDevice(const wchar_t *wanted){
+    int count=0,index=0;
+    uint32_t result=0,*ids=joysticks(&count);
+    for(int i=0;ids && i<count;i++){
+        MotionGuid guid=joystickGuid(ids[i]);
+        wchar_t name[80]=L"SDLJoy_";
+        for(int j=0;j<16;j++)swprintf(name+7+j*2,3,L"%02x",guid.bytes[j]);
+        if(_wcsnicmp(name,wanted,39))continue;
+        swprintf(name+39,41,L"_%d",++index);
+        if(!_wcsicmp(name,wanted)){result=ids[i];break;}
+    }
+    freeSDL(ids);
+    return result;
+}
+static void bindMotion(const wchar_t *ini,const wchar_t *key,int index){
+    wchar_t mapping[512],device[80],kind;
+    int axis;
+    double dead,scale;
+    GetPrivateProfileStringW(L"Input",key,L"",mapping,512,ini);
+    if(swscanf(mapping,L"%79l[^;];%d;%lc;%lf;%lf",device,&axis,&kind,&dead,&scale)!=5 ||
+       axis<512 || axis>767 || !(dead>=0 && dead<1) || kind!=(index==2?L'P':L'A'))return;
+    MotionAxis *m=&motionAxes[index];
+    m->device=motionDevice(device);
+    m->axis=axis-512;
+    m->dead=(int)lround(dead*32768);
+    m->sign=index==2?(scale<0?-1:1):0;
+    m->last=ticksNS();
+    for(int j=0;j<index;j++)
+        if(m->device==motionAxes[j].device && m->axis==motionAxes[j].axis)m->device=0;
+}
+static void stopMotion(void){
+    if(!filtering)return;
+    EventFilter current=NULL;
+    void *data=NULL;
+    if(getFilter(&current,&data) && current==filterMotion)setFilter(previousFilter,previousData);
+    filtering=false;
+}
+static void startMotion(void){
+    wchar_t file[32768],ini[32768];
+    siblingPath(file,profilePath,L"input-filters.txt");
+    FILE *settings=_wfopen(file,L"r");
+    if(!settings)return;
+    int fields=fscanf(settings,"%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull);
+    fclose(settings);
+    if(fields!=4 || maxPull<1 || maxPull>100 || smoothMs<0 || smoothMs>100 || releaseMs<0 || releaseMs>500 ||
+       curvePercent<0 || curvePercent>100 || !(smoothMs||releaseMs||curvePercent||maxPull<100))return;
+    DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
+    if(n>=32768)return;
+    if(!n){
+        if(FAILED(SHGetFolderPathW(NULL,CSIDL_APPDATA,NULL,0,ini)))return;
+        wcscat(ini,L"\\VPinballX\\10.8\\VPinballX.ini");
+    }
+    HMODULE lib=GetModuleHandleW(L"SDL364.dll");
+#define SDL_FN(target,name) if(!(target=(void*)GetProcAddress(lib,name))) {report("Input filters unavailable: missing " name);return;}
+    SDL_FN(getFilter,"SDL_GetEventFilter")
+    SDL_FN(setFilter,"SDL_SetEventFilter")
+    SDL_FN(pushEvent,"SDL_PushEvent")
+    SDL_FN(ticksNS,"SDL_GetTicksNS")
+    SDL_FN(joysticks,"SDL_GetJoysticks")
+    SDL_FN(joystickGuid,"SDL_GetJoystickGUIDForID")
+    SDL_FN(freeSDL,"SDL_free")
+#undef SDL_FN
+    memset(motionAxes,0,sizeof motionAxes);
+    if(smoothMs){
+        bindMotion(ini,L"Mapping.Nudge0.AccX",0);
+        bindMotion(ini,L"Mapping.Nudge0.AccY",1);
+    }
+    if(releaseMs || curvePercent || maxPull<100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
+    if(smoothMs)report(motionAxes[0].device && motionAxes[1].device?
+        "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
+    if(releaseMs || curvePercent || maxPull<100)report(motionAxes[2].device?
+        "Plunger filter connected.":"Plunger filter missing mapped SDL position axis.");
+    if(!(motionAxes[0].device || motionAxes[1].device || motionAxes[2].device))return;
+    previousFilter=NULL;
+    previousData=NULL;
+    getFilter(&previousFilter,&previousData);
+    setFilter(filterMotion,NULL);
+    filtering=true;
+}

@@ -130,7 +130,8 @@ sealed partial class DockAlign {
         readonly ListView grid =
             new ListView { View = View.Details, FullRowSelect = true, MultiSelect = false,
                            HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable };
-        Hardware model=XR;
+        Hardware model=GenericMode?Generic:XR;
+        Button cabinetMap, nudgeButton;
         string[] before=new string[0];
         readonly ToolTip help=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000,ShowAlways=true};
         readonly Button buttonsOnly=new Button();
@@ -152,7 +153,7 @@ sealed partial class DockAlign {
             public int Value {
                 get { return SDL.SDL_GetJoystickAxis(Handle, Index); }
             }
-            public override string ToString() { return "Axis " + (Index + 1) + (Standard ? "  /  Main port (default rod)" : "  /  " + Device.Name); }
+            public override string ToString() { return "Axis " + (Index + 1) + (Standard ? "  /  Main port (default plunger)" : "  /  " + Device.Name); }
         }
         readonly List<PullInput> allAxes=new List<PullInput>();
         readonly CheckBox showAxes=new CheckBox();
@@ -205,7 +206,7 @@ sealed partial class DockAlign {
             MinimizeBox = false;
             var header=Banner(this,"Cabinet controls",model.Name+"    /    "+model.Mode,57,216);
             var map = new Button { BackColor=Color.FromArgb(94,55,165), ForeColor=Color.White, FlatStyle=FlatStyle.Flat };
-            Place(map, "View live cabinet map", 419, 9, 188, 38);map.BringToFront();
+            Place(map, "View live cabinet map", 419, 9, 188, 38);map.BringToFront();cabinetMap=map;
             map.Click += (s,e) => {
                 bool identify=false;
                 using(var picture=new Cabinet(grid,model,travel)){
@@ -244,7 +245,7 @@ sealed partial class DockAlign {
             };
             Place(learn, "Learn selected input", 18, 441, 176, 34);
             Place(feedback, "", 204, 441, 402, 48);
-            Place(detect, "Detect pull plunger", 18, 489, 176, 34);
+            Place(detect, "Detect plunger", 18, 489, 176, 34);
             Place(pull, "", 204, 492, 263, 30);
             pull.DropDownWidth = 535;
             Place(reverse, "Reverse pull", 482, 492, 126, 26);
@@ -262,13 +263,13 @@ sealed partial class DockAlign {
             var scope=new Label();
             Place(scope,"",18,582,590,26);
             Place(analog, "Include nudge in Save all", 18, 614, 190, 26);
-            var tune=new Button();
+            var tune=new Button();nudgeButton=tune;
             Place(tune,"Tune nudge...",210,611,133,31);
             tune.Click+=(s,e)=>TryTune();
             Place(nudgeReadout,"Tap cabinet or move left stick",353,617,257,27);
             Place(new Label(),
-                  OwnsNormal() ? "Saving updates DockAlign and direct VPX launches. Close VPX first. Both settings files are backed up before changes." :
-                  "Saving updates the DockAlign profile. Enable automatic alignment to copy bindings to normal VPX launches.",
+                  OwnsNormal() ? "Close VPX before saving. Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all." :
+                  "Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all. Changes apply to DockAlign launches.",
                   18, 645, 590, 46);
             var cancel = new Button { DialogResult = DialogResult.Cancel };
             Place(cancel, "Cancel", 333, 696, 108, 36);
@@ -276,7 +277,7 @@ sealed partial class DockAlign {
             Place(buttonsOnly,"Save buttons only",18,696,176,36);
             buttonsOnly.Click+=(s,e)=>SaveChanges(false);
             Place(apply,"Save all",451,696,156,36);
-            Style(this,map,edit,tunePlunger,tune,apply);map.Name="LiveMap";header.Controls.Add(map);
+            Style(this,map,edit,tunePlunger,tune,apply);map.Name="LiveMap";header.Controls.Add(map);map.Visible=model==XR;
             help.SetToolTip(map,"Test live inputs on the cabinet map. Click a position to edit its actions.");
             help.SetToolTip(devices,"Choose the main cabinet port in purple mode. Save before switching ports.");
             help.SetToolTip(refresh,"Scan for controllers again. Save first because this reloads your mappings.");
@@ -284,22 +285,22 @@ sealed partial class DockAlign {
             help.SetToolTip(swap,"Exchange the actions of two inputs. Their physical positions stay the same.");
             help.SetToolTip(reset,"Restore the default actions while keeping learned inputs. Save to keep the changes.");
             help.SetToolTip(learn,"Select a row, click here, then press the physical control to identify its signal. Click again to cancel.");
-            help.SetToolTip(detect,"Start with the rod at rest. Pull fully, hold briefly and release within 12 seconds. Keep both sticks still.");
-            help.SetToolTip(pull,"Choose the axis that moves with the rod. The XR normally uses Axis 5, shared with the right stick.");
-            help.SetToolTip(reverse,"Check this if the meter falls as you pull. A released rod should read near zero.");
+            help.SetToolTip(detect,"Start with the plunger at rest. Pull fully, hold briefly and release within 12 seconds. Keep both sticks still.");
+            help.SetToolTip(pull,"Choose the axis that moves with the plunger. The XR normally uses Axis 5, shared with the right stick.");
+            help.SetToolTip(reverse,"Check this if the meter falls as you pull. A released plunger should read near zero.");
             help.SetToolTip(showAxes,"Show axes from every controller, including separate plungers. This only expands the list.");
             help.SetToolTip(travel,"Preview travel after tuning. Pull slowly to check the range, then release to check zero.");
             help.SetToolTip(percent,help.GetToolTip(travel));
             help.SetToolTip(tunePlunger,"Adjust dead zone, travel scale and limit. Choose Save all here to keep plunger edits.");
             help.SetToolTip(analog,"Check to set up cabinet and left stick nudging with Save all.\nClear to preserve existing nudge settings. This does not turn nudging off.");
             help.SetToolTip(tune,"Adjust strength, dead zones and direction. Save nudge saves separately, regardless of the checkbox.");
-            help.SetToolTip(nudgeReadout,"Raw side (X) and front (Y) input. Peak holds a tap for 0.85 seconds. Release the rod and center the left stick first.");
+            help.SetToolTip(nudgeReadout,"Raw side (X) and front (Y) input. Peak holds a tap for 0.85 seconds. Release the plunger and center the left stick first.");
             help.SetToolTip(buttonsOnly,"Save actions and learned inputs without needing a plunger. Pending plunger edits are discarded. Nudge stays unchanged.");
             help.SetToolTip(cancel,"Discard pending button and plunger edits. Changes already saved in Tune nudge stay in effect.");
             EventHandler describeSave=delegate{
                 scope.Text=analog.Checked
-                    ?"Save all updates buttons, plunger and nudge. Clear the box below to keep nudge settings."
-                    :"Save all updates buttons and plunger. Both save options keep your current nudge settings.";
+                    ?"Save all includes nudging. Clear the box below to keep your nudge settings."
+                    :"Save all updates buttons and plunger. Check the box below to include nudging.";
                 help.SetToolTip(apply,analog.Checked
                     ?"Save buttons, plunger and cabinet nudge setup. A connected plunger axis is required."
                     :"Save buttons and plunger. Keep current nudge settings. A connected plunger axis is required.");
@@ -334,7 +335,7 @@ sealed partial class DockAlign {
         void ClosePad() {
             detecting = false;
             detect.Enabled = false;
-            detect.Text = "Detect pull plunger";
+            detect.Text = "Detect plunger";
             showAxes.Enabled = pull.Enabled = reverse.Enabled = true;
             allAxes.Clear();pull.Items.Clear();
             tunePlunger.Enabled=false;
@@ -387,7 +388,9 @@ sealed partial class DockAlign {
             apply.Enabled = learn.Enabled = false;
             if (Selected == null)
                 return;
-            model=Selected.Model??XR;
+            model=GenericMode?Generic:XR;
+            cabinetMap.Visible=model==XR;
+            grid.Columns[0].Text=model==XR?"Location on cabinet map":"Learned control";
             Text=Brand+"   /   Cabinet controls";
             handle = SDL.SDL_OpenJoystick(Selected.Number);
             if (handle == IntPtr.Zero)
@@ -399,6 +402,9 @@ sealed partial class DockAlign {
             if (rest.Length < model.MinAxes || SDL.SDL_GetNumJoystickHats(handle) < model.MinHats ||
                 SDL.SDL_GetNumJoystickButtons(handle) < model.MinButtons)
                 throw new Exception("Expected the purple-mode main port. Check the mode and refresh.");
+            nudgeButton.Enabled=analog.Enabled=rest.Length>=2;
+            if(model==Generic || !analog.Enabled)analog.Checked=false;
+            if(model==Generic)showAxes.Checked=true;
             bool split = model.SplitTriggers(rest);
             rows = model.Layout(split);
             string current = InitialSettings(ini);
@@ -412,7 +418,7 @@ sealed partial class DockAlign {
                 for (int i = 0; i < SDL.SDL_GetNumJoystickAxes(h); i++)
                     allAxes.Add(new PullInput { Standard=device==Selected && i==model.PullAxis, Device = device, Handle = h, Index = i });
             }
-            var preferred = allAxes.First(p => p.Device == Selected && p.Index == model.PullAxis);
+            var preferred = allAxes.FirstOrDefault(p => p.Device == Selected && p.Index == model.PullAxis);
             int sensorCount;
             int.TryParse(Read(current,"Input","PlungerSensorCount"),out sensorCount);
             for(int i=Math.Min(100,sensorCount)-1;i>=0;i--){
@@ -447,12 +453,14 @@ sealed partial class DockAlign {
                 grid.Items.Add(item);
             }
             RefreshLabels();
-            feedback.Text = "Press a button to check its row. For the add-on, click Detect pull plunger " +
-                            "with the rod at rest.";
-            if (Pull == null)
+            feedback.Text = "Press a button to check its row. For the add-on, click Detect plunger " +
+                            "with the plunger at rest.";
+            if(model==Generic)feedback.Text="Select a row, click Learn selected input and press a button. Use Change actions to assign it.";
+            else if (Pull == null)
                 feedback.Text =
                     "Saved plunger disconnected. Reconnect and refresh, or detect the plunger again.";
-            apply.Enabled = learn.Enabled = detect.Enabled = true;
+            apply.Enabled = learn.Enabled = true;
+            detect.Enabled=allAxes.Count>0;
             poll.Start();
         }
         void BeginDetect() {
@@ -473,7 +481,7 @@ sealed partial class DockAlign {
         }
         void EndDetect(string message) {
             detecting = false;
-            detect.Text = "Detect pull plunger";
+            detect.Text = "Detect plunger";
             apply.Enabled = learn.Enabled = showAxes.Enabled = pull.Enabled = reverse.Enabled = true;
             tunePlunger.Enabled=Pull!=null;
             feedback.Text = message;
@@ -485,9 +493,10 @@ sealed partial class DockAlign {
                     p.Peak = delta;
             }
             var ranked = allAxes.OrderByDescending(p => Math.Abs(p.Peak)).ToArray();
+            if(ranked.Length==0){EndDetect("Connect a plunger and refresh.");return;}
             var best = ranked[0];
             if (Math.Abs(best.Peak) > 9000 && Math.Abs(best.Value - best.Start) < 3000) {
-                if (Math.Abs(ranked[1].Peak) > Math.Abs(best.Peak) * 0.8) {
+                if (ranked.Length>1 && Math.Abs(ranked[1].Peak) > Math.Abs(best.Peak) * 0.8) {
                     EndDetect("Two axes moved together. Repeat slowly or select the plunger axis manually.");
                     return;
                 }
@@ -537,7 +546,7 @@ sealed partial class DockAlign {
         void UpdateInputs() {
             var pressed = SDL.Pressed(handle, rest);
             for(int axis=0;axis<2;axis++){
-                int rawAxis=(int)Math.Round(SDL.SDL_GetJoystickAxis(handle,axis)*100.0/32768);
+                int rawAxis=axis>=rest.Length?0:(int)Math.Round(SDL.SDL_GetJoystickAxis(handle,axis)*100.0/32768);
                 currentAxes[axis]=rawAxis;
                 if(DateTime.UtcNow>=until[axis] || Math.Abs(rawAxis)>Math.Abs(peak[axis])){
                     peak[axis]=rawAxis;
@@ -583,6 +592,12 @@ sealed partial class DockAlign {
                     if (other >= 0 && other != learning) {
                         rows[other].Signal = rows[learning].Signal;
                         grid.Items[other].SubItems[2].Text = Describe(rows[other].Signal);
+                    }
+                    if(model==Generic && oldSignal=="" && rows[learning].Actions.Length==0){
+                        string current=InitialSettings(ini);
+                        string binding=Selected.Id+";"+signal;
+                        rows[learning].Actions=Actions.Keys.Where(a=>Read(current,"Input","Mapping."+a)
+                            .Split('|').Any(part=>part.Trim()==binding)).ToArray();
                     }
                     rows[learning].Shared="";rows[learning].Signal = signal;RefreshLabels();
                     grid.Items[learning].SubItems[2].Text = Describe(signal);
@@ -809,7 +824,7 @@ sealed partial class DockAlign {
             CheckReady();
             string id=Selected.Id;
             if(all && (Pull==null || SDL.SDL_JoystickConnected(Pull.Handle)==0))
-                throw new Exception("Select a connected rod axis, or use Save buttons only to leave analog controls alone.");
+                throw new Exception("Select a connected plunger axis, or use Save buttons only to leave analog controls alone.");
             bool sync=OwnsNormal();
             if(sync)RequireClosed();
             Directory.CreateDirectory(Data);

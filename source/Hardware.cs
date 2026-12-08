@@ -43,6 +43,11 @@ sealed partial class DockAlign {
         MinAxes=5,MinButtons=8,MinHats=1,PullAxis=4,Layout=PurpleLayout,
         SplitTriggers=rest=>rest.Length>=6&&(rest[2]<-16000||rest[5]<-16000)
     };
+    static readonly Hardware Generic=new Hardware {
+        Id="generic",Name="Generic cabinet",Mode="Learn inputs",PullAxis=-1,
+        SplitTriggers=rest=>false,Layout=split=>Enumerable.Range(1,40)
+            .Select(i=>new Binding("input"+i,"Input "+i,0,0,"","")).ToArray()
+    };
     static readonly Hardware[] Models={XR};
     static Hardware Identify(string family){
         var matches=Models.Where(m=>m.MainPorts.Contains(family)).ToArray();

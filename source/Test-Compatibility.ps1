@@ -74,15 +74,27 @@ function RunHost($scenario){
     if($proc.ExitCode){throw "Host failed ($scenario)"}
 }
 $real='C:\vPinball\VisualPinball BGFX\VPinballX_BGFX64.exe'
-if((Test-Path $real) -and (Get-FileHash $real).Hash -eq '0FADE422A9F6A0AEEFA743220B3C13CB631BF73826DC8D39BC6A015B0469634D'){
-    $null=New-Item -ItemType Directory "$dir/changed"
-    $copy="$dir/changed/VPinballX_BGFX64.exe"
-    Copy-Item $real $copy
+$verifiedHashes=@(
+    '0FADE422A9F6A0AEEFA743220B3C13CB631BF73826DC8D39BC6A015B0469634D',
+    '11CE7185CADC2048940E5FE1AB0E5FAEF3D86ED1E29A7E9598D066A8F7BAEDD4'
+)
+foreach($player in @($real,'C:\vPinball\VisualPinball\VPinballX_BGFX64.exe')){
+    if(!(Test-Path $player)){continue}
+    $hash=(Get-FileHash $player).Hash
+    if($hash -notin $verifiedHashes){continue}
+    $copyDir=New-Item -ItemType Directory "$dir/changed-$([guid]::NewGuid())"
+    $copy="$($copyDir.FullName)\VPinballX_BGFX64.exe"
+    Copy-Item $player $copy
     if($check.Invoke($null,@($copy,0)) -ne 1){throw 'Verified build rejected'}
+    $choice="$dir/settings/compat-$hash.txt"
+    [IO.File]::WriteAllText($choice,'skip')
+    if($check.Invoke($null,@($copy,1)) -ne 5){throw 'Verified build lost saved skip'}
+    [IO.File]::WriteAllText($choice,'allow')
+    if($check.Invoke($null,@($copy,1)) -ne 1){throw 'Verified build lost saved allow'}
     $stream=[IO.File]::Open($copy,'Append')
     try{$stream.WriteByte(0)}finally{$stream.Dispose()}
     if($check.Invoke($null,@($copy,0)) -ne 3){throw 'Changed fingerprint not detected'}
-    'PASS verified and changed copies of the 5436 executable'
+    "PASS verified executable, saved choices and changed copy: $player"
 }
 HostBuild '10,8,0,2051' 'Visual Pinball BGFX'
 Expect 0

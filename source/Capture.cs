@@ -34,7 +34,8 @@ sealed partial class DockAlign {
     }
     [DllImport("ole32.dll",CharSet=CharSet.Unicode,PreserveSig=false)]
     static extern void StgOpenStorage(string file,IntPtr priority,int mode,IntPtr exclude,int zero,out Storage storage);
-    static decimal TableWidth(string file){
+    static decimal TableWidth(string file){return TableDimension(file,false);}
+    static decimal TableDimension(string file,bool height){
         if(!File.Exists(file) || !String.Equals(Path.GetExtension(file),".vpx",StringComparison.OrdinalIgnoreCase))
             throw new IOException("Table file unavailable. Refresh the automatic plugin if launching directly.");
         Storage root=null,game=null;System.Runtime.InteropServices.ComTypes.IStream stream=null;
@@ -42,6 +43,7 @@ sealed partial class DockAlign {
             StgOpenStorage(file,IntPtr.Zero,32,IntPtr.Zero,0,out root);
             root.OpenStorage("GameStg",IntPtr.Zero,16,IntPtr.Zero,0,out game);
             game.OpenStream("GameData",IntPtr.Zero,16,0,out stream);
+            if(height)return NativeHeight(stream);
             byte[] b=new byte[36];stream.Read(b,b.Length,IntPtr.Zero);
             for(int i=0;i<3;i++)if(BitConverter.ToInt32(b,12*i)!=8 ||
                 System.Text.Encoding.ASCII.GetString(b,12*i+4,4)!=new[]{"LEFT","TOPX","RGHT"}[i])
@@ -55,6 +57,27 @@ sealed partial class DockAlign {
             if(root!=null)Marshal.ReleaseComObject(root);
         }
     }
+    static decimal NativeHeight(System.Runtime.InteropServices.ComTypes.IStream stream){
+        // Older tables without CLBH use VPX's 91 cm default. Stop before script data.
+        byte[] header=new byte[8];
+        for(int i=0;i<100000;i++){
+            Array.Clear(header,0,8);
+            stream.Read(header,8,IntPtr.Zero);
+            int size=BitConverter.ToInt32(header,0);
+            string tag=System.Text.Encoding.ASCII.GetString(header,4,4);
+            if(size<4)break;
+            if(tag=="CODE" || tag=="ENDB")return 91m;
+            if(tag=="CLBH" && size==8){
+                byte[] value=new byte[4];
+                stream.Read(value,4,IntPtr.Zero);
+                decimal height=(decimal)BitConverter.ToSingle(value,0)*2.54m*1.0625m/50m;
+                if(height>0 && height<=250)return height;
+                break;
+            }
+            stream.Seek(size-4,1,IntPtr.Zero);
+        }
+        throw new InvalidDataException("Cannot determine this table's lockbar height.");
+    }
     sealed class Alignment {
         public long Token;
         public int Pid;
@@ -63,6 +86,8 @@ sealed partial class DockAlign {
         public decimal[] Start,Next;
         public bool Complete;
         public decimal CapturedScale;
+        decimal gripHeight,span,width;
+        string host,roomSettings;
         public string Detail="";
         public DateTime Time {get{return DateTime.FromFileTimeUtc(Token);}}
         public string Backup {get{return Path.Combine(Data,"before-alignment-"+Token.ToString(Inv)+".txt");}}
@@ -73,9 +98,13 @@ sealed partial class DockAlign {
         public static Alignment Load(){
             string[] lines=File.ReadAllLines(LockPath,Utf8);
             string[] v=lines[0].Split(' ');
-            if(!((v.Length==11 && v[0]=="v2") || (v.Length==12 && v[0]=="v3")) || lines.Length<2)
+            bool modern=v.Length==15 && v[0]=="v4" && lines.Length>=10;
+            if(!((v.Length==11 && v[0]=="v2") || (v.Length==12 && v[0]=="v3") || modern) || lines.Length<2)
                 throw new InvalidDataException("Start a fresh table and align once with the updated DockAlign.");
-            return new Alignment{CapturedScale=v[0]=="v3"?Num(v[11]):0m,Token=long.Parse(v[1]),Pid=int.Parse(v[2]),Source=v[3],Table=lines[1],
+            return new Alignment{
+                gripHeight=modern?Num(v[12]):0,span=modern?Num(v[13]):0,width=modern?Num(v[14]):0,
+                host=modern?lines[2]:null,roomSettings=modern?"[Room]\n"+String.Join("\n",lines.Skip(3)):null,
+                CapturedScale=v.Length>=12?Num(v[11]):0m,Token=long.Parse(v[1]),Pid=int.Parse(v[2]),Source=v[3],Table=lines[1],
                 Yaw=Num(v[5]),X=Num(v[6]),Y=Num(v[7]),
                 Start=new[]{100*Num(v[8]),100*Num(v[9]),100*Num(v[10]),-100*Num(v[4])}};
         }
@@ -99,6 +128,36 @@ sealed partial class DockAlign {
             decimal scale=CapturedScale>0?CapturedScale:Start[0]*setting("ControllerLockbarScale",1)/TableWidth(Table);
             return Y+setting("ControllerCabYOffset",0)+5*Math.Max(.1m,Math.Min(2m,scale));
         }
+        public bool UsesRoom(string global){
+            // Upgrades and downgrades can leave both generations of settings in the INI.
+            if(!String.IsNullOrEmpty(host) && File.Exists(host)){
+                var v=FileVersionInfo.GetVersionInfo(host);
+                if(v.FileMajorPart==10 && v.FileMinorPart==8 && v.FileBuildPart==1){
+                    if(v.FilePrivatePart==5436)return false;
+                    if(v.FilePrivatePart>=6935)return true;
+                }
+            }
+            return new[]{"RoomYaw","RoomOffsetX","RoomOffsetY","RoomOffsetZ"}
+                .Any(key=>Read(global,"PlayerVR",key)!="");
+        }
+        decimal Setting(string key,decimal fallback){
+            string value=Read(roomSettings,"Room",key);
+            if(value=="")return fallback;
+            if(value.Equals("true",StringComparison.OrdinalIgnoreCase))return 1;
+            if(value.Equals("false",StringComparison.OrdinalIgnoreCase))return 0;
+            return Num(value);
+        }
+        public decimal[] RoomOrigin(){
+            if(roomSettings==null || width<=0)
+                throw new InvalidDataException("This alignment predates room height capture. Start the table and align once more before adjusting height.");
+            // Match VPX 6935 VRDevice controller centering. Room Z includes the
+            // tracked floor, lockbar height and table offset before any button presses.
+            decimal scale=Setting("OverrideLockbarWidth",1)==0?1:
+                Math.Max(.1m,Math.Min(2m,(span+Setting("ControllerCabWidthOffset",0))/width));
+            decimal height=Setting("OverrideLockbarHeight",1)!=0?Setting("LockbarHeight",85):scale*TableDimension(Table,true);
+            return new[]{X,Y+Setting("ControllerCabYOffset",0)+5*scale,
+                gripHeight-height-Setting("TableOffsetZ",0)+Setting("ControllerCabZOffset",0)};
+        }
         public void Check(){
             if(File.Exists(Backup))throw new InvalidOperationException("Already saved. Recenter before making more adjustments.");
             if(!Values(Profile).SequenceEqual(Start))throw new InvalidOperationException("Measurements changed since alignment. Recenter to start again.");
@@ -110,17 +169,24 @@ sealed partial class DockAlign {
             string ini=Source=="private"?Path.Combine(Data,"VPinballX.ini"):Normal;
             if(!File.Exists(ini)||File.GetLastWriteTimeUtc(ini)<=Time)throw new IOException("No newer VPX position was saved.");
             string text=File.ReadAllText(ini,Bytes);
-            Func<string,decimal> get=k=>Num(Read(text,"PlayerVR",k));
-            decimal rotation=Math.Abs((get("Orientation")-Yaw)%360m);
+            bool room=UsesRoom(text);
+            Func<string,decimal> get=k=>{
+                string value=Read(text,"PlayerVR",k);
+                if(value=="")throw new InvalidDataException("VPX did not save "+k+". Align again and exit VPX before saving.");
+                return Num(value);
+            };
+            decimal rotation=Math.Abs((get(room?"RoomYaw":"Orientation")-Yaw)%360m);
             if(rotation>.05m && rotation<359.95m)
-                throw new InvalidDataException("The table rotated after alignment. Recenter and adjust position only.");
-            decimal x=get("TableX"),y=get("TableY"),z=get("TableZ");
+                throw new InvalidDataException("The saved VPX angle differs from the alignment. Position was not saved. Align again before adjusting height.");
+            string prefix=room?"RoomOffset":"Table";
+            decimal x=get(prefix+"X"),y=get(prefix+"Y"),z=get(prefix+"Z");
+            decimal[] origin=room?RoomOrigin():new[]{X,0m,0m};
             Next=(decimal[])Start.Clone();
             // A positive physical right shift reduces TableX. Moving away increases TableY.
-            Next[1]-=Round(x-X);
-            Next[3]-=Round(z);
+            Next[1]-=Round(x-origin[0]);
+            Next[3]-=Round(z-origin[2]);
             Complete=false;Detail="";
-            try{Next[2]+=Round(y-OriginY(text));Complete=true;}
+            try{Next[2]+=Round(y-(room?origin[1]:OriginY(text)));Complete=true;}
             catch(Exception){Detail="Depth unavailable. Refresh the plugin or check the table file. Review other axes manually.";}
             Validate();
         }
@@ -278,15 +344,24 @@ sealed partial class DockAlign {
         var h=Alignment.Load();h.Check();
         if(!Fields().SequenceEqual(h.Start))throw new InvalidOperationException("Finish your edits before entering offsets.");
         decimal? y=null;
-        try{if(h.Source!="custom")y=h.OriginY(File.ReadAllText(h.Source=="private"?Path.Combine(Data,"VPinballX.ini"):Normal,Bytes));}catch{}
+        decimal z=0;
+        string global=InitialSettings(h.Source=="private"?PrivateIni:Normal);
+        bool room=h.UsesRoom(global);
+        if(room){
+            var baseline=h.RoomOrigin();
+            y=baseline[1];z=baseline[2];
+        }else if(h.Source!="custom"){
+            try{y=h.OriginY(global);}catch{ }
+        }
+        string offset=room?"Room Offset":"View Offset";
         using(var f=new Form{Text=Brand+"   /   Live position",Font=Font,ClientSize=new Size(506,403),
             AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}){
             Banner(f,"Enter VPX offsets","Optional while playing",66);
-            f.Controls.Add(new Label{Bounds=new Rectangle(20,79,465,54),Text="Copy the signed View Offset values from Virtual Reality Settings. Leave unchanged axes blank. Saving here finishes this alignment."});
+            f.Controls.Add(new Label{Bounds=new Rectangle(20,79,465,54),Text="Copy the signed "+offset+" values from Virtual Reality Settings. Leave unchanged axes blank. Saving here finishes this alignment."});
             var inputs=new TextBox[3];
             for(int i=0;i<3;i++){
-                string name="View Offset "+"XYZ"[i]+" (cm)";
+                string name=offset+" "+"XYZ"[i]+" (cm)";
                 f.Controls.Add(new Label{Text=name,Bounds=new Rectangle(20,139+i*37,185,29)});
                 inputs[i]=new TextBox{AccessibleName=name,Bounds=new Rectangle(210,135+i*37,110,28),Enabled=i!=1||y.HasValue};
                 f.Controls.Add(inputs[i]);
@@ -300,16 +375,16 @@ sealed partial class DockAlign {
                 save.Enabled=false;
                 try{
                     h.Next=(decimal[])h.Start.Clone();
-                    decimal[] origin={Round(h.X),Round(y??0),0};
+                    decimal[] origin={Round(h.X),Round(y??0),Round(z)};
                     for(int i=0;i<3;i++)if(inputs[i].Text.Trim()!=""){
                         decimal v=Num(inputs[i].Text.Trim().Replace(',','.'));
-                        if(Math.Abs(v)>100 || Round(v)!=v)throw new FormatException();
+                        if(Math.Abs(v)>(room?1000:100) || Round(v)!=v)throw new FormatException();
                         h.Next[i+1]+=(i==1?1:-1)*(v-origin[i]);
                     }
                     h.Validate();preview.Text=Summary(h.Start,h.Next);
                     save.Enabled=preview.Text.Length>0;
                     if(!save.Enabled)preview.Text="Enter a changed value to preview the new position.";
-                }catch(Exception){preview.Text="Check the values. Use centimeters to one decimal place within ±100.";}
+                }catch(Exception){preview.Text="Use one decimal place. The resulting position must be within ±100 cm.";}
             };
             foreach(var input in inputs)input.TextChanged+=(s,e)=>update();
             save.Click+=(s,e)=>Try(()=>{Commit(h,false,true);f.DialogResult=DialogResult.OK;});

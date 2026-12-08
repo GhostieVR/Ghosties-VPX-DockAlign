@@ -13,7 +13,7 @@
 #define N 32768
 static wchar_t path[N], home[N], old[N], value[N], profile[N], logFile[N];
 // One decision path for the settings window, private launch and automatic plugin.
-// 0 incompatible, 1 verified, 2 undecided, 3 opted in, 4 skipped.
+// 0 incompatible, 1 verified, 2 undecided, 3 allowed, 4 skipped, 5 verified but skipped.
 static bool fingerprint(const wchar_t *path,char hex[65]) {
     FILE *f=_wfopen(path,L"rb");
     if (!f) return false;
@@ -75,25 +75,30 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     char hex[65];
     const wchar_t *name=wcsrchr(exe,L'\\');
     if(!name || _wcsicmp(name+1,L"VPinballX_BGFX64.exe") || !fingerprint(exe,hex))return 0;
-    if(!strcmp(hex,HOST_HASH))return 1;
+    bool verified=!strcmp(hex,HOST_HASH) ||
+        !strcmp(hex,"11CE7185CADC2048940E5FE1AB0E5FAEF3D86ED1E29A7E9598D066A8F7BAEDD4");
     DWORD ms=0,ls=0;
-    if(!candidate(exe,&ms,&ls))return 0;
+    if(!verified && !candidate(exe,&ms,&ls))return 0;
     wchar_t file[N],message[768];
     if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings\\compat-%hs.txt",root,hex)))return 0;
     FILE *f=_wfopen(file,L"rb");
     char decision[16]={0};
     if(f){fread(decision,1,sizeof(decision)-1,f);fclose(f);}
     int state=!strcmp(decision,"allow")?3:!strcmp(decision,"skip")?4:2;
+    if(verified)state=state==4?5:1;
     // Compatible 10.8.1 updates start enabled. Respect explicit per-executable choices.
     if(state==2 && ms==MAKELONG(8,10) && HIWORD(ls)==1)state=3;
     if(!ask || (ask==1 && state!=2))return state;
-    StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u has not been verified with Ghostie's DockAlign.\n\n"
+    if(verified)StringCchCopyW(message,768,
+        L"This VPX build is verified. Allow DockAlign to align tables with this copy of VPX?\n\n"
+        L"Yes allows alignment. No skips alignment. Cancel keeps your current choice.");
+    else StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u has not been verified with Ghostie's DockAlign.\n\n"
         L"Try VR alignment with this build? Tracking or table placement may be wrong if VPX changed its controller handling.\n\n"
         L"Yes enables a trial. No skips alignment. DockAlign remembers your choice for this executable only. "
         L"Change it under Automatic alignment. Cancel keeps your previous choice.",
         HIWORD(ms),LOWORD(ms),HIWORD(ls),LOWORD(ls));
-    int answer=MessageBoxW(NULL,message,L"Ghostie's DockAlign  /  Untested VPX build",
-        MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON2|MB_SETFOREGROUND);
+    int answer=MessageBoxW(NULL,message,verified?L"Ghostie's DockAlign  /  Verified VPX build":L"Ghostie's DockAlign  /  Untested VPX build",
+        MB_YESNOCANCEL|MB_SETFOREGROUND|(verified?MB_ICONINFORMATION|MB_DEFBUTTON3:MB_ICONWARNING|MB_DEFBUTTON2));
     if(answer!=IDYES && answer!=IDNO)return state;
     f=_wfopen(file,L"wb");
     bool saved=false;
@@ -102,7 +107,7 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
         MessageBoxW(NULL,L"Could not save your choice in DockAlign settings. Alignment was skipped.",L"Ghostie's DockAlign",MB_ICONWARNING);
         return 2;
     }
-    return answer==IDYES?3:4;
+    return verified?(answer==IDYES?1:5):(answer==IDYES?3:4);
 }
 static bool prepend(const wchar_t *key,const wchar_t *item) {
     old[0]=0;
@@ -203,7 +208,7 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
     if(state!=1 && state!=3){
         f=_wfopen(logFile,L"a");
         if(f){fprintf(f,"Alignment skipped. %s See Automatic alignment in Ghostie's DockAlign.\n",
-            state==0?"Expected a Windows x64 VPX BGFX build from 10.8.1.5436 onward.":"Untested build not enabled.");fclose(f);}
+            state==0?"Expected a Windows x64 VPX BGFX build from 10.8.1.5436 onward.":"Alignment is disabled for this executable.");fclose(f);}
         return;
     }
     *wcsrchr(path,L'\\')=0;

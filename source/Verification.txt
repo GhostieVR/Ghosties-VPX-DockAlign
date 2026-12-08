@@ -1,3 +1,25 @@
+v1.5.1 room position capture
+
+Build-Test exercises legacy offsets and the room format used by VPX 10.8.1.6935.
+The simulated exit uses stale legacy coordinates, a custom lockbar height, a
+controller height offset and a table-specific override. Check actual height
+buttons in VR after a fresh alignment. The v4 capture records the delivered
+grip height and span and the calibration settings used to derive room offsets.
+Reference: vpinball/vpinball 53c0d24b7, src/renderer/VRDevice.cpp.
+
+v1.5.0 input and setup checks
+
+Run the five PowerShell suites below in separate processes. Build-Test now covers
+generic learning and reloading with a virtual single-axis device. Test-Preferences
+also covers shuffle exclusions and optional mode/filter backup transfer.
+For the SDL regression, compile source/MotionTest.c with the same OpenXR include
+and LLVM-MinGW compiler as the layer, using -municode -lwinmm -lole32 -lshell32.
+Run the test executable with the full path to VPX's SDL364.dll and an absolute,
+new scratch directory under an existing parent. It creates a virtual joystick
+and exercises axis routing, smoothing, the curve, release timing, reverse polarity,
+maximum pull, return to rest and filter removal. Timing uses a simulated clock.
+Physical cabinet response and in-game launch strength need a VR playtest.
+
 v1.4.0 compatibility, diagnostics and settings transfer
 
 Build with source/Build.ps1. Run Test-Preferences.ps1 with VPX closed.

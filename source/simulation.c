@@ -222,7 +222,7 @@ static void *hostAPI(void){
     return &messagesV1;
 }
 int main(int argc, char **argv) {
-    assert(argc == 3 || argc == 4);
+    assert(argc == 3 || argc == 4 || argc == 7);
     HMODULE loader = LoadLibraryA(argv[1]), mock = LoadLibraryA(argv[2]);
     assert(loader && mock);
     if (argc == 4) {
@@ -436,7 +436,10 @@ int main(int argc, char **argv) {
     if(getenv("TEST_FINAL_Y")){
         Sleep(550);
         FILE *ini=fopen("settings/VPinballX.ini","w");assert(ini);
-        fprintf(ini,"[PlayerVR]\nOrientation = 0\nTableX = -32\nTableY = %s\nTableZ = -3\n",getenv("TEST_FINAL_Y"));
+        // A migrated 6935 profile retains stale legacy keys. The delivered
+        // height is 102 cm. Room Z starts at 102 - 87 - 1 + 3 = 17 cm.
+        fprintf(ini,"[PlayerVR]\nOrientation = 17\nTableX = 0\nTableY = 0\nTableZ = 0\n"
+            "RoomYaw = 0\nRoomOffsetX = -32\nRoomOffsetY = %s\nRoomOffsetZ = 14\n",getenv("TEST_FINAL_Y"));
         fclose(ini);
     }
     return 0;

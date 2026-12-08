@@ -177,6 +177,27 @@ class ControlsTest {
             }
             if(failure!=null)throw failure;
             Check(File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 -0.02","height alone preserves X and Y");
+            // Migrated VPX profiles can keep the old angle indefinitely.
+            File.WriteAllText(profile,original);
+            File.WriteAllText(flag,"1");
+            token++;
+            string room="[PlayerVR]\nOrientation = 1.15215\nTableZ = 99\nRoomYaw = -4.743554\n"+
+                "RoomOffsetX = -1.062673\nRoomOffsetY = 17.794859\nRoomOffsetZ = 15.393324\n";
+            string capture="v4 "+token+" 2147483647 private 0.03 -4.74355389 -1.06267327 12.79485951 0.65 0.005 -0.25 1 100.393324 57.1 57.1\n"+
+                table+"\n\nOverrideLockbarWidth=\nOverrideLockbarHeight=\nLockbarHeight=\nControllerCabWidthOffset=\n"+
+                "ControllerCabYOffset=\nControllerCabZOffset=\nTableOffsetZ=\n";
+            File.WriteAllText(marker,capture);
+            File.WriteAllText(ini,room);
+            Check(finish()==0 && File.ReadAllText(profile)==original,"room coordinates with zero adjustment");
+            File.WriteAllText(ini,room.Replace("-4.743554","1.15215"));
+            Check(finish()!=0 && File.ReadAllText(profile)==original,"actual room angle mismatch rejected");
+            File.WriteAllText(ini,room.Replace("15.393324","17.393324"));
+            Check(finish()==0 && File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 0.05","room height delta only");
+            token++;
+            mark();
+            File.WriteAllText(profile,original);
+            Check(finish()!=0 && File.ReadAllText(profile)==original,"old lock cannot supply room height");
+            Console.WriteLine("PASS room capture, stale legacy angle, true mismatch, height only and old lock rejection.");
         }
         Console.WriteLine("PASS real table dimensions, zero drift, both signs on three axes, review, stale input, backup, opt-in, silent save, open window sync, bounds and live height.");
     }
@@ -661,6 +682,18 @@ class ControlsTest {
         Check(blocked&&File.ReadAllText(ini)==saved,"rollback on locked signals file");
         Console.WriteLine("PASS extra learned position and rollback after a blocked profile write.");
         Console.WriteLine("PASS multi-action editor, swap, clear, chord retention, buttons-only save without rod and reopen.");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(ini),"cabinet-mode.txt"),"generic");
+        devices.SelectedItem=devices.Items.Cast<object>().Single(item=>(uint)item.GetType().GetField("Number").GetValue(item)==extra);
+        Call("Connect");
+        Check(grid.Items.Count==40 && !Field<CheckBox>("analog").Enabled,"generic single-axis controller");
+        grid.Items[0].Selected=true;
+        Call("Learn");Call("UpdateInputs");
+        SDL_SetJoystickVirtualButton(rod,0,1);Call("UpdateInputs");
+        SDL_SetJoystickVirtualButton(rod,0,0);Call("UpdateInputs");
+        edit.Invoke(setup,new object[]{0,new[]{"LeftFlipper"}});
+        Call("SaveButtons");Call("Connect");
+        Check(grid.Items[0].SubItems[2].Text=="Button 1" && grid.Items[0].SubItems[1].Text.Contains("Left"),"generic reload");
+        Console.WriteLine("PASS generic learning, buttons-only save and reload on a single-axis device.");
         setup.Dispose();
         SDL_CloseJoystick(pad);
         SDL_CloseJoystick(rod);

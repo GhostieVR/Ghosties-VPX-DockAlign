@@ -20,10 +20,12 @@ sealed partial class DockAlign {
         [DataMember(IsRequired=true)] public string[] Sounds;
         [DataMember(IsRequired=true)] public Dictionary<string,string> Inputs;
         [DataMember] public Dictionary<string,string> DirectInputs;
+        [DataMember] public string Filters;
+        [DataMember] public string CabinetMode;
         [DataMember(IsRequired=true)] public Dictionary<string,string> Presets;
     }
 
-    static readonly Regex PresetName=new Regex(@"\A(?:SDLJoy_[a-f0-9]{32}_\d+\.preset|arcade2tv-xr-purple-v1-SDLJoy_[a-f0-9]{32}_\d+\.inputs)\z",RegexOptions.IgnoreCase);
+    static readonly Regex PresetName=new Regex(@"\A(?:SDLJoy_[a-f0-9]{32}_\d+\.preset|(?:arcade2tv-xr-purple-v1|generic)-SDLJoy_[a-f0-9]{32}_\d+\.inputs)\z",RegexOptions.IgnoreCase);
     static readonly Regex InputName=new Regex(@"\A(?:Mapping\.[a-z0-9_.-]+|Devices|PlungerSensorCount|NudgeSensorCount|Device\.[a-z0-9_.-]+\.(?:Type|NoAutoLayout))\z",RegexOptions.IgnoreCase);
     static readonly string[] PlayerControls={"PlungerRetract","SimulatedPlumb"};
     static string PrivateIni {get{return Path.Combine(Data,"VPinballX.ini");}}
@@ -50,6 +52,7 @@ sealed partial class DockAlign {
             Position=File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-25,-3},
             Scale=ScalePercent(Data),AutoSave=File.Exists(AutoPath),
             Sounds=ReadCues(SoundSettings).Select(i=>CueKeys[i]).ToArray(),
+            Filters=FilterValues(),CabinetMode=GenericMode?"generic":"xr",
             Inputs=ControlValues(InitialSettings(PrivateIni)),
             DirectInputs=directPath==null?null:ControlValues(InitialSettings(directPath)),
             Presets=new Dictionary<string,string>()
@@ -68,6 +71,8 @@ sealed partial class DockAlign {
            b.Scale<10 || b.Scale>200 || b.Sounds==null || b.Sounds.Length!=4 ||
            b.Sounds.Any(v=>!CueKeys.Contains(v)) || b.Sounds.Take(2).Contains("voice") ||
            b.Inputs==null || b.Presets==null)throw new InvalidDataException(error);
+        if(b.Filters!=null)ParseFilters(b.Filters);
+        if(b.CabinetMode!=null && b.CabinetMode!="generic" && b.CabinetMode!="xr")throw new InvalidDataException(error);
         ValidateInputs(b.Inputs);
         if(b.DirectInputs!=null)ValidateInputs(b.DirectInputs);
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -138,7 +143,7 @@ sealed partial class DockAlign {
         ValidateBackup(b);
         RequireClosed();
         using(Guard()){
-            string folder=Path.Combine(Data,"import-backups",DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv));
+            string folder=Path.Combine(Data,"import-backups",DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+"-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             ExportBackup(Path.Combine(folder,"previous.json"),Snapshot(directPath));
             var pending=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -152,6 +157,8 @@ sealed partial class DockAlign {
                 pending[LockPath]=null;
             }
             if(controls){
+                if(b.Filters!=null)pending[FilterFile]=Utf8.GetBytes(b.Filters);
+                if(b.CabinetMode!=null)pending[SetupFile]=Utf8.GetBytes(b.CabinetMode);
                 foreach(var item in b.Presets)pending[Path.Combine(Data,item.Key)]=Utf8.GetBytes(item.Value);
                 pending[PrivateIni]=Existing(PrivateIni);
                 if(directPath!=null)pending[directPath]=Existing(directPath);
@@ -217,7 +224,7 @@ sealed partial class DockAlign {
             int state=Compatibility(exe,0);
             string version=File.Exists(exe)?FileVersionInfo.GetVersionInfo(exe).FileVersion:"Executable missing";
             add("VPX BGFX",version);
-            add("Compatibility",state==3?"Eligible for alignment":BuildLabel(state));
+            add("Compatibility",BuildLabel(state)+"   /   "+PermissionLabel(state));
             if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
             if(!File.Exists(Profile))add("Setup","Save cabinet alignment before playing.");
             if(!File.Exists(Path.Combine(Home,"layer","DockAlign.dll")) || !File.Exists(Path.Combine(Home,"layer","DockAlign.json")))
@@ -227,18 +234,14 @@ sealed partial class DockAlign {
                 add("Installation","Direct launches use a different VPX folder.");
                 state=Compatibility(Path.Combine(AutoRoot,"VPinballX_BGFX64.exe"),0);
             }
-            bool installed=File.Exists(Path.Combine(Installed,"DockAlignPlugin.dll"));
-            add("Automatic plugin",!installed?"Missing. Install under Automatic alignment.":
-                !PluginCurrent(AutoRoot)?"Outdated. Choose Install or refresh before playing.":
-                !OwnsNormal()?"Disabled or linked elsewhere. Check Automatic alignment.":
-                state==1 || state==3?"Current and enabled":"Installed. Review build choice.");
+            add("Automatic plugin",PluginStatus(AutoRoot,state));
         }catch{add("Installation","Check the selected folder under Automatic alignment.");}
         try{
             SDL.Start();
             try{
                 var pads=SDL.Devices();
                 var names=pads.Where(p=>p.Model!=null).Select(p=>p.Model.Name).ToArray();
-                add("Cabinet",names.Length==0?"No recognized main port":String.Join(", ",names));
+                add("Cabinet",GenericMode?"Generic mode, "+pads.Count+" SDL device(s) connected":names.Length==0?"No recognized main port":String.Join(", ",names));
                 add("Launcher plunger",PullStatus(InitialSettings(PrivateIni),pads));
                 if(OwnsNormal())add("Direct VPX plunger",PullStatus(InitialSettings(Normal),pads));
             }finally{SDL.Stop();}
@@ -310,7 +313,7 @@ sealed partial class DockAlign {
                 foreach(var row in rows){
                     int height=Math.Max(27,TextRenderer.MeasureText(row.Value,f.Font,new Size(350,0),TextFormatFlags.WordBreak).Height+8);
                     report.Controls.Add(new Label{Text=row.Key,ForeColor=Muted,Bounds=new Rectangle(14,y,156,height),TextAlign=ContentAlignment.MiddleLeft});
-                    report.Controls.Add(new Label{Text=row.Value,UseMnemonic=false,ForeColor=Light,Bounds=new Rectangle(172,y,350,height),TextAlign=ContentAlignment.MiddleLeft});
+                    report.Controls.Add(new Label{Text=row.Value,UseMnemonic=false,ForeColor=row.Value==PluginUpdate?WarningAmber:Light,Bounds=new Rectangle(172,y,350,height),TextAlign=ContentAlignment.MiddleLeft});
                     y+=height;
                 }
                 copy.Text="Copy diagnostics";

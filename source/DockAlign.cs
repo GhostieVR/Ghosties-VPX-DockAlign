@@ -162,6 +162,7 @@ sealed partial class DockAlign : Form {
         env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1";
         env["XR_API_LAYER_PATH"] = layers + (env.ContainsKey("XR_API_LAYER_PATH") ? ";" + env["XR_API_LAYER_PATH"] : "");
         env["XR_ENABLE_API_LAYERS"] = Layer + (env.ContainsKey("XR_ENABLE_API_LAYERS") ? ";" + env["XR_ENABLE_API_LAYERS"] : "");
+        env["DOCKALIGN_INPUT_INI"]=ini;
         env["DOCKALIGN_PRIVATE_CAPTURE"]="1";
         env["DOCKALIGN_TABLE"]=Path.GetFullPath(path);
         env["DOCKALIGN_PROFILE"] = Path.Combine(data, "cabinet.txt");
@@ -208,7 +209,7 @@ sealed partial class DockAlign : Form {
         lastMessage = "";
         game = Process.Start(start);
         play.Enabled = browse.Enabled = controls.Enabled = false;
-        Say("Waiting for OpenXR. Dock both controllers and tap the cabinet alignment button or left stick.");
+        Say("Wait until the table is visible in VR. Then wake and dock both controllers and immediately press alignment.");
         timer.Start();
     }
     void Poll() {
@@ -224,10 +225,13 @@ sealed partial class DockAlign : Form {
         if (game.HasExited) {
             timer.Stop();
             play.Enabled = browse.Enabled = controls.Enabled = true;
-            Say("VPX closed. " + (lastMessage == "" ? "No OpenXR connection was recorded. Check your " +
-                                                      "headset and run normally without elevation."
-                                                    : lastMessage));
             ReviewPosition();
+            string message=lastMessage;
+            if(String.IsNullOrEmpty(message))
+                message="No OpenXR connection was recorded. Check your headset and run normally without elevation.";
+            else if(message=="Auto-save skipped. "+positionNote.Text)
+                message="Auto-save skipped. See Table alignment above.";
+            Say("VPX closed. "+message);
             game.Dispose();
             game = null;
         }
@@ -246,9 +250,14 @@ sealed partial class DockAlign : Form {
         ClientSize=new Size(590,Math.Min(770,Screen.FromControl(this).WorkingArea.Height-70));
         AutoScroll=true;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
-        AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    Arcade2TV-XR    /    VPX BGFX",84,178));
+        AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    VPX BGFX",84,178));
         var heading=new Font("Segoe UI",13,FontStyle.Bold);
-        Add(new Label{Font=heading},"Cabinet setup",24,102,245,32);
+        var wizard=new Button();
+        Add(wizard,"Setup wizard...",24,99,138,34);
+
+        var motion=new Button();
+        Add(motion,"Input filters...",168,99,120,34);
+        motion.Click+=(s,e)=>Try(InputFilters);
         var indicator=new Label{TextAlign=ContentAlignment.MiddleCenter};
         Add(indicator,"",300,102,264,28);
         bool alignmentReady=false;
@@ -262,14 +271,16 @@ sealed partial class DockAlign : Form {
             int build=on?Compatibility(Path.Combine(AutoRoot,"VPinballX_BGFX64.exe"),0):0;
             bool current=on && PluginCurrent(AutoRoot);
             indicator.Text=!on?"Automatic alignment off":!current?"Refresh automatic alignment":
-                build==1?"Automatic alignment on":BuildLabel(build);
+                build==1 || build==3?"Automatic alignment on":PermissionLabel(build);
             on=current && (build==1 || build==3);
             alignmentReady=on;
-            indicator.ForeColor=on?Teal:Muted;
+            indicator.ForeColor=on?Teal:!current && build!=0?WarningAmber:Muted;
             indicator.BackColor=on?Tint:Field;
             indicator.Invalidate();
         };
         showState();
+        wizard.Click+=(s,e)=>{Try(SetupWizard);showState();};
+        wizard.Name="SetupWizard";
         Add(controls,"Controls and nudge",24,144,264,40);
         var automatic=new Button();
         Add(automatic,"Automatic alignment",300,144,264,40);
@@ -279,7 +290,7 @@ sealed partial class DockAlign : Form {
         var sounds=new Button();
         Add(sounds,"Alignment sounds...",390,220,174,32);
         sounds.Click+=(s,e)=>Try(EditSounds);
-        Add(new Label{ForeColor=Muted},"Dock both controllers and tap alignment or click the left thumbstick. If tracking drops, wake both controllers, dock them and try again.",24,256,540,46);
+        Add(new Label{ForeColor=Muted},"Once the table is visible in VR, wake and dock both controllers. Immediately press your alignment button or click the left thumbstick. Keep both docked.",24,256,540,46);
         string[] names={"Table scale (%)","Table right (cm)","Table away (cm)","Raise player (cm)"};
         string[] help={
             "100% uses the size saved in each table. Try 105% for 5% larger or 95% for 5% smaller. Save alignment and recenter to apply.",
@@ -334,6 +345,10 @@ sealed partial class DockAlign : Form {
         SetupCapture(tips);
         Add(new Label{BackColor=Line},"",24,572,540,1);
         Add(new Label{Font=heading},"Launch a table",24,588,320,32);
+        var random=new Button();
+        Add(random,"Random table",416,584,148,36);
+        random.Click+=(s,e)=>Try(RandomTable);
+        browse.EnabledChanged+=(s,e)=>random.Enabled=wizard.Enabled=motion.Enabled=browse.Enabled;
         Add(browse,"Choose table",24,631,138,36);
         browse.Click+=(s,e)=>Try(Pick);
         table.AutoEllipsis=true;table.UseMnemonic=false;
@@ -386,7 +401,10 @@ sealed partial class DockAlign : Form {
             try {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new DockAlign(args.Length == 1 ? args[0] : null));
+                var window=new DockAlign(args.Length == 1 ? args[0] : null);
+                if(args.Length==0 && !File.Exists(Profile) && !File.Exists(SetupFile))
+                    window.Shown+=(s,e)=>((Button)window.Controls["SetupWizard"]).PerformClick();
+                Application.Run(window);
             } catch (Exception e) {
                 MessageBox.Show(e.Message, Brand);
                 return 1;
