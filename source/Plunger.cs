@@ -90,7 +90,7 @@ sealed partial class DockAlign {
             AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
             ClientSize=new Size(820,510);StartPosition=FormStartPosition.CenterParent;
             FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;AutoScroll=true;
-            Banner(this,"Plunger tuning",axis,64);
+            Banner(this,"Plunger tuning",axis+"    /    Cabinet preview excludes table overrides",64);
             Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Physical plunger",22,87,330,26);
             Add(new Label{ForeColor=Muted},"Hover over a setting for an example.",22,115,345,27);
             dead=Number("Dead zone (%)",158,Math.Max(30,100*current.DeadZone),100*current.DeadZone,0.5m,

@@ -28,9 +28,18 @@ $app=[Reflection.Assembly]::LoadFrom((Join-Path (Split-Path $PSScriptRoot) 'Dock
 $p.EnvironmentVariables['DOCKALIGN_TABLE']=(Resolve-Path $Table).Path
 $width=$app.GetMethod('TableWidth',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@((Resolve-Path $Table).Path))
 $p.EnvironmentVariables['TEST_NATIVE_M']=($width/100).ToString([Globalization.CultureInfo]::InvariantCulture)
+$key=$app.GetMethod('TableKey',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@((Resolve-Path $Table).Path))
+$local="$dir\settings\$key.position"
+Copy-Item "$dir\settings\cabinet.txt" $local
+'0.70 -0.2 0.1 0.1' | Set-Content -Encoding ascii "$dir\settings\cabinet.txt"
+$p.EnvironmentVariables['TEST_POSITION_FILE']=$local
+$p.EnvironmentVariables['TEST_LATE_TABLE']='1'
 $proc=[Diagnostics.Process]::Start($p)
 if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Timeout'}
 if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
 if (!(Select-String -Path "$dir\settings\height-lock.txt" -Pattern '^v4 \d+ \d+ normal 0\.02000000 ')) {throw 'Direct height lock missing'}
+if((Get-Content "$dir\settings\cabinet.txt") -ne '0.70 -0.2 0.1 0.1'){throw 'Cabinet profile changed'}
+if([IO.File]::ReadAllText("$dir\settings\$key.recent") -ne (Resolve-Path $Table).Path){throw 'Direct recent table missing'}
+'PASS direct launch uses managed table key, local position and recent history'
 "PASS automatic plugin load with installed OpenXR loader in $dir"

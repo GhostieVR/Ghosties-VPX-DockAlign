@@ -14,6 +14,60 @@ sealed partial class DockAlign {
     static void SyncTest(string dst,string src) {
         var p=new LaunchProfile(dst,src,"70",false);p.Check();p.Save();
     }
+    static void TestTables(string dir){
+        string a=Path.Combine(dir,"A","Café.vpx"),b=Path.Combine(dir,"B","Café.vpx");
+        foreach(string path in new[]{a,b}){Directory.CreateDirectory(Path.GetDirectoryName(path));Write(path,"");}
+        Expect(TableKey(a)==TableKey(a.ToUpperInvariant()) && TableKey(a)!=TableKey(b),"case-insensitive full paths distinguish same names");
+        Favorite(a,true);Favorite(b,true);
+        Expect(RandomFavorite(a)==b && RandomFavorite(b)==a,"random favorites avoid repeats");
+        File.Delete(b);
+        Expect(RandomFavorite(b)==a && SavedTables(".favorite").Length==2,"missing favorite skipped and removable");
+        Favorite(b,false);Write(b,"");
+        Write(TableFile(a,".recent"),a);Write(TableFile(b,".recent"),b);
+        File.SetLastWriteTimeUtc(TableFile(a,".recent"),DateTime.UtcNow.AddMinutes(-2));
+        Expect(SavedTables(".recent").SequenceEqual(new[]{b,a}),"most recent first");
+        string global="0.65 0 -0.25 0.088",local=TableFile(a,".position");
+        Write(Profile,global);Write(AutoPath,"1 table");
+        long token=DateTime.UtcNow.AddMinutes(-1).ToFileTimeUtc();
+        Action<string,string,string> capture=(table,start,z)=>{
+            token++;
+            Write(LockPath,"v4 "+token+" 2147483647 private "+start+" 0 0 0 0.65 0 -0.25 1 100 57 57\n"+table+
+                "\n\nOverrideLockbarWidth=\nOverrideLockbarHeight=\nLockbarHeight=\nControllerCabWidthOffset=\nControllerCabYOffset=\nControllerCabZOffset=\nTableOffsetZ=\n");
+            Write(PrivateIni,"[PlayerVR]\nRoomYaw = 0\nRoomOffsetX = 0\nRoomOffsetY = 5\nRoomOffsetZ = "+z+"\n");
+        };
+        Func<int> finish=()=>FinishAlignment(token.ToString(Inv));
+        capture(a,"0.088","18.9");
+        Expect(finish()==0 && Values(local)[3]==-12.7m && File.ReadAllText(Profile)==global && PositionFile(b)==Profile,"table-only exit leaves other table at -8.8");
+        capture(a,"0.127","16");
+        Expect(finish()==0 && Values(local)[3]==-13.7m && File.ReadAllText(Profile)==global,"repeat capture starts at table override");
+        capture("","0.088","19");
+        Expect(finish()!=0 && File.ReadAllText(Profile)==global,"unknown table cannot fall back to global");
+        capture(b,"0.088","18");
+        File.Delete(b);
+        Expect(finish()!=0 && !File.Exists(TableFile(b,".position")) && File.ReadAllText(Profile)==global,"missing table fails closed");
+        Write(b,"");Write(AutoPath,"1");
+        capture(b,"0.088","16");
+        Expect(finish()==0 && Values(Profile)[3]==-9.8m && Values(local)[3]==-13.7m,"legacy global mode preserves table override");
+        Write(AutoPath,"1 table");
+        string pull=TableFile(a,".pull"),nudge=TableFile(a,".nudge");
+        Write(pull,"75 25 80");Write(nudge,"80 30 60 180");
+        string transfer=Path.Combine(dir,"tables.json");
+        ExportBackup(transfer,Snapshot(null));
+        var backup=ReadBackup(transfer);
+        Expect(backup.TableSave && !backup.AutoSave && !File.ReadAllText(transfer).Contains("Café"),"table-only mode safe for older readers and no history paths");
+        var files=new[]{local,pull,nudge};
+        SaveOverrides(files,files.Select(File.ReadAllText).ToArray(),new string[3]);
+        Expect(PositionFile(a)==Profile && !File.Exists(pull) && !File.Exists(nudge),"reset inherits latest defaults");
+        RestoreBackup(backup,false,null);
+        Expect(!File.Exists(local) && AutoMode()==1,"optional table restore skipped, mode restored");
+        RestoreBackup(backup,false,null,true);
+        Expect(Values(local)[3]==-13.7m && File.ReadAllText(pull)=="75 25 80" && File.ReadAllText(nudge)=="80 30 60 180","profile backup round trip");
+        backup.Tables.Add("../cabinet.txt","0.65 0 0 0");
+        bool rejected=false;try{ValidateBackup(backup);}catch(InvalidDataException){rejected=true;}
+        Expect(rejected,"reject table backup path traversal");
+        bool stale=false;try{SaveOverrides(files,new string[3],new string[3]);}catch(IOException){stale=true;}
+        Expect(stale && File.Exists(local),"reject stale table editor");
+    }
     static void TestTransfer(string dir){
         Directory.CreateDirectory(Data);
         string direct=Path.Combine(dir,"direct.ini");
@@ -141,6 +195,7 @@ sealed partial class DockAlign {
             Write(second,"");
             Expect(NextTable(firstTable)==second && NextTable(second)==firstTable,"random selection excludes current table");
             TestTransfer(dir);
+            TestTables(dir);
             if(args.Length>1 && args[1]=="live")Console.WriteLine("GitHub latest "+LatestRelease().Tag);
             Console.WriteLine(checks+" preference checks passed");
         }

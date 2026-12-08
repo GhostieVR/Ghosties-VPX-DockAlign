@@ -61,6 +61,7 @@ typedef struct {
     NudgeState nudge;
 } MotionAxis;
 static MotionAxis motionAxes[3];
+static int nudgeGain=100;
 static int smoothMs,releaseMs,curvePercent,maxPull,suppression,recoveryMs;
 static SRWLOCK motionLock=SRWLOCK_INIT;
 static bool filtering;
@@ -87,7 +88,7 @@ static void advanceMotion(MotionAxis *m,uint64_t now){
     if(m->sign && fabs(m->output-m->target)<0.5)m->output=m->target;
 }
 static int motionValue(MotionAxis *m){
-    double value=m->output;
+    double value=m->output*(m->sign?1:nudgeGain*.01);
     if(m->sign)value*=m->sign;
     else if(fabs(value)>=0.5)value+=copysign(m->dead,value);
     return (int)lround(fmin(32767,fmax(-32768,value)));
@@ -98,7 +99,7 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
         double pull=raw*m->sign;
         double full=m->sign>0?32767:32768;
         m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
-        if(m->target>0)m->target*=maxPull*0.01;
+        if(m->target>0)m->target=fmin(full,m->target*maxPull*0.01);
         if(!releaseMs || m->target>m->output)m->output=m->target;
     }else{
         m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
@@ -191,14 +192,30 @@ static void startMotion(void){
     wchar_t file[32768],ini[32768];
     siblingPath(file,profilePath,L"input-filters.txt");
     FILE *settings=_wfopen(file,L"r");
-    if(!settings)return;
-    suppression=0;
+    smoothMs=releaseMs=curvePercent=suppression=0;
+    maxPull=nudgeGain=100;
     recoveryMs=180;
-    int fields=fscanf(settings,"%d%d%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull,&suppression,&recoveryMs);
-    fclose(settings);
-    if((fields!=4 && fields!=6) || suppression<0 || suppression>100 || recoveryMs<1 || recoveryMs>1000 ||
-       maxPull<1 || maxPull>100 || smoothMs<0 || smoothMs>100 || releaseMs<0 || releaseMs>500 ||
-       curvePercent<0 || curvePercent>100 || !(smoothMs||suppression||releaseMs||curvePercent||maxPull<100))return;
+    if(settings){
+        int fields=fscanf(settings,"%d%d%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull,&suppression,&recoveryMs);
+        fclose(settings);
+        if(fields!=4 && fields!=6)return;
+    }
+    if(tableFile(file,L".pull") && (settings=_wfopen(file,L"r"))){
+        int fields=fscanf(settings,"%d%d%d",&maxPull,&curvePercent,&releaseMs);
+        fclose(settings);
+        if(fields!=3)return;
+        report("Using table plunger settings.");
+    }
+    if(tableFile(file,L".nudge") && (settings=_wfopen(file,L"r"))){
+        int fields=fscanf(settings,"%d%d%d%d",&nudgeGain,&smoothMs,&suppression,&recoveryMs);
+        fclose(settings);
+        if(fields!=4)return;
+        report("Using table nudge settings.");
+    }
+    if(suppression<0 || suppression>100 || recoveryMs<1 || recoveryMs>1000 ||
+       maxPull<1 || maxPull>200 || nudgeGain<0 || nudgeGain>200 || smoothMs<0 || smoothMs>100 ||
+       releaseMs<0 || releaseMs>500 || curvePercent<0 || curvePercent>100 ||
+       !(smoothMs||suppression||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
     if(!n){
@@ -216,14 +233,14 @@ static void startMotion(void){
     SDL_FN(freeSDL,"SDL_free")
 #undef SDL_FN
     memset(motionAxes,0,sizeof motionAxes);
-    if(smoothMs || suppression){
+    if(smoothMs || suppression || nudgeGain!=100){
         bindMotion(ini,L"Mapping.Nudge0.AccX",0);
         bindMotion(ini,L"Mapping.Nudge0.AccY",1);
     }
-    if(releaseMs || curvePercent || maxPull<100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
-    if(smoothMs || suppression)report(motionAxes[0].device && motionAxes[1].device?
+    if(releaseMs || curvePercent || maxPull!=100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
+    if(smoothMs || suppression || nudgeGain!=100)report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
-    if(releaseMs || curvePercent || maxPull<100)report(motionAxes[2].device?
+    if(releaseMs || curvePercent || maxPull!=100)report(motionAxes[2].device?
         "Plunger filter connected.":"Plunger filter missing mapped SDL position axis.");
     if(!(motionAxes[0].device || motionAxes[1].device || motionAxes[2].device))return;
     previousFilter=NULL;

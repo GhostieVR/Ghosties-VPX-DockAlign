@@ -760,7 +760,7 @@ sealed partial class DockAlign {
                 AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);AutoScroll=true;
                 ClientSize=new Size(Math.Min(960,Screen.PrimaryScreen.WorkingArea.Width-40),Math.Min(674,Screen.PrimaryScreen.WorkingArea.Height-70));StartPosition=FormStartPosition.CenterParent;
                 FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
-                Banner(this,"Nudge tuning","Cabinet and left stick    /    Hover over a setting for help",72);
+                Banner(this,"Nudge tuning","Cabinet defaults    /    Preview excludes table overrides    /    Hover for help",72);
                 var modeLabel=Add(new Label(),"Nudge sensor type",20,98,200,25);
                 mode.Items.AddRange(new object[]{"Intent Sensor","Cabinet Sensor (direct)"});
                 Add(mode,"",234,94,315,30);

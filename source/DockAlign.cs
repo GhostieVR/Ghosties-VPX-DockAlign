@@ -193,6 +193,7 @@ sealed partial class DockAlign : Form {
     void SelectTable(string path) {
         selected = path;
         table.Text = Path.GetFileName(path);
+        RefreshTable();
     }
     void Launch() {
         if (!FindPlayer()) return;
@@ -230,7 +231,7 @@ sealed partial class DockAlign : Form {
             if(String.IsNullOrEmpty(message))
                 message="No OpenXR connection was recorded. Check your headset and run normally without elevation.";
             else if(message=="Auto-save skipped. "+positionNote.Text)
-                message="Auto-save skipped. See Table alignment above.";
+                message="Auto-save skipped. See the position message above.";
             Say("VPX closed. "+message);
             game.Dispose();
             game = null;
@@ -247,7 +248,7 @@ sealed partial class DockAlign : Form {
         Text=Brand;
         Font=new Font("Segoe UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-        ClientSize=new Size(590,Math.Min(770,Screen.FromControl(this).WorkingArea.Height-70));
+        ClientSize=new Size(590,Math.Min(850,Screen.FromControl(this).WorkingArea.Height-70));
         AutoScroll=true;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
         AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    VPX BGFX",84,178));
@@ -283,7 +284,7 @@ sealed partial class DockAlign : Form {
         Add(automatic,"Automatic alignment",300,144,264,40);
         automatic.Click+=(s,e)=>{Try(Automatic);showState();};
         Add(new Label{BackColor=Line},"",24,204,540,1);
-        Add(new Label{Font=heading},"Table alignment",24,220,300,32);
+        Add(new Label{Font=heading},"Cabinet defaults",24,220,300,32);
         var sounds=new Button();
         Add(sounds,"Alignment sounds...",390,220,174,32);
         sounds.Click+=(s,e)=>Try(EditSounds);
@@ -330,7 +331,7 @@ sealed partial class DockAlign : Form {
         save.Click += (s, e) => Try(() => {
             SaveProfile();
             ReviewPosition();
-            Say("Saved. Tap alignment in VPX to apply the scale and position.");
+            Say("Cabinet defaults saved. Table position overrides still apply. Align again in VPX.");
         });
         var manual=new Button();
         Add(manual,"Enter VPX offsets...",24,394,174,38);
@@ -349,6 +350,7 @@ sealed partial class DockAlign : Form {
         Add(browse,"Choose table",24,631,138,36);
         browse.Click+=(s,e)=>Try(Pick);
         table.AutoEllipsis=true;table.UseMnemonic=false;
+        table.MouseEnter+=(s,e)=>tips.SetToolTip(table,selected);
         Add(table,"Choose or drop a .vpx file here.",174,638,235,28);
         controls.Click += (s,e) => Try(() => {
             if (!FindPlayer()) return;
@@ -358,11 +360,23 @@ sealed partial class DockAlign : Form {
         });
         Add(play,"Save and play in VR",416,631,148,36);
         play.Click+=(s,e)=>Try(Launch);
+        var library=new Button();
+        Add(library,"Recent and favorites...",24,678,195,36);
+        Add(favorite,"Add favorite",229,678,161,36);
+        Add(editTable,"Table profile...",400,678,164,36);
+        Add(profileSummary,"",24,723,540,41);
+        tips.SetToolTip(editTable,"Override position, plunger response or nudging for the selected table. Clear a group to use cabinet defaults.");
+        tips.SetToolTip(library,"Select a recent VR table, manage favorites or pick a random favorite.");
+        tips.SetToolTip(save,"Save the shared cabinet position and scale. Use Table profile for individual position changes.");
+        library.Click+=(s,e)=>Try(Library);
+        favorite.Click+=(s,e)=>Try(()=>{Favorite(selected,!File.Exists(TableFile(selected,".favorite")));RefreshTable();});
+        editTable.Click+=(s,e)=>Try(EditProfile);
+        browse.EnabledChanged+=(s,e)=>{library.Enabled=browse.Enabled;RefreshTable();};
         status.Font=new Font(Font.FontFamily,11,FontStyle.Regular);
         status.ForeColor=Color.FromArgb(255,202,112);status.BackColor=Color.FromArgb(57,44,30);
         status.Padding=new Padding(12,8,12,5);status.AutoEllipsis=true;
         Add(status,SelectedLinked()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
-            :"To align tables launched outside DockAlign, open Automatic alignment.",24,687,540,64);
+            :"To align tables launched outside DockAlign, open Automatic alignment.",24,766,540,64);
         Style(this,controls,save,keepPosition);
         ReviewPosition();
         if (File.Exists(path))
@@ -374,7 +388,7 @@ sealed partial class DockAlign : Form {
             if (game == null && e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
         };
-        DragDrop += (s, e) => SelectTable(((string[])e.Data.GetData(DataFormats.FileDrop))[0]);
+        DragDrop += (s, e) => Try(()=>SelectTable(((string[])e.Data.GetData(DataFormats.FileDrop))[0]));
         timer.Interval = 180;
         timer.Tick += (s, e) => Poll();
         FormClosing += (s, e) => {

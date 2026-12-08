@@ -115,9 +115,9 @@ class ControlsTest {
             Action review=()=>app.GetMethod("ReviewPosition",Private).Invoke(home,null);
             var keep=(Button)app.GetField("keepPosition",Private).GetValue(home);
             var fields=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
-            var auto=(CheckBox)app.GetField("autoSave",Private).GetValue(home);
+            var auto=(ComboBox)app.GetField("autoSave",Private).GetValue(home);
             Render(home,Path.Combine(dir,"home.png"));
-            Check(!auto.Checked && !keep.Visible,"default review and zero drift");
+            Check(auto.SelectedIndex==0 && !keep.Visible,"default review and zero drift");
             pose(-.75m,3,-5);review();
             Check(keep.Visible,"combined offer");
             Render(home,Path.Combine(dir,"capture.png"));
@@ -137,7 +137,7 @@ class ControlsTest {
             Render(home,Path.Combine(dir,"saved.png"));
             Check(!keep.Visible,"one use");
             File.WriteAllText(profile,original);token++;mark();review();
-            app.GetMethod("SetAuto",Private).Invoke(home,new object[]{true});
+            app.GetMethod("SetMode",Private).Invoke(home,new object[]{2});
             Check(finish()==0 && File.ReadAllText(profile)==original,"no retroactive auto-save");
             File.WriteAllText(flag,"1");
             pose(2.25m,-2,1);Check(finish()==0,"helper save");review();
@@ -152,7 +152,7 @@ class ControlsTest {
             Check(finish()!=0 && File.ReadAllText(profile).StartsWith("0.61 "),"changed baseline");
             File.WriteAllText(profile,original);pose(1.25m,0,99);
             Check(finish()!=0 && File.ReadAllText(profile)==original,"range");
-            app.GetMethod("SetAuto",Private).Invoke(home,new object[]{false});
+            app.GetMethod("SetMode",Private).Invoke(home,new object[]{0});
             Check(!File.Exists(flag),"disable");
             review();
             Exception failure=null;

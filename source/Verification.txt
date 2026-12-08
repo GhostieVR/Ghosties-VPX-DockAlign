@@ -1,3 +1,18 @@
+v1.7.0 table profiles
+
+Run Test-Tables.ps1 -TestDirectory <scratch> alongside the five PowerShell
+suites and MotionTest below. It opens the packaged application offscreen,
+saves all three groups and checks cancel, reset, favorites and selection.
+Test-Preferences covers same-name paths, exit isolation, missing tables,
+inheritance, stale edits and backup import. Build-Test runs the silent
+exit helper for global and local saves. Test-Auto announces the table after
+the first VR frame and checks the direct plugin path. MotionTest exercises
+table-specific pull and nudge output on a virtual joystick.
+
+On hardware compare two tables using both launch paths. Change one height,
+exit normally, check the other table, then reopen the first. Check reset,
+light and heavy nudges, fast counter-nudges, skill shots and headset cues.
+
 v1.6.0 cabinet tuning
 
 Build-Test checks the native graph export, SDL event delivery, hover help and

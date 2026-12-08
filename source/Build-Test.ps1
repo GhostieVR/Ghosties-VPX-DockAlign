@@ -96,4 +96,22 @@ for($i=0;$i -lt 100 -and !(Test-Path "$isolated\settings\last-save.txt");$i++){S
 if((Get-Content "$isolated\settings\cabinet.txt") -ne '0.55 0.01 0.02 -0.01'){throw "Silent exit capture failed in $isolated"}
 if((Get-FileHash $original).Hash -ne $hash){throw 'Global settings changed'}
 'PASS real layer launched silent helper, waited for final settings and saved three axes with no UI.'
+# Repeat the actual exit-helper path in table-only mode. The simulated game
+# writes its final calibration to the override, leaving a distinct global file.
+$key=$assembly.GetType('DockAlign').GetMethod('TableKey',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($tablePath))
+$local="$isolated\settings\$key.position"
+'0.70 0.03 0.05 -0.02'|Set-Content -Encoding ascii $local
+'1 table'|Set-Content -Encoding ascii "$isolated\settings\auto-save.txt"
+$start.EnvironmentVariables['TEST_POSITION_FILE']=$local
+$globalHash=(Get-FileHash "$isolated\settings\cabinet.txt").Hash
+$start.RedirectStandardOutput=$false
+$start.RedirectStandardError=$false
+$process=[Diagnostics.Process]::Start($start)
+if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Table profile simulation timed out' }
+if($process.ExitCode){throw 'Table profile simulation failed'}
+for($i=0;$i -lt 100 -and (Get-Content $local) -ne '0.55 0.01 0.02 -0.01';$i++){Start-Sleep -Milliseconds 100}
+if((Get-Content $local) -ne '0.55 0.01 0.02 -0.01'){throw 'Table-only exit failed'}
+if((Get-FileHash "$isolated\settings\cabinet.txt").Hash -ne $globalHash){throw 'Table-only exit changed cabinet defaults'}
+if([IO.File]::ReadAllText("$isolated\settings\$key.recent") -ne $tablePath){throw 'Missing private recent table'}
+'PASS private launch, table position reload, recent history and table-only three-axis exit with cabinet unchanged.'
 Write-Output "Simulation log in $test"

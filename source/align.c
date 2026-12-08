@@ -186,6 +186,7 @@ static void startSaver(void){
     }else report("Could not start automatic save. Open DockAlign to review.");
     lastToken=0;
 }
+#include "TableFiles.h"
 static void recordLock(void) {
     const wchar_t *cmd=GetCommandLineW();
     const char *source=getenv("DOCKALIGN_PRIVATE_CAPTURE")?"private":"normal";
@@ -208,7 +209,12 @@ static void recordLock(void) {
     static wchar_t table[32768];
     static char utf[131072];
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
-    if(!n || n>=32768 || !WideCharToMultiByte(CP_UTF8,0,table,-1,utf,sizeof utf,NULL,NULL))utf[0]=0;
+    if(!n || n>=32768 || wcscmp(table,motionTable)!=0){
+        fclose(out);DeleteFileW(capturePath);
+        report("Table identity changed. Align again before saving a position.");
+        return;
+    }
+    if(!WideCharToMultiByte(CP_UTF8,0,table,-1,utf,sizeof utf,NULL,NULL))utf[0]=0;
     fprintf(out,"v4 %llu %lu %s %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\n%s\n",
         token.QuadPart,GetCurrentProcessId(),source,profile.up,yaw,x,y,profile.width,profile.right,profile.forward,profile.scale,
         50.0*(result.left.y+result.right.y),profile.span*profile.scale*100,profile.nativeWidth*100,utf);
@@ -233,7 +239,9 @@ static void recordLock(void) {
 
 static bool readProfile(void) {
     char values[200];
-    FILE *file = _wfopen(profilePath, L"r");
+    static wchar_t local[32768];
+    bool useLocal=tableFile(local,L".position") && GetFileAttributesW(local)!=INVALID_FILE_ATTRIBUTES;
+    FILE *file = _wfopen(useLocal?local:profilePath, L"r");
     if (!file)
         return false;
     bool ok = fgets(values, sizeof values, file) != NULL;
@@ -359,14 +367,28 @@ static bool expired(XrTime time) { return time<start || time-start>8000000000LL;
 static bool motionPending;
 
 static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *info, XrViewState *state,
-                                   uint32_t capacity, uint32_t *count, XrView *output) {
+                                   uint32_t capacity, uint32_t *viewCount, XrView *output) {
     // VPX may create OpenXR before initializing joystick input.
-    if(motionPending){
+    bool changed=changedTable();
+    if(motionPending || changed){
+        if(changed && !motionPending && motionTable[0] && lastToken){
+            lastToken=0;
+            DeleteFileW(capturePath);
+            report("Table changed before VPX exited. Previous position capture discarded.");
+        }
+        if(changed){
+            AcquireSRWLockExclusive(&lock);
+            active=ready=haveLock=resume=pendingStop=releaseButton=false;
+            head=count=0;historyBase=XR_NULL_HANDLE;
+            ReleaseSRWLockExclusive(&lock);
+        }
+        stopMotion();
+        rememberTable();
         motionPending=false;
         startMotion();
     }
     tickMotion();
-    XrResult rc = views(session, info, state, capacity, count, output);
+    XrResult rc = views(session, info, state, capacity, viewCount, output);
     if (rc == XR_SUCCESS && capacity) {
         AcquireSRWLockExclusive(&lock);
         playPendingCue();

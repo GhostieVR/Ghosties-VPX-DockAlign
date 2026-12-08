@@ -160,7 +160,7 @@ sealed partial class DockAlign {
         }
         public void Check(){
             if(File.Exists(Backup))throw new InvalidOperationException("Already saved. Recenter before making more adjustments.");
-            if(!Values(Profile).SequenceEqual(Start))throw new InvalidOperationException("Measurements changed since alignment. Recenter to start again.");
+            if(!Values(PositionFile(Table)).SequenceEqual(Start))throw new InvalidOperationException("Measurements changed since alignment. Recenter to start again.");
         }
         public void ReadResult(){
             Check();
@@ -195,17 +195,17 @@ sealed partial class DockAlign {
         }
         public bool AutoAllowed(){
             long enabled;
-            return File.Exists(AutoPath) && long.TryParse(File.ReadAllText(AutoPath),out enabled) && enabled<Token;
+            return AutoMode(out enabled)!=0 && enabled<Token;
         }
     }
     static FileStream Guard(){
         Directory.CreateDirectory(Data);
         return new FileStream(Path.Combine(Data,"alignment-write.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
     }
-    static void Commit(Alignment expected,bool automatic,bool manual){
+    static void Commit(Alignment expected,bool automatic,bool manual,bool local=false){
         using(Guard()){
             var h=Alignment.Load();
-            if(h.Token!=expected.Token)throw new InvalidOperationException("Alignment changed. Review the new position.");
+            if(h.Token!=expected.Token || h.Table!=expected.Table)throw new InvalidOperationException("Alignment changed. Review the new position.");
             h.Check();
             if(manual)h.Next=expected.Next;
             else h.ReadResult();
@@ -213,15 +213,29 @@ sealed partial class DockAlign {
             if(automatic && (!h.Complete || !h.AutoAllowed()))return;
             h.Validate();
             if(h.Start.SequenceEqual(h.Next))return;
-            string tmp=Profile+"."+Guid.NewGuid().ToString("N")+".tmp";
+            if(automatic)local=AutoMode()==1;
+            if(local && (!TablePath(h.Table) || !File.Exists(h.Table)))
+                throw new IOException("Table-only save skipped. The running table could not be identified. Cabinet defaults are unchanged.");
+            string target=local?TableFile(h.Table,".position"):Profile;
+            string source=File.Exists(target)?target:Profile;
+            var values=Values(source);
+            var previous=(decimal[])values.Clone();
+            for(int i=1;i<4;i++)if(h.Next[i]!=h.Start[i])values[i]=h.Next[i];
+            string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
-                var fields=File.ReadAllText(Profile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-                for(int i=1;i<4;i++)if(h.Next[i]!=h.Start[i])
-                    fields[i]=(h.Next[i]/DisplayCentimetresPerMetre(i)).ToString("0.########",Inv);
-                File.WriteAllText(tmp,String.Join(" ",fields)+"\r\n",Utf8);
-                if(Alignment.Load().Token!=h.Token)throw new IOException("Alignment changed.");
-                File.Replace(tmp,Profile,h.Backup);
-                Write(Receipt,(automatic?"Automatically saved":"Saved")+" for all tables\n"+Summary(h.Start,h.Next));
+                File.WriteAllText(tmp,PositionText(values),Utf8);
+                var current=Alignment.Load();
+                if(current.Token!=h.Token || current.Table!=h.Table)throw new IOException("Alignment changed.");
+                current.Check();
+                if(File.Exists(target))File.Replace(tmp,target,h.Backup);
+                else{
+                    File.Copy(source,h.Backup);
+                    try{File.Move(tmp,target);}catch{File.Delete(h.Backup);throw;}
+                }
+                string destination=local?Path.GetFileName(h.Table):"cabinet defaults";
+                string note=!local && PositionFile(h.Table)!=Profile?" (table override still applies)":"";
+                Write(Receipt,(automatic?"Automatically saved":"Saved")+" for "+destination+note+"\n"+Summary(previous,values));
+                Write(h.Backup+".receipt",File.ReadAllText(Receipt));
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
     }
@@ -248,7 +262,24 @@ sealed partial class DockAlign {
 
     readonly Label positionNote=new Label{TextAlign=ContentAlignment.MiddleLeft};
     readonly Button keepPosition=new Button();
-    readonly CheckBox autoSave=new CheckBox{ForeColor=Light};
+    readonly ComboBox autoSave=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+    readonly ComboBox keepScope=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+    long offeredToken;
+    int offeredMode=-1;
+    static readonly string[] Modes={"Off","Current table only","All tables"};
+    static int AutoMode(out long enabled){
+        enabled=0;
+        if(!File.Exists(AutoPath))return 0;
+        var parts=File.ReadAllText(AutoPath).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        if(parts.Length<1 || !long.TryParse(parts[0],out enabled))return 0;
+        if(parts.Length==1)return 2; // Existing enabled profiles saved globally.
+        return parts.Length==2 && parts[1]=="table"?1:0;
+    }
+    static int AutoMode(){long stamp;return AutoMode(out stamp);}
+    static string AutoText(int mode){
+        return DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)+(mode==1?" table":"");
+    }
+    static bool PreferLocal(Alignment h){return AutoMode()==1 || (AutoMode()==0 && PositionFile(h.Table)!=Profile);}
     readonly Timer waitForExit=new Timer{Interval=900};
     Alignment offered;
     decimal[] displayed;
@@ -270,27 +301,33 @@ sealed partial class DockAlign {
             displayed=Fields();
         }
     }
-    void SetAuto(bool enabled){
+    void SetMode(int mode){
         using(Guard()){
-            if(enabled)Write(AutoPath,DateTime.UtcNow.ToFileTimeUtc().ToString(Inv));
+            if(mode!=0)Write(AutoPath,AutoText(mode));
             else if(File.Exists(AutoPath))File.Delete(AutoPath);
         }
     }
     void SetupCapture(ToolTip tips){
         displayed=Fields();
-        Add(autoSave,"Automatically save position changes for all tables when VPX exits",24,434,540,30);
-        autoSave.Checked=File.Exists(AutoPath);
-        tips.SetToolTip(autoSave,"Applies to future alignments, even with DockAlign closed. Leave off to review each change. Position capture leaves your scale percentage unchanged.");
-        autoSave.Click+=(s,e)=>{
-            Try(()=>SetAuto(autoSave.Checked));
-            autoSave.Checked=File.Exists(AutoPath);
-            Say(autoSave.Checked?"Auto-save is on for future alignments. Changes affect every table.":"Review changes here before keeping them.");
+        positionNote.UseMnemonic=false;positionNote.AutoEllipsis=true;
+        Add(new Label(),"Auto-save position on VPX exit",24,439,273,26);
+        autoSave.SetBounds(302,435,262,30);
+        autoSave.AccessibleName="Auto-save position on VPX exit";
+        autoSave.Items.AddRange(Modes);autoSave.SelectedIndex=AutoMode();Controls.Add(autoSave);
+        tips.SetToolTip(autoSave,"Applies after your next alignment. Off lets you review changes. Current table only saves changes for the table running in VPX. All tables updates cabinet defaults. Existing table overrides still take priority. Scale stays shared.");
+        autoSave.SelectionChangeCommitted+=(s,e)=>{
+            Try(()=>{SetMode(autoSave.SelectedIndex);
+                Say(new[]{"Review position changes here after exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority."}[autoSave.SelectedIndex]);});
+            autoSave.SelectedIndex=AutoMode();
             ReviewPosition();
         };
+        keepScope.SetBounds(390,473,174,28);keepScope.AccessibleName="Keep position for";
+        keepScope.Items.AddRange(new[]{"Cabinet defaults","Current table only"});Controls.Add(keepScope);
+        tips.SetToolTip(keepScope,"Current table means the table named beside the captured changes. Cabinet defaults affect tables without a position override.");
         Add(positionNote,"",24,468,540,88);
         positionNote.Padding=new Padding(10,0,10,0);
         positionNote.BackColor=Tint; positionNote.ForeColor=Teal;
-        Add(keepPosition,"Keep position",390,490,174,42);
+        Add(keepPosition,"Keep position",390,508,174,36);
         keepPosition.Click+=(s,e)=>Try(KeepPosition);
         Activated+=(s,e)=>ReviewPosition();
         // Watch only the small receipt and lock timestamps. Do not reopen the table on each tick.
@@ -304,27 +341,33 @@ sealed partial class DockAlign {
     }
     bool waiting;
     void ReviewPosition(){
-        waiting=false;offered=null;keepPosition.Visible=false;
+        waiting=false;offered=null;keepPosition.Visible=keepScope.Visible=false;
         positionNote.Width=keepPosition.Right-positionNote.Left;
         string guide="Align once. Adjust X, Y or Z in VPX Virtual Reality Settings, or use your height buttons. Exit VPX without recentering again.";
         try{
-            Sync();
+            Sync();RefreshTable();
             if(!File.Exists(LockPath)){positionNote.Text=guide;return;}
             var h=Alignment.Load();
             if(File.Exists(h.Backup)){
-                string changes=Summary(Values(h.Backup),Values(Profile));
-                string receipt=File.Exists(Receipt)?File.ReadAllText(Receipt):"";
-                positionNote.Text=changes==""?"No position change. Recenter before adjusting again.":
-                    (receipt.EndsWith("\n"+changes) && receipt.StartsWith("Automatically")?"Automatically saved":"Saved")+" for all tables\n"+changes;
+                positionNote.Text=File.Exists(h.Backup+".receipt")?File.ReadAllText(h.Backup+".receipt"):
+                    "Position already saved. Align again before adjusting.";
                 return;
             }
-            if(h.Running){waiting=true;positionNote.Text=guide+"\n"+(h.AutoAllowed()?"Auto-save is on for this alignment.":"Review the changes here after exiting.");return;}
+            if(h.Running){
+                waiting=true;
+                positionNote.Text=Path.GetFileName(h.Table)+"   /   "+(PositionFile(h.Table)==Profile?"Cabinet position":"Table position")+"\n"+
+                    (h.AutoAllowed()?"Auto-save on exit   /   "+Modes[AutoMode()]:"Review the changes here after exiting.")+
+                    "\nAdjust position and exit VPX without aligning again.";
+                return;
+            }
             h.ReadResult();
             string pendingChanges=Summary(h.Start,h.Next);
             if(pendingChanges==""){positionNote.Text=h.Complete?"No change since the last alignment.\n"+guide:h.Detail;return;}
             offered=h;
             positionNote.Width=keepPosition.Left-positionNote.Left-positionNote.Padding.Left;
-            positionNote.Text=(h.Complete?"Keep for all tables?   "+h.Time.ToLocalTime().ToString("g"):"Depth unavailable. Check the plugin.")+"\n"+pendingChanges;
+            if(offeredToken!=h.Token || offeredMode!=AutoMode()){keepScope.SelectedIndex=PreferLocal(h)?1:0;offeredToken=h.Token;offeredMode=AutoMode();}
+            keepScope.Visible=true;
+            positionNote.Text=(TablePath(h.Table)?Path.GetFileName(h.Table):"Table unknown")+(h.Complete?"":" (depth unavailable)")+"\n"+pendingChanges;
             keepPosition.Text="Keep position";
             keepPosition.Visible=true;
         }catch(Exception e){positionNote.Text=e.Message;}
@@ -335,14 +378,14 @@ sealed partial class DockAlign {
         if(expected==null || offered==null || expected.Token!=offered.Token || !expected.Next.SequenceEqual(offered.Next)){
             Say("The position changed. Review it again.");return;
         }
-        if(!Fields().SequenceEqual(expected.Start))throw new InvalidOperationException("Finish your edits before keeping a position.");
-        Commit(expected,false,false);ReviewPosition();
-        Say("Position saved. The next alignment uses it on every table.");
+        if(!Fields().SequenceEqual(displayed))throw new InvalidOperationException("Finish your edits before keeping a position.");
+        Commit(expected,false,false,keepScope.SelectedIndex==1);ReviewPosition();
+        Say("Position saved. Align again to apply it.");
     }
     void CaptureCalibration(){
         if(!File.Exists(LockPath))throw new InvalidOperationException("Align once before entering offsets.");
         var h=Alignment.Load();h.Check();
-        if(!Fields().SequenceEqual(h.Start))throw new InvalidOperationException("Finish your edits before entering offsets.");
+        if(!Fields().SequenceEqual(displayed))throw new InvalidOperationException("Finish your edits before entering offsets.");
         decimal? y=null;
         decimal z=0;
         string global=InitialSettings(h.Source=="private"?PrivateIni:Normal);
@@ -354,7 +397,7 @@ sealed partial class DockAlign {
             try{y=h.OriginY(global);}catch{ }
         }
         string offset=room?"Room Offset":"View Offset";
-        using(var f=new Form{Text=Brand+"   /   Live position",Font=Font,ClientSize=new Size(506,403),
+        using(var f=new Form{Text=Brand+"   /   Live position",Font=Font,ClientSize=new Size(506,452),
             AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}){
             Banner(f,"Enter VPX offsets","Optional while playing",66);
@@ -368,8 +411,12 @@ sealed partial class DockAlign {
                 f.Controls.Add(new Label{Text=i==1&&!y.HasValue?"Unavailable":PositionNames[i+1],Bounds=new Rectangle(340,139+i*37,140,28)});
             }
             var preview=new Label{Bounds=new Rectangle(20,250,465,82),BackColor=Tint,ForeColor=Teal,TextAlign=ContentAlignment.MiddleCenter};
-            var cancel=new Button{Text="Cancel",Bounds=new Rectangle(177,348,118,36),DialogResult=DialogResult.Cancel};
-            var save=new Button{Text="Keep position",Bounds=new Rectangle(307,348,178,36)};
+            var scope=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(20,345,182,30)};
+            scope.Items.AddRange(new[]{"Cabinet defaults","Current table only"});scope.SelectedIndex=PreferLocal(h)?1:0;
+            f.Controls.Add(scope);
+            f.Controls.Add(new Label{UseMnemonic=false,AutoEllipsis=true,Text=Path.GetFileName(h.Table),Bounds=new Rectangle(212,349,273,26)});
+            var cancel=new Button{Text="Cancel",Bounds=new Rectangle(177,397,118,36),DialogResult=DialogResult.Cancel};
+            var save=new Button{Text="Keep position",Bounds=new Rectangle(307,397,178,36)};
             f.Controls.AddRange(new Control[]{preview,cancel,save});Style(f,save);f.CancelButton=cancel;
             Action update=()=>{
                 save.Enabled=false;
@@ -387,7 +434,7 @@ sealed partial class DockAlign {
                 }catch(Exception){preview.Text="Use one decimal place. The resulting position must be within ±100 cm.";}
             };
             foreach(var input in inputs)input.TextChanged+=(s,e)=>update();
-            save.Click+=(s,e)=>Try(()=>{Commit(h,false,true);f.DialogResult=DialogResult.OK;});
+            save.Click+=(s,e)=>Try(()=>{Commit(h,false,true,scope.SelectedIndex==1);f.DialogResult=DialogResult.OK;});
             update();f.ShowDialog(this);
         }
     }

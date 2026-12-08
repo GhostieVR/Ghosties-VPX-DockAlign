@@ -262,6 +262,7 @@ int main(int argc, char **argv) {
     ci.applicationInfo.applicationVersion = getenv("TEST_NEWER") ? 0x1090 : 0x1081;
     ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     XrInstance instance;
+    if(getenv("TEST_LATE_TABLE"))SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
     OK(create(&ci, &instance));
     PFN_xrCreateAction action;
     PFN_xrCreateActionSpace space;
@@ -315,6 +316,11 @@ int main(int argc, char **argv) {
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO, NULL, 1, &active};
     OK(syncActions(sess, &si));
     input->tracked = 3;
+    if(getenv("TEST_LATE_TABLE")){
+        frame(0);
+        assert(onStart);onStart(1,NULL,NULL);
+        puts("PASS table announced after first OpenXR frame");
+    }
     if(getenv("TEST_PASSTHROUGH")){
         input->p[0].x=.314f;
         XrSpaceLocation out={XR_TYPE_SPACE_LOCATION};
@@ -421,6 +427,8 @@ int main(int argc, char **argv) {
          "and headset passthrough.");
     wchar_t path[32768];
     assert(GetEnvironmentVariableW(L"DOCKALIGN_PROFILE", path, 32768));
+    // Direct-launch regression can supply a table override distinct from the cabinet.
+    if(getenv("TEST_POSITION_FILE"))assert(GetEnvironmentVariableW(L"TEST_POSITION_FILE",path,32768));
     FILE *file = _wfopen(path, L"w");
     assert(file);
     fputs("0.55 0 0 0.02\n", file);

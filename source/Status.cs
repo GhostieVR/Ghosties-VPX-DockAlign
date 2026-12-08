@@ -17,6 +17,8 @@ sealed partial class DockAlign {
         [DataMember(IsRequired=true)] public decimal[] Position;
         [DataMember(IsRequired=true)] public decimal Scale;
         [DataMember(IsRequired=true)] public bool AutoSave;
+        [DataMember(EmitDefaultValue=false)] public bool TableSave;
+        [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> Tables;
         [DataMember(IsRequired=true)] public string[] Sounds;
         [DataMember(IsRequired=true)] public Dictionary<string,string> Inputs;
         [DataMember] public Dictionary<string,string> DirectInputs;
@@ -47,10 +49,25 @@ sealed partial class DockAlign {
         }
         return result;
     }
+    static readonly Regex TableSettingName=new Regex(@"\Atable-[0-9A-F]{32}\.(position|pull|nudge)\z");
+    static void ValidateTableSetting(string name,string text){
+        if(!TableSettingName.IsMatch(name) || text==null || text.Length>256 || text.Any(c=>c>127 || c==0))
+            throw new InvalidDataException("Invalid table setting.");
+        if(name.EndsWith(".pull",StringComparison.Ordinal))
+            ParseTuning(name,text,new[]{1,0,0},new[]{200,100,500});
+        else if(name.EndsWith(".nudge",StringComparison.Ordinal))
+            ParseTuning(name,text,new[]{0,0,0,1},new[]{200,100,100,1000});
+        else{
+            var parts=text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            if(parts.Length!=4 || parts.Any(v=>!Regex.IsMatch(v,@"\A-?[0-9]+(?:\.[0-9]+)?\z")) ||
+               Num(parts[0])<.1m || Num(parts[0])>1.5m || parts.Skip(1).Any(v=>Math.Abs(Num(v))>1))
+                throw new InvalidDataException("Invalid table position.");
+        }
+    }
     static CabinetBackup Snapshot(string directPath){
         var b=new CabinetBackup{
             Position=File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-25,-3},
-            Scale=ScalePercent(Data),AutoSave=File.Exists(AutoPath),
+            Scale=ScalePercent(Data),AutoSave=AutoMode()==2,TableSave=AutoMode()==1,Tables=new Dictionary<string,string>(),
             Sounds=ReadCues(SoundSettings).Select(i=>CueKeys[i]).ToArray(),
             Filters=FilterValues(),CabinetMode=GenericMode?"generic":"xr",
             Inputs=ControlValues(InitialSettings(PrivateIni)),
@@ -59,6 +76,7 @@ sealed partial class DockAlign {
         };
         if(Directory.Exists(Data))foreach(string path in Directory.GetFiles(Data)){
             string name=Path.GetFileName(path);
+            if(TableSettingName.IsMatch(name))b.Tables.Add(name,File.ReadAllText(path));
             if(PresetName.IsMatch(name))b.Presets.Add(name,File.ReadAllText(path));
         }
         ValidateBackup(b);
@@ -71,6 +89,7 @@ sealed partial class DockAlign {
            b.Scale<10 || b.Scale>200 || b.Sounds==null || b.Sounds.Length!=4 ||
            b.Sounds.Any(v=>!CueKeys.Contains(v)) || b.Sounds.Take(2).Contains("voice") ||
            b.Inputs==null || b.Presets==null)throw new InvalidDataException(error);
+        if(b.Tables!=null)foreach(var item in b.Tables)ValidateTableSetting(item.Key,item.Value);
         if(b.Filters!=null)MotionSettings.Parse(b.Filters);
         if(b.CabinetMode!=null && b.CabinetMode!="generic" && b.CabinetMode!="xr")throw new InvalidDataException(error);
         ValidateInputs(b.Inputs);
@@ -139,7 +158,7 @@ sealed partial class DockAlign {
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     static byte[] Existing(string path){return File.Exists(path)?File.ReadAllBytes(path):null;}
-    static string RestoreBackup(CabinetBackup b,bool controls,string directPath){
+    static string RestoreBackup(CabinetBackup b,bool controls,string directPath,bool tables=false){
         ValidateBackup(b);
         RequireClosed();
         using(Guard()){
@@ -150,7 +169,9 @@ sealed partial class DockAlign {
             pending[Profile]=Utf8.GetBytes(String.Join(" ",b.Position.Select((v,i)=>(v/DisplayCentimetresPerMetre(i)).ToString(Inv))));
             pending[Path.Combine(Data,"scale-percent.txt")]=Utf8.GetBytes(b.Scale.ToString(Inv));
             pending[SoundSettings]=Utf8.GetBytes(String.Join(" ",b.Sounds));
-            pending[AutoPath]=b.AutoSave?Utf8.GetBytes(DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)):null;
+            pending[AutoPath]=(b.AutoSave || b.TableSave)?Utf8.GetBytes(AutoText(b.TableSave?1:2)):null;
+            if(tables && b.Tables!=null)foreach(var item in b.Tables)
+                pending[Path.Combine(Data,item.Key)]=Utf8.GetBytes(item.Value);
             // A previous table's pending offsets belong to the old calibration.
             if(File.Exists(LockPath)){
                 pending[Path.Combine(Data,"last-lock-time.txt")]=Utf8.GetBytes(Alignment.Load().Token.ToString(Inv));
@@ -226,6 +247,7 @@ sealed partial class DockAlign {
             add("VPX BGFX",version);
             add("Compatibility",BuildLabel(state)+"   /   "+PermissionLabel(state));
             if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
+            add("Auto-save position on VPX exit",Modes[AutoMode()]);
             if(!File.Exists(Profile))add("Setup","Save cabinet alignment before playing.");
             if(!File.Exists(Path.Combine(Home,"layer","DockAlign.dll")) || !File.Exists(Path.Combine(Home,"layer","DockAlign.json")))
                 add("Alignment layer","Missing files. Reinstall the release package.");
@@ -260,28 +282,31 @@ sealed partial class DockAlign {
             }
             var b=ReadBackup(picker.FileName);
             bool direct=OwnsNormal();
-            bool includeControls;
+            bool includeControls,includeTables;
             using(var confirm=new Form{Text="Import DockAlign settings",Font=new Font("Segoe UI",10),
-                StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,280),
+                StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,323),
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
                 var summary=new Label{Bounds=new Rectangle(20,20,460,82),Text=
-                    "Restore "+b.Scale+"% scale, cabinet offsets, sounds and auto-save ("+(b.AutoSave?"on":"off")+")? DockAlign backs up the current settings first. Import clears pending position changes and replaces unsaved edits."};
+                    "Restore "+b.Scale+"% scale, cabinet offsets, sounds and auto-save ("+Modes[b.TableSave?1:b.AutoSave?2:0]+")? DockAlign backs up the current settings first. Import clears pending position changes and replaces unsaved edits."};
                 var include=new CheckBox{Bounds=new Rectangle(20,109,460,29),Text="Include controller mappings, nudge and plunger settings"};
                 var detail=new Label{Bounds=new Rectangle(20,141,460,65),ForeColor=Muted,Text=
                     "Matching input entries for all devices will be replaced in "+(direct?"DockAlign and direct VPX launches.":"DockAlign.")+" For another cabinet, leave this unchecked unless device IDs match."};
-                var cancel=new Button{Text="Cancel",Bounds=new Rectangle(242,222,106,36),DialogResult=DialogResult.Cancel};
-                var apply=new Button{Text="Import",Bounds=new Rectangle(360,222,120,36),DialogResult=DialogResult.OK};
+                var tables=new CheckBox{Bounds=new Rectangle(20,209,465,40),Enabled=b.Tables!=null && b.Tables.Count>0,
+                    Text="Restore table overrides for matching paths. Other tables stay unchanged."};
+                confirm.Controls.Add(tables);
+                var cancel=new Button{Text="Cancel",Bounds=new Rectangle(242,265,106,36),DialogResult=DialogResult.Cancel};
+                var apply=new Button{Text="Import",Bounds=new Rectangle(360,265,120,36),DialogResult=DialogResult.OK};
                 confirm.Controls.AddRange(new Control[]{summary,include,detail,cancel,apply});
                 confirm.CancelButton=cancel;
                 Style(confirm,apply);
                 if(confirm.ShowDialog(this)!=DialogResult.OK)return;
-                includeControls=include.Checked;
+                includeControls=include.Checked;includeTables=tables.Checked;
             }
-            string folder=RestoreBackup(b,includeControls,direct?Normal:null);
+            string folder=RestoreBackup(b,includeControls,direct?Normal:null,includeTables);
             displayed=Values(Profile);
             for(int i=0;i<4;i++)measures[i].Value=displayed[i];
             scalePercent.Value=b.Scale;
-            autoSave.Checked=b.AutoSave;
+            autoSave.SelectedIndex=AutoMode();
             ReviewPosition();
             Say("Settings imported. Align again. Backup saved under settings\\import-backups.");
             MessageBox.Show(this,"Import complete. Align again in VPX.\n\nPrevious settings and original files are in "+folder,Brand);
@@ -317,7 +342,7 @@ sealed partial class DockAlign {
             };
             refresh.Click+=(s,e)=>Try(populate);
             copy.Click+=(s,e)=>Try(()=>{Clipboard.SetText((string)report.Tag);copy.Text="Copied";});
-            var note=new Label{Text="Export saved alignment, sounds and input mappings. Close VPX before importing. You can skip controls when sharing with another cabinet."};
+            var note=new Label{Text="Export alignment, table overrides, sounds and controls. Favorites and recent tables stay local. Close VPX before importing."};
             note.SetBounds(22,459,556,50);f.Controls.Add(note);
             button("Export settings...",22,522,165).Click+=(s,e)=>Try(()=>Transfer(false));
             button("Import settings...",197,522,165).Click+=(s,e)=>Try(()=>{Transfer(true);refresh.PerformClick();});

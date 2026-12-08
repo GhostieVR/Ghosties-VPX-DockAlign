@@ -10,6 +10,42 @@ DockAlign uses the two tracked controllers to position and orient the table. Eac
 
 ![Ghostie's DockAlign showing cabinet setup, table measurements and optional VR launch controls](docs/images/alignment.png)
 
+## Table profiles in 1.7.0
+
+Set up your cabinet once. If Corvette needs a different height or a softer plunger, save just those changes for Corvette.
+
+### Save a position after playing
+
+Choose **Auto-save position on VPX exit** before aligning.
+
+- **Off** lets you review the change after exiting. Choose a destination and click **Keep position** if you want it.
+- **Current table only** saves right, away and player height for the table running in VPX. Other tables keep their positions.
+- **All tables** updates the cabinet defaults for the axes you changed. Existing table overrides still take priority.
+
+Upgrading keeps your previous choice. A checked auto-save box becomes **All tables**. An unchecked box stays **Off**. To keep adjustments separate, select **Current table only** before your next alignment.
+
+Launch the table, wait until it appears in VR, wake and dock both controllers, then immediately press alignment. Adjust position and exit VPX completely without aligning again. Save before switching games in the same editor session. DockAlign can capture only the final alignment on exit. If it cannot identify the table, it skips a table-only save.
+
+### Customize one table
+
+Choose a table on the main window and open **Table profile**. Select a group, check its box, adjust the values and click **Save profile**. A dot marks each customized group.
+
+![Position override for Corvette](docs/images/table-profile.png)
+
+- **Position** replaces all three cabinet offsets for this table. Choose **Reset to global alignment** and save to follow cabinet changes again. Align again to apply.
+- **Plunger** adjusts pull strength, sensitivity curve and full release time. Try 80% strength for a table that launches too hard. The table settings replace the cabinet input curve, previous maximum pull and release timing. VPX still applies the physical mapping.
+- **Nudge** adjusts strength, smoothing, rebound suppression and recovery. The strength multiplier applies to both filtered axes before VPX processes them. Start at 100% to keep the usual strength. Cabinet dead zones still apply.
+
+Reopen the VR table after changing input settings. The live graphs in **Controls and nudge** preview cabinet settings. Button assignments, physical axis calibration and table scale stay shared. Clear one group to inherit its defaults, or choose **Use all cabinet defaults** and save to clear all three groups.
+
+The main position fields and **Save alignment** always edit cabinet defaults. Check the summary below the selected table for overrides. Direct VPX and frontend launches use the running table's path when the automatic plugin identifies it. Moving or renaming a table gives it a new profile. Two files with the same name in different folders stay independent.
+
+### Recent tables and favorites
+
+Click **Add favorite** for the selected table. Open **Recent and favorites** to return to one of the 20 most recent VR tables, manage favorites or pick a **Random favorite**. Selecting a table lets you review its profile before launching. **Random table** still picks from the current folder.
+
+Recent entries are recorded when the DockAlign VR layer sees the table. Missing favorites stay listed so you can remove them. Random selection skips missing files and avoids the current favorite when another is available. History and favorite paths stay on this computer.
+
 ## Cabinet tuning in 1.6.0
 
 Open **Controls and nudge** and choose **Tune nudge** or **Tune plunger**. Each window now contains its own filters and live preview. Hover over a setting, its value or the arrows for help.
@@ -72,7 +108,7 @@ VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting
 
 Verified executables allow alignment automatically. Other eligible builds require approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
-## Updating to 1.6.0
+## Updating to 1.7.0
 
 1. Close **VPX** and **DockAlign**.
 2. Extract the ZIP. Copy the **contents** of the extracted DockAlign folder into your existing DockAlign folder.
@@ -88,7 +124,7 @@ On your first table after updating, wait until the table is visible in VR. Wake 
 
 ## Getting started with the Arcade2TV-XR
 
-1. Download **`Ghosties-DockAlign-v1.6.0.zip`** from this repository's **Releases** section. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
+1. Download **`Ghosties-DockAlign-v1.7.0.zip`** from this repository's **Releases** section. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
 3. On the main screen, leave **Table scale (%)** at **100** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
@@ -121,20 +157,20 @@ Open **Alignment sounds** to preview or change each cue independently. Missing t
 
 Align once on a familiar table. Use **Room Offset** on build 6935 or **View Offset** on build 5436 in Virtual Reality Settings to adjust X, Y and Z. Your existing height buttons work too. Exit VPX completely without recentering again, then open DockAlign before starting another table.
 
-**Keep position** saves the changes shown on the main screen. Your next alignment uses them on every table. Ignore the offer if you only wanted a temporary adjustment.
+Choose **Cabinet defaults** or **Current table only**, then click **Keep position**. The table name beside the changes identifies the captured game. Ignore the offer if you only wanted a temporary adjustment.
 
 ![Example showing changes to Table right, Table away and Raise player](docs/images/position.png)
 
-**Automatically save position changes** is off by default. Enable it before aligning to skip the review. A windowless helper waits for VPX to finish writing its settings. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
+**Auto-save position on VPX exit** is off on a fresh installation. Choose a save destination before aligning to skip the review. A windowless helper waits for VPX to finish writing its settings. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
 
 DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Your chosen percentage stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
 
-To undo a change, enter the previous measurements and choose **Save alignment**. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
+To undo a change, restore the previous measurements in **Table profile** or use **Save alignment** for cabinet defaults. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
 
 
 ## Fine-tune the fit
 
-DockAlign uses one cabinet calibration across all tables. The defaults fit my setup. Start with a familiar table, then check a few others before settling on your measurements. Table authors sometimes model cabinets and playfields at slightly different heights.
+Cabinet defaults apply wherever a table has no position override. The defaults fit my setup. Start with a familiar table, then check a few others before settling on your measurements. Table authors sometimes model cabinets and playfields at slightly different heights.
 
 | Setting | Default | What increasing it does |
 | --- | ---: | --- |
@@ -210,12 +246,13 @@ Choose **Refresh** after connecting a controller or aligning a table.
 ![VPX compatibility, cabinet, plunger mappings and last alignment](docs/images/status.png)
 
 - **Copy diagnostics** copies the displayed report to your clipboard. Review it before posting. It includes the last recorded alignment time and scale. It omits table names, paths, hardware IDs and raw logs.
-- **Export settings** writes saved offsets, scale, auto-save, sounds, learned inputs and controller mappings to JSON. Save edits first. Review the file before sharing because it contains device IDs and may include other controllers.
+- **Export settings** writes saved offsets, table overrides, scale, auto-save, sounds, learned inputs and controller mappings to JSON. Save edits first. Review the file before sharing because it contains device IDs and may include other controllers.
 - **Import settings** works with VPX closed. By default it restores alignment, auto-save and sounds. It replaces unsaved edits and clears pending position adjustments. Align again afterward.
+- Select **Restore table overrides** to merge saved position, plunger and nudge groups for matching table paths. Groups absent from the backup stay unchanged. This option works independently of controller import.
 - Select **Include controller mappings** for matching hardware IDs. This replaces matching input entries, including other controllers, nudge and plunger settings. When DockAlign manages direct VPX launches it also updates that profile, using separate direct mappings if present. Check **Controls and nudge** after changing hardware.
 - Each import saves a dated folder under `settings/import-backups`. Import `previous.json` to reapply previous values. For manual recovery, close both programs and copy the original affected files back to `settings`. If present, `direct.ini` belongs at `%APPDATA%/VPinballX/10.8/VPinballX.ini`. Whole-file recovery reverses later edits. Remove newly imported presets you no longer want when rolling back manually.
 
-Install paths, per-table profiles, plugin installation and graphics settings stay local. Keep a full installation backup for those.
+Favorites, recent paths, installation paths, private VPX INIs, plugin installation and graphics settings stay local. Keep a full installation backup for those.
 
 The plunger rows show mapped axes on connected controllers. The Arcade2TV-XR shares its pull axis with the right stick. Try partial and full releases in a game to check launch strength. Build 6935 includes the [VPX mechanical plunger fix](https://github.com/vpinball/vpinball/issues/3632).
 
