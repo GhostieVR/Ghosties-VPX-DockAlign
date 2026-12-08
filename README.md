@@ -45,7 +45,7 @@ Connect the cabinet before launching. The DockAlign OpenXR layer reads the first
 
 ## Changes in 1.5.1
 
-The setup wizard shows when to install the automatic alignment plugin. If your controls work, skip the optional button setup. Finish returns you to the main window. Launch a table as usual and wait until you see it in VR before docking both controllers and pressing alignment.
+The setup wizard shows when to install the automatic alignment plugin. If your controls work, skip the button setup. Finish returns you to the main window. Launch a table as usual and wait until you see it in VR before docking both controllers and pressing alignment.
 
 The tested builds of 5436 and 6935 appear as **Verified**. An amber warning means the installed plugin needs an update. Close VPX and choose **Automatic alignment → Install or refresh**.
 
@@ -57,7 +57,7 @@ VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting
 
 **Random table** picks another .vpx file in the selected table's folder. Click again to shuffle or use **Save and play in VR** when ready.
 
-**Setup wizard** opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and optionally assign controls. Next on the first page saves your cabinet choice. Changes saved inside each tool take effect even if you close the wizard early.
+**Setup wizard** opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
 ![Cabinet selection](docs/images/wizard.png)
 
@@ -72,13 +72,19 @@ VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting
 
 Verified executables allow alignment automatically. Other eligible builds require approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
-## Updating from an earlier version
+## Updating to 1.6.0
 
-Close VPX and DockAlign. Extract **Ghosties-DockAlign-v1.6.0.zip** and merge the DockAlign folder into your existing installation. Replace matching files and keep **settings**.
+1. Close **VPX** and **DockAlign**.
+2. Extract the ZIP. Copy the **contents** of the extracted DockAlign folder into your existing DockAlign folder.
+3. Replace matching files when prompted. **Keep your settings folder** to preserve your calibration, controls and tuning.
 
-**Before opening a table**, open DockAlign and choose **Automatic alignment → Install or refresh** for each VPX folder that uses the plugin. This replaces the older plugin inside VPX, which can crash build 6935. Refresh your usual installation last.
+### If you use automatic alignment
 
-Check **Status and backups**, then launch a table and align once. Existing calibration and control assignments carry over.
+Before launching a table, reopen DockAlign and select **Automatic alignment → Install or refresh**. This updates the plugin inside VPX.
+
+If you use the plugin in several VPX folders, repeat this step for each one. Refresh your usual VPX folder last so DockAlign launches tables from it.
+
+On your first table after updating, wait until the table is visible in VR. Wake and dock both controllers, then press alignment immediately.
 
 ## Getting started with the Arcade2TV-XR
 
@@ -86,7 +92,7 @@ Check **Status and backups**, then launch a table and align once. Existing calib
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
 3. On the main screen, leave **Table scale (%)** at **100** and select **Save alignment**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
-5. Choose **Save all** to apply the cabinet preset, including the plunger axis and nudge setup. Choose **Save buttons only** if you already have analog controls you want to keep.
+5. Save the preset to apply it. Choose **Save all** for buttons and plunger. Leave **Include nudge in Save all** checked to set up nudging too. Choose **Save buttons only** if you already have analog controls you want to keep.
 6. Open **Automatic alignment**, browse to the exact `VPinballX_BGFX64.exe` you use, and choose **Install or refresh**. This installs the VPX plugin and updates your standard VPX profile. DockAlign backs up the profile before changing it.
 
 If you have several VPX installations, repeat step 6 for each supported copy. Use the setup wizard to select your preferred launch folder afterward.

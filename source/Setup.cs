@@ -81,12 +81,14 @@ sealed partial class DockAlign {
         bool generic=GenericMode;
         string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Setup complete"};
         while(true){
-            int height=step==1?524:step==3?430:375;
-            using(var f=SetupDialog(titles[step],"Setup wizard    /    "+(step+1)+" of 4"+(step==2?"    /    Optional":""),height)){
+            bool xrSetup=step==2 && !generic;
+            int height=step==1?524:xrSetup?460:step==3?430:375;
+            using(var f=SetupDialog(xrSetup?"Set up your Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of 4"+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
                 back.Enabled=step>0;
                 f.CancelButton=PlaceSetup(f,new Button{DialogResult=DialogResult.Cancel},"Close",276,height-59,110,36);
                 var next=PlaceSetup(f,new Button(),step==3?"Finish":"Next",398,height-59,120,36);
+                Button primary=next;
                 switch(step){
                     case 0:
                         PlaceSetup(f,new Label(),"Choose Arcade2TV-XR for the purple-mode button layout. Choose Generic cabinet to assign your own controller buttons.",22,96,496,60);
@@ -100,12 +102,19 @@ sealed partial class DockAlign {
                         PlayerStep(f);
                         break;
                     case 2:
-                        PlaceSetup(f,new Label{ForeColor=Teal},"If your controls already work in VPX, click Next to keep them.",22,95,496,46);
-                        PlaceSetup(f,new Label(),generic?
-                            "To assign buttons, click Open controls and select your controller. Select a row, click Learn selected input and press a cabinet button. Use Change actions to choose what it does in VPX.":
-                            "To check or change the Arcade2TV-XR layout, click Open controls and select the main cabinet controller. Open the live cabinet map and press the buttons to test them.",22,140,496,78);
-                        PlaceSetup(f,new Label(),"You can also set up a physical plunger and adjust nudging. Save any changes in the controls window before clicking Next.",22,218,496,45);
-                        var controlsButton=PlaceSetup(f,new Button(),"Open controls...",22,265,192,34);
+                        if(xrSetup){
+                            PlaceSetup(f,new Label{Font=new Font(f.Font,FontStyle.Bold)},"First time using DockAlign?",22,92,496,26);
+                            PlaceSetup(f,new Label(),"Click Open controls and select your main cabinet controller. DockAlign fills in the default button assignments. Save them to apply the preset.",22,125,496,64);
+                            PlaceSetup(f,new Label(),"Choose “Save all” for buttons and plunger. To set up nudging too, leave “Include nudge in Save all” checked.",22,192,496,45);
+                            PlaceSetup(f,new Label(),"Choose “Save buttons only” to keep your existing plunger and nudge settings. After saving, return here and click Next.",22,247,496,47);
+                            PlaceSetup(f,new Label{ForeColor=Teal},"Already set up your controls? Click Next to keep them.",22,359,496,34);
+                        }else{
+                            PlaceSetup(f,new Label{ForeColor=Teal},"If your controls already work in VPX, click Next to keep them.",22,95,496,46);
+                            PlaceSetup(f,new Label(),"To assign buttons, click Open controls and select your controller. Select a row, click Learn selected input and press a cabinet button. Use Change actions to choose what it does in VPX.",22,140,496,78);
+                            PlaceSetup(f,new Label(),"You can also set up a physical plunger and adjust nudging. Save any changes in the controls window before clicking Next.",22,218,496,45);
+                        }
+                        var controlsButton=PlaceSetup(f,new Button(),"Open controls...",22,xrSetup?304:265,192,34);
+                        if(xrSetup)primary=controlsButton;
                         controlsButton.Click+=(s,e)=>Try(()=>{
                             if(FindPlayer())using(var editor=new ControlSetup())editor.ShowDialog(f);
                         });
@@ -128,7 +137,7 @@ sealed partial class DockAlign {
                     f.DialogResult=DialogResult.OK;
                 });
                 f.AcceptButton=next;
-                if(step!=1)Style(f,next);
+                if(step!=1)Style(f,primary);
                 var result=f.ShowDialog(this);
                 if(result==DialogResult.Retry)step--;
                 else if(result!=DialogResult.OK || ++step==4)return;

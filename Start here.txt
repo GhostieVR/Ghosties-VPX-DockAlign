@@ -37,7 +37,7 @@ New in 1.5.0
 
 Random table picks another .vpx file in the selected table's folder. Click again to shuffle or use Save and play in VR when ready.
 
-Setup wizard opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and optionally assign controls. Next on the first page saves your cabinet choice. Changes saved inside each tool take effect even if you close the wizard early.
+Setup wizard opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
 Generic cabinet gives you 40 learnable rows without the XR button layout. Choose a device in Controls and nudge, select a row, click Learn selected input, release controls and press the desired button. Use Change actions to assign it. Include VR controller calibration. Repeat for the other buttons. Choose Save buttons only for a cabinet without a plunger. You can save nudging separately in Tune nudge if axes 1 and 2 are cabinet X and Y. For a plunger, detect or select its axis, check direction and choose Save all. Generic mode supports SDL joystick inputs. Alignment still needs two tracked VR controllers. The illustrated cabinet map belongs to the XR preset.
 
@@ -45,12 +45,19 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating from an earlier version
-Close VPX and DockAlign. Extract Ghosties-DockAlign-v1.6.0.zip and merge the DockAlign folder into your existing installation. Replace matching files and keep settings.
+Updating to 1.6.0
 
-Before opening a table, open DockAlign and choose Automatic alignment → Install or refresh for each VPX folder that uses the plugin. This replaces the older plugin inside VPX, which can crash build 6935. Refresh your usual installation last.
+1. Close VPX and DockAlign.
+2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
+3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 
-Check Status and backups, then launch a table and align once. Existing calibration and control assignments carry over.
+If you use automatic alignment
+
+Before launching a table, reopen DockAlign and select Automatic alignment → Install or refresh. This updates the plugin inside VPX.
+
+If you use the plugin in several VPX folders, repeat this step for each one. Refresh your usual VPX folder last so DockAlign launches tables from it.
+
+On your first table after updating, wait until the table is visible in VR. Wake and dock both controllers, then press alignment immediately.
 
 Open DockAlign.exe. The home screen shows whether automatic alignment
 is on. Controls and nudge gives access to the map, button assignments and
