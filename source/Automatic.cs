@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -30,10 +30,8 @@ sealed partial class DockAlign {
     }
     static string BuildLabel(int state){
         switch(state){
-            case 1:case 5:return "Verified";
-            case 2:return "Untested · choice pending";
-            case 3:return "Alignment enabled";
-            case 4:return "Untested · alignment skipped";
+            case 1:return "Verified";
+            case 2:case 3:case 4:return "Unverified";
             default:return "Unsupported or missing";
         }
     }
@@ -41,7 +39,7 @@ sealed partial class DockAlign {
         int state=Compatibility(exe,0);
         if(state==2)state=Compatibility(exe,1);
         if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, version 10.8.1.5436 or newer with VPX BGFX version information. You can still launch VPX directly.");
-        if(state!=1 && state!=3)throw new Exception("Alignment is off for this build. Open VPX directly to play, or select this executable under Automatic alignment and choose Review build choice.");
+        if(state!=1 && state!=3)throw new Exception("Alignment is off for this build. Open VPX directly to play, or select this executable under Automatic alignment and choose Compatibility settings.");
         return state;
     }
     static bool PluginCurrent(string folder){
@@ -62,12 +60,13 @@ sealed partial class DockAlign {
     static string PermissionLabel(int state){
         switch(state){
             case 1:case 3:return "Alignment enabled";
-            case 4:case 5:return "Alignment skipped for this build";
+            case 4:return "Alignment skipped for this build";
             case 2:return "Choose whether to allow alignment";
             default:return "Alignment unavailable";
         }
     }
-    static bool OwnsNormal(){return LinkedTo(Path.Combine(AutoRoot,"plugins","DockAlign"));}
+    static bool SelectedLinked(){return LinkedTo(Path.Combine(Root,"plugins","DockAlign"));}
+    static bool OwnsNormal(){return SelectedLinked() || LinkedTo(Installed);}
     static bool LinkedTo(string target){
         string file=Path.Combine(target,"home.bin");
         return File.Exists(Path.Combine(target,"plugin.cfg")) && File.Exists(Path.Combine(target,"DockAlignPlugin.dll")) &&
@@ -75,10 +74,10 @@ sealed partial class DockAlign {
             StringComparison.OrdinalIgnoreCase) && EnabledForNormal();
     }
     static string PluginStatus(string folder,int state){
-        if(state==0)return "Select a supported VPX BGFX executable.";
+        if(state==0)return "Choose VPinballX_BGFX64.exe from VPX BGFX for Windows x64, version 10.8.1 build 5436 or later.";
+        if(state!=1 && state!=3)return "Open Compatibility settings to allow alignment for this unverified build.";
         string target=Path.Combine(folder,"plugins","DockAlign");
         if(File.Exists(Path.Combine(target,"DockAlignPlugin.dll")) && !PluginCurrent(folder))return PluginUpdate;
-        if(state!=1 && state!=3)return "Select Review build choice to allow alignment.";
         if(!LinkedTo(target))return "Automatic alignment is off. Close VPX and select Install or refresh to enable it.";
         return PluginReady;
     }
@@ -179,6 +178,7 @@ sealed partial class DockAlign {
         foreach(string name in new[]{"DockAlignPlugin.dll","plugin.cfg"})
             File.Copy(Path.Combine(Home,"plugin",name),Path.Combine(target,name),true);
         string result=CommitNormal(old,next);
+        Write(LaunchFile,folder);
         Write(AutoFile,folder);
         Root=folder;
         return result;
@@ -186,16 +186,20 @@ sealed partial class DockAlign {
     void Automatic(){Automatic(this);}
     void Automatic(IWin32Window owner) {
         using(var dialog=new Form {Text=Brand+"   /   Automatic alignment",Font=Font,
-            ClientSize=new System.Drawing.Size(640,342),StartPosition=FormStartPosition.CenterParent,
+            ClientSize=new System.Drawing.Size(640,300),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}) {
-            string folder=AutoRoot;
+            string folder=Root;
             var title=new Label{Text="Checking VPX...",Left=20,Top=18,Width=600,Height=30};
             var path=new TextBox{ReadOnly=true,Left=20,Top=54,Width=487,Text=Path.Combine(folder,"VPinballX_BGFX64.exe")};
             var choose=new Button{Text="Browse...",Left=516,Top=51,Width=104,Height=33};
             var info=new Label{Left=20,Top=101,Width=600,Height=51};
             var explanation=new Label{Left=20,Top=145,Width=600,Height=86,Text=
                 "Install or refresh lets you align tables opened from VPX or a frontend. It also selects this VPX folder for DockAlign. Close VPX before making changes.\n\nDisable turns off automatic alignment across the shared VPX profile."};
-            var review=new Button{Text="Review build choice",Left=20,Top=234,Width=190,Height=34};
+            var install=new Button{Text="Install or refresh",Left=20,Top=242,Width=180,Height=38,DialogResult=DialogResult.Yes};
+            var disable=new Button{Text="Disable",Left=213,Top=242,Width=115,Height=38,Enabled=EnabledForNormal(),DialogResult=DialogResult.No};
+            var cancel=new Button{Text="Cancel",Left=505,Top=242,Width=115,Height=38,DialogResult=DialogResult.Cancel};
+            var review=new Button{Text="Compatibility settings",Left=341,Top=242,Width=151,Height=38};
+            string instructions=explanation.Text;
             Action describe=()=> {
                 int state=Compatibility(path.Text,0);
                 string version="";
@@ -204,19 +208,22 @@ sealed partial class DockAlign {
                     version=String.Format("{0}.{1}.{2}.{3}",v.FileMajorPart,v.FileMinorPart,v.FileBuildPart,v.FilePrivatePart);
                 }
                 title.Text="VPX BGFX  "+version+"     /     "+BuildLabel(state)+"     /     "+PermissionLabel(state);
-                review.Visible=state!=0;
+                review.Visible=state>=2 && state<=4;
+                install.Enabled=state==1 || state==3;
+                Style(dialog,install.Enabled?install:state==0?choose:review);
+                explanation.Text=state==0
+                    ? (File.Exists(path.Text)?"DockAlign could not verify this file as a supported Windows x64 VPX BGFX executable.":"DockAlign could not find the file shown above.")+
+                      " Click Browse to choose another copy. You can still play directly in VPX without alignment."
+                    : instructions;
                 info.Text=PluginStatus(folder,state);
-                info.ForeColor=info.Text==PluginUpdate?WarningAmber:info.Text==PluginReady?Teal:Light;
+                info.ForeColor=state==0 || info.Text==PluginUpdate?WarningAmber:info.Text==PluginReady?Teal:Light;
             };
             review.Click+=(s,e)=>Try(()=>{Compatibility(path.Text,2);describe();});
             choose.Click+=(s,e)=>{using(var pick=new OpenFileDialog{InitialDirectory=folder,Filter="VPX BGFX|VPinballX_BGFX64.exe"}){
                 if(pick.ShowDialog(dialog)==DialogResult.OK){folder=Path.GetDirectoryName(pick.FileName);path.Text=pick.FileName;describe();}
             }};
-            var install=new Button{Text="Install or refresh",Left=20,Top=284,Width=180,Height=38,DialogResult=DialogResult.Yes};
-            var disable=new Button{Text="Disable",Left=213,Top=284,Width=115,Height=38,Enabled=EnabledForNormal(),DialogResult=DialogResult.No};
-            var cancel=new Button{Text="Cancel",Left=505,Top=284,Width=115,Height=38,DialogResult=DialogResult.Cancel};
             dialog.Controls.AddRange(new Control[]{title,path,choose,info,explanation,review,install,disable,cancel});
-            Style(dialog,install);dialog.CancelButton=cancel;describe();
+            dialog.CancelButton=cancel;describe();
             var answer=dialog.ShowDialog(owner);
             if(answer!=DialogResult.Yes && answer!=DialogResult.No)return;
             bool on=answer==DialogResult.Yes;

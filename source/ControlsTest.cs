@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
@@ -455,6 +455,15 @@ class ControlsTest {
             Check(!dialog.Controls.OfType<Button>().Any(x=>x.Text=="Previous direct preset"),"retired preset button");
             dialog.Controls.OfType<Button>().Single(x=>x.Text=="Ghostie's defaults").PerformClick();
             ((Label)editorType.GetField("peaks").GetValue(dialog)).Text="Now 0/0%    Peak 0/0% (X/Y)";
+            editorType.GetMethod("StartPreview").Invoke(dialog,null);
+            var sample=editorType.GetMethod("Sample");
+            for(int t=0;t<=3000;t+=10){
+                for(int axis=0;axis<2;axis++){
+                    double dt=t-800-axis*550;
+                    int raw=dt<0?0:(int)(30000*Math.Exp(-dt/240)*Math.Sin(dt/42));
+                    sample.Invoke(dialog,new object[]{axis,raw,(double)t});
+                }
+            }
             Render(dialog,Path.Combine(dir,"nudge.png"));
             var tips=(ToolTip)editorType.GetField("tips",Private).GetValue(dialog);
             foreach(Control c in dialog.Controls){
@@ -480,9 +489,14 @@ class ControlsTest {
             Check((decimal)tune.GetField("Strength").GetValue(reload)==85m && ((decimal[])tune.GetField("Dead").GetValue(reload))[1]==7m,"custom tuning reload");
         }
         Console.WriteLine("PASS banner layout, native intent, Cabinet Sensor settings, editor, independent axes and reload.");
+        int samplesSeen=0;
+        Action<int,int,double> observe=(axis,raw,time)=>{if(axis==0 && raw==-8192)samplesSeen++;};
+        setup.GetType().GetField("preview",Private).SetValue(setup,observe);
         SDL_SetJoystickVirtualAxis(pad,0,-8192);
         SDL_SetJoystickVirtualAxis(pad,1,16384);
         Call("UpdateInputs");
+        setup.GetType().GetField("preview",Private).SetValue(setup,null);
+        Check(samplesSeen>=2,"preview receives queued SDL axis event and current reading");
         Check(Field<Label>("nudgeReadout").Text.Contains("Now -25/50%    Peak -25/50%"),"raw nudge peaks");
         using(var map=(Form)Activator.CreateInstance(app.GetNestedType("Cabinet",BindingFlags.NonPublic),
             grid,Field<object>("model"),Field<ProgressBar>("travel"))){
@@ -529,6 +543,12 @@ class ControlsTest {
                 timer.Stop();
                 try{
                     var sliders=dialog.Controls.OfType<NumericUpDown>().ToDictionary(c=>c.AccessibleName);
+                    var tips=(ToolTip)dialog.GetType().GetField("tips",Private).GetValue(dialog);
+                    foreach(var field in sliders.Values){
+                        var label=dialog.Controls.OfType<Label>().Single(c=>c.Text==field.AccessibleName);
+                        string fieldHelp=tips.GetToolTip(field);
+                        Check(fieldHelp.Length>20 && tips.GetToolTip(label)==fieldHelp && field.Controls.Cast<Control>().All(c=>tips.GetToolTip(c)==fieldHelp),"plunger hover coverage");
+                    }
                     sliders["Dead zone (%)"].Value=10;
                     sliders["Travel scale (×)"].Value=1.25m;
                     sliders["Travel limit (%)"].Value=60;
@@ -549,6 +569,8 @@ class ControlsTest {
             Call("TunePlunger");
         }
         if(tuningError!=null)throw tuningError;
+        string filters=Path.Combine(Path.GetDirectoryName(ini),"input-filters.txt");
+        File.WriteAllText(filters,"30 0 0 100 60 180");
         Check(File.ReadAllText(ini)==text,"plunger changes wait for Save all");
         Check(Field<ProgressBar>("travel").Value==75,"cabinet meter uses the draft");
         SDL_SetJoystickVirtualAxis(rod,0,-2000);
@@ -561,6 +583,7 @@ class ControlsTest {
         text = File.ReadAllText(ini);
         Check(Read(text, "Mapping.Plunger0.Position").EndsWith(";512;P;0.100000;-1.250000;0.600000"),
               "reversed external plunger tuning survives repeated saves");
+        Check(File.ReadAllText(filters).Trim()=="30 0 0 100 60 180","plunger draft preserves newer nudge settings");
         Check(Read(text, "PlungerSensorCount") == "2" && Read(text, "NudgeSensorCount") == "1",
               "repeat setup");
         Check(Read(text, "Mapping.VRControllerCalibration").Contains("OpenXR;12 | " + id + ";1"),

@@ -67,6 +67,11 @@ sealed partial class DockAlign {
         Expect(Raw(Path.Combine(backup,"VPinballX.ini"))==saved && File.ReadAllText(marker)==id && File.Exists(signals),"original bytes and controller presets");
         RestoreBackup(b,true,direct);
         Expect(Read(Raw(PrivateIni),"Input","Mapping.Plunger0.Position").StartsWith(id),"repeat restore retains plunger axis");
+        Write(FilterFile,"30 80 25 85 60 180");
+        ExportBackup(path+".six",Snapshot(direct));
+        Write(FilterFile,"0 0 0 100");
+        RestoreBackup(ReadBackup(path+".six"),true,direct);
+        Expect(MotionSettings.Load().Encode()=="30 80 25 85 60 180","rebound and legacy pull round trip");
         b.Presets.Add("../bad.preset",id);
         bool rejected=false;
         try{RestoreBackup(b,true,direct);}catch(InvalidDataException){rejected=true;}

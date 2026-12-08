@@ -1,3 +1,14 @@
+v1.6.0 cabinet tuning
+
+Build-Test checks the native graph export, SDL event delivery, hover help and
+preservation of newer nudge settings when saving plunger edits. Test-Preferences
+covers old and extended backups. Test-Compatibility checks launch folder
+selection and rejection. MotionTest (instructions below) checks rebound decay,
+axis isolation, a deliberate opposite stroke and the SDL path without smoothing.
+On hardware compare small taps, heavy nudges and quick counter-nudges with
+suppression off and on. Check plunger skill shots and full releases in VR.
+The previews show input estimates. Physical play remains a separate check.
+
 v1.5.1 room position capture
 
 Build-Test exercises legacy offsets and the room format used by VPX 10.8.1.6935.

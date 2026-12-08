@@ -9,14 +9,59 @@ typedef union {
 typedef struct { uint8_t bytes[16]; } MotionGuid;
 typedef bool (*EventFilter)(void*,MotionEvent*);
 typedef struct {
+    double input,output,peak,age;
+    int returning;
+} NudgeState;
+
+// Both the live graph and the SDL path use this function. Input is signed
+// travel outside the existing dead zone, normalized to the remaining range.
+__declspec(dllexport) double DockAlignNudge(NudgeState *s,double input,double elapsed,
+                                            int smoothing,int suppression,int recovery){
+    s->age+=elapsed;
+    double previous=s->input;
+    double gain=1;
+    if(suppression && recovery && s->age<recovery && s->returning)
+        gain-=suppression*.01*(1-s->age/recovery);
+    double target=previous*gain;
+    if(smoothing)s->output+=(target-s->output)*(-expm1(-elapsed/smoothing));
+    if(fabs(s->output-target)<0.5/32768)s->output=target;
+    s->input=input;
+    if(s->age>=recovery){s->peak=0;s->returning=0;}
+    if(suppression && recovery){
+        // A new strong stroke passes immediately. Smaller reversals and
+        // subsequent rocking fade back to normal over the recovery interval.
+        double trigger=fmax(.45,.85*fabs(s->peak));
+        if(fabs(input)>=trigger && (fabs(previous)<trigger || previous*input<0)){
+            s->peak=input;
+            s->age=0;
+            s->returning=0;
+            s->output=input;
+        }else if(s->peak && !s->returning){
+            // Follow the initial stroke back to center so smoothing cannot
+            // extend a hard shove after the cabinet has already reversed.
+            if(input*s->peak<0){s->returning=1;s->output=0;}
+            else {
+                if(fabs(input)>fabs(s->peak))s->peak=input;
+                s->output=input;
+            }
+        }
+    }
+    if(!smoothing){
+        double reduction=s->returning?suppression*.01*(1-s->age/recovery):0;
+        s->output=input*(1-reduction);
+    }
+    return s->output;
+}
+typedef struct {
     uint32_t device;
     int axis,sign,dead;
     double target,output;
     uint64_t last;
     int sent;
+    NudgeState nudge;
 } MotionAxis;
 static MotionAxis motionAxes[3];
-static int smoothMs,releaseMs,curvePercent,maxPull;
+static int smoothMs,releaseMs,curvePercent,maxPull,suppression,recoveryMs;
 static SRWLOCK motionLock=SRWLOCK_INIT;
 static bool filtering;
 static EventFilter previousFilter;
@@ -36,9 +81,10 @@ static void advanceMotion(MotionAxis *m,uint64_t now){
         double drop=releaseMs?32768.0*elapsed/releaseMs:65536;
         m->output=fmax(m->target,m->output-drop);
     }else{
-        m->output+=(m->target-m->output)*(-expm1(-elapsed/smoothMs));
+        double range=32768-m->dead;
+        m->output=range*DockAlignNudge(&m->nudge,m->target/range,elapsed,smoothMs,suppression,recoveryMs);
     }
-    if(fabs(m->output-m->target)<0.5)m->output=m->target;
+    if(m->sign && fabs(m->output-m->target)<0.5)m->output=m->target;
 }
 static int motionValue(MotionAxis *m){
     double value=m->output;
@@ -47,8 +93,8 @@ static int motionValue(MotionAxis *m){
     return (int)lround(fmin(32767,fmax(-32768,value)));
 }
 static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
-    advanceMotion(m,now);
     if(m->sign){
+        advanceMotion(m,now);
         double pull=raw*m->sign;
         double full=m->sign>0?32767:32768;
         m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
@@ -56,6 +102,7 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
         if(!releaseMs || m->target>m->output)m->output=m->target;
     }else{
         m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
+        advanceMotion(m,now);
     }
     return motionValue(m);
 }
@@ -145,10 +192,13 @@ static void startMotion(void){
     siblingPath(file,profilePath,L"input-filters.txt");
     FILE *settings=_wfopen(file,L"r");
     if(!settings)return;
-    int fields=fscanf(settings,"%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull);
+    suppression=0;
+    recoveryMs=180;
+    int fields=fscanf(settings,"%d%d%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull,&suppression,&recoveryMs);
     fclose(settings);
-    if(fields!=4 || maxPull<1 || maxPull>100 || smoothMs<0 || smoothMs>100 || releaseMs<0 || releaseMs>500 ||
-       curvePercent<0 || curvePercent>100 || !(smoothMs||releaseMs||curvePercent||maxPull<100))return;
+    if((fields!=4 && fields!=6) || suppression<0 || suppression>100 || recoveryMs<1 || recoveryMs>1000 ||
+       maxPull<1 || maxPull>100 || smoothMs<0 || smoothMs>100 || releaseMs<0 || releaseMs>500 ||
+       curvePercent<0 || curvePercent>100 || !(smoothMs||suppression||releaseMs||curvePercent||maxPull<100))return;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
     if(!n){
@@ -166,12 +216,12 @@ static void startMotion(void){
     SDL_FN(freeSDL,"SDL_free")
 #undef SDL_FN
     memset(motionAxes,0,sizeof motionAxes);
-    if(smoothMs){
+    if(smoothMs || suppression){
         bindMotion(ini,L"Mapping.Nudge0.AccX",0);
         bindMotion(ini,L"Mapping.Nudge0.AccY",1);
     }
     if(releaseMs || curvePercent || maxPull<100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
-    if(smoothMs)report(motionAxes[0].device && motionAxes[1].device?
+    if(smoothMs || suppression)report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
     if(releaseMs || curvePercent || maxPull<100)report(motionAxes[2].device?
         "Plunger filter connected.":"Plunger filter missing mapped SDL position axis.");

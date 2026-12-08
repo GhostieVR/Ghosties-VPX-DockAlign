@@ -14,10 +14,10 @@ sealed partial class DockAlign : Form {
     static readonly string Home = Path.GetDirectoryName(typeof(DockAlign).Assembly.Location);
     static readonly string Data = Path.Combine(Home, "settings");
     static readonly string FolderFile = Path.Combine(Data, "vpx-folder.txt");
-    // The executable directory also selects the PinMAME scripts. Keep launches
-    // on the installation chosen in Automatic alignment, even across restarts.
+    // Existing profiles prefer the last plugin installation over the old manual path.
+    static string LaunchFile {get{return Path.Combine(Data,"launch-folder.txt");}}
     static string PlayerFolder(string automatic,string manual) {
-        foreach(string file in new[]{automatic,manual}){
+        foreach(string file in new[]{LaunchFile,automatic,manual}){
             if(!File.Exists(file))continue;
             string folder=File.ReadAllText(file).Trim();
             if(folder.Length!=0)return folder;
@@ -253,11 +253,8 @@ sealed partial class DockAlign : Form {
         AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    VPX BGFX",84,178));
         var heading=new Font("Segoe UI",13,FontStyle.Bold);
         var wizard=new Button();
-        Add(wizard,"Setup wizard...",24,99,138,34);
+        Add(wizard,"Setup wizard...",24,99,264,34);
 
-        var motion=new Button();
-        Add(motion,"Input filters...",168,99,120,34);
-        motion.Click+=(s,e)=>Try(InputFilters);
         var indicator=new Label{TextAlign=ContentAlignment.MiddleCenter};
         Add(indicator,"",300,102,264,28);
         bool alignmentReady=false;
@@ -267,9 +264,9 @@ sealed partial class DockAlign : Form {
                 e.Graphics.DrawRectangle(outline,0,0,indicator.Width-1,indicator.Height-1);
         };
         Action showState=()=>{
-            bool on=OwnsNormal();
-            int build=on?Compatibility(Path.Combine(AutoRoot,"VPinballX_BGFX64.exe"),0):0;
-            bool current=on && PluginCurrent(AutoRoot);
+            bool on=SelectedLinked();
+            int build=on?Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0):0;
+            bool current=on && PluginCurrent(Root);
             indicator.Text=!on?"Automatic alignment off":!current?"Refresh automatic alignment":
                 build==1 || build==3?"Automatic alignment on":PermissionLabel(build);
             on=current && (build==1 || build==3);
@@ -348,7 +345,7 @@ sealed partial class DockAlign : Form {
         var random=new Button();
         Add(random,"Random table",416,584,148,36);
         random.Click+=(s,e)=>Try(RandomTable);
-        browse.EnabledChanged+=(s,e)=>random.Enabled=wizard.Enabled=motion.Enabled=browse.Enabled;
+        browse.EnabledChanged+=(s,e)=>random.Enabled=wizard.Enabled=browse.Enabled;
         Add(browse,"Choose table",24,631,138,36);
         browse.Click+=(s,e)=>Try(Pick);
         table.AutoEllipsis=true;table.UseMnemonic=false;
@@ -364,7 +361,7 @@ sealed partial class DockAlign : Form {
         status.Font=new Font(Font.FontFamily,11,FontStyle.Regular);
         status.ForeColor=Color.FromArgb(255,202,112);status.BackColor=Color.FromArgb(57,44,30);
         status.Padding=new Padding(12,8,12,5);status.AutoEllipsis=true;
-        Add(status,OwnsNormal()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
+        Add(status,SelectedLinked()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
             :"To align tables launched outside DockAlign, open Automatic alignment.",24,687,540,64);
         Style(this,controls,save,keepPosition);
         ReviewPosition();

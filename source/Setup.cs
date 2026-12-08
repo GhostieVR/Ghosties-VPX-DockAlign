@@ -45,8 +45,8 @@ sealed partial class DockAlign {
     static readonly Color WizardAccent=Color.FromArgb(204,182,255);
     void PlayerStep(Form f){
         PlaceSetup(f,new Label{ForeColor=Muted},"Selected VPX folder",22,90,202,22);
-        var folder=PlaceSetup(f,new TextBox{ReadOnly=true},"",22,116,496,30);
-        var locate=PlaceSetup(f,new Button(),"Choose VPX...",371,79,147,32);
+        var folder=PlaceSetup(f,new TextBox{ReadOnly=true,AccessibleName="Selected VPX folder"},"",22,116,382,30);
+        var locate=PlaceSetup(f,new Button(),"Browse...",414,112,104,33);
         var heading=new Font(f.Font,FontStyle.Bold);
         f.Disposed+=(s,e)=>heading.Dispose();
         PlaceSetup(f,new Label{Font=heading},"I launch tables from DockAlign",22,165,496,24);
@@ -58,21 +58,20 @@ sealed partial class DockAlign {
         var status=PlaceSetup(f,new Label(),"",22,394,496,64);
         Action refresh=()=>{
             folder.Text=Root;
-            locate.Visible=!File.Exists(AutoFile);
             int state=Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0);
             string plugin=PluginStatus(Root,state);
             status.Text=plugin;
             status.ForeColor=plugin==PluginUpdate?WarningAmber:plugin==PluginReady?Teal:Muted;
             if(state==0)
-                instructions.Text="Select your VPX BGFX executable. For direct launches, open Automatic alignment and browse to that executable.";
+                instructions.Text="Click Browse and select the folder containing VPinballX_BGFX64.exe.";
             else if(plugin==PluginReady)
                 instructions.Text="DockAlign is already set up for this folder. Click Next.";
-            else if(state==4 || state==5 || state==2)
-                instructions.Text="Open Automatic alignment and select Review build choice to allow alignment. Then close VPX, select Install or refresh and click Next.";
+            else if(state==4 || state==2)
+                instructions.Text="Open Automatic alignment and select Compatibility settings to allow alignment. Then close VPX, select Install or refresh and click Next.";
             else
                 instructions.Text="To align tables you open outside DockAlign, close VPX. Click Automatic alignment below and select Install or refresh. Then return here and click Next.";
         };
-        locate.Click+=(s,e)=>Try(()=>{FindPlayer(true);refresh();});
+        locate.Click+=(s,e)=>Try(()=>{if(BrowsePlayer(f))refresh();});
         automatic.Click+=(s,e)=>Try(()=>{Automatic(f);refresh();});
         refresh();
         Style(f,automatic);
@@ -124,7 +123,8 @@ sealed partial class DockAlign {
                         Directory.CreateDirectory(Data);
                         Write(SetupFile,generic?"generic":"xr");
                     }
-                    if(step==1 && !FindPlayer())return;
+                    if(step==1 && Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0)==0)
+                        throw new IOException("Click Browse to choose a supported VPX BGFX folder.");
                     f.DialogResult=DialogResult.OK;
                 });
                 f.AcceptButton=next;
@@ -136,45 +136,4 @@ sealed partial class DockAlign {
         }
     }
 
-    static string FilterValues(){return File.Exists(FilterFile)?File.ReadAllText(FilterFile).Trim():"0 0 0 100";}
-    static int[] ParseFilters(string text){
-        var parts=text.Split(' ');
-        int[] values=new int[4],limits={100,500,100,100};
-        if(parts.Length!=4)throw new InvalidDataException("Invalid input filter settings.");
-        for(int i=0;i<4;i++)
-            if(!Int32.TryParse(parts[i],System.Globalization.NumberStyles.None,Inv,out values[i]) ||
-                values[i]>limits[i] || (i==3 && values[i]<1))throw new InvalidDataException("Invalid input filter settings.");
-        return values;
-    }
-    void InputFilters(){
-        using(var f=SetupDialog("Input filters","VR play    /    Reopen the table after saving",592)){
-            int[] values=ParseFilters(FilterValues()),limits={100,500,100,100};
-            string[] labels={"Anti-Jiggy smoothing (ms)","Minimum full release time (ms)","Plunger curve (%)","Maximum virtual pull (%)"};
-            string[] hints={
-                "Smooth rapid reversals on both nudge axes. Try 15 ms. Higher values soften short taps and add lag. Your existing dead zone still applies.",
-                "Slow the virtual rod on release while keeping full pull travel. Try 80 ms and increase for softer launches. Table physics still determine ball speed.",
-                "Give partial pulls finer control. At 100%, half a pull sends a quarter of the travel. Start at 25% for skill shots.",
-                "For launches that are still too strong, try 85%. The whole physical stroke maps into a shorter virtual pull. Leave at 100% for full travel."
-            };
-            var fields=new NumericUpDown[4];
-            for(int i=0;i<4;i++){
-                int y=94+i*102;
-                PlaceSetup(f,new Label(),labels[i],22,y,350,28);
-                var field=new NumericUpDown{Minimum=i==3?1:0,Maximum=limits[i],Increment=5,AccessibleName=labels[i]};
-                fields[i]=PlaceSetup(f,field,"",403,y-4,112,30);
-                field.Value=values[i];
-                PlaceSetup(f,new Label(),hints[i],22,y+33,493,60);
-            }
-            PlaceSetup(f,new Label(),"Uses the first mapped SDL nudge and position axes. Shared sticks are affected too.",22,493,496,42);
-            var reset=PlaceSetup(f,new Button(),"Turn all off",22,539,130,36);
-            reset.Click+=(s,e)=>{for(int i=0;i<fields.Length;i++)fields[i].Value=i==3?100:0;};
-            f.CancelButton=PlaceSetup(f,new Button{DialogResult=DialogResult.Cancel},"Cancel",279,539,110,36);
-            var save=PlaceSetup(f,new Button{DialogResult=DialogResult.OK},"Save filters",399,539,118,36);
-            Style(f,save);
-            if(f.ShowDialog(this)!=DialogResult.OK)return;
-            Directory.CreateDirectory(Data);
-            Write(FilterFile,String.Join(" ",fields.Select(field=>field.Value.ToString(Inv))));
-            Say("Input filters saved. Reopen your VR table to apply them.");
-        }
-    }
 }

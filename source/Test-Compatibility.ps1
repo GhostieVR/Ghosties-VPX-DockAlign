@@ -88,18 +88,27 @@ foreach($player in @($real,'C:\vPinball\VisualPinball\VPinballX_BGFX64.exe')){
     if($check.Invoke($null,@($copy,0)) -ne 1){throw 'Verified build rejected'}
     $choice="$dir/settings/compat-$hash.txt"
     [IO.File]::WriteAllText($choice,'skip')
-    if($check.Invoke($null,@($copy,1)) -ne 5){throw 'Verified build lost saved skip'}
+    if($check.Invoke($null,@($copy,2)) -ne 1){throw 'Verified build must bypass the old skip and prompt'}
     [IO.File]::WriteAllText($choice,'allow')
     if($check.Invoke($null,@($copy,1)) -ne 1){throw 'Verified build lost saved allow'}
     $stream=[IO.File]::Open($copy,'Append')
     try{$stream.WriteByte(0)}finally{$stream.Dispose()}
-    if($check.Invoke($null,@($copy,0)) -ne 3){throw 'Changed fingerprint not detected'}
+    if($check.Invoke($null,@($copy,0)) -ne 2){throw 'Changed fingerprint not detected'}
     "PASS verified executable, saved choices and changed copy: $player"
 }
 HostBuild '10,8,0,2051' 'Visual Pinball BGFX'
 Expect 0
 RunHost skip
 HostBuild '10,8,1,6935' 'Visual Pinball BGFX'
+$select=$app.GetMethod('SelectPlayerFolder',$flags)
+$select.Invoke($null,@($dir))
+$failed=$false
+try{$select.Invoke($null,@("$dir/settings"))}catch{$failed=$true}
+$chosen=$app.GetMethod('PlayerFolder',$flags).Invoke($null,@("$dir/settings/automatic-folder.txt","$dir/settings/vpx-folder.txt"))
+if(!$failed -or $chosen -ne $dir){throw 'Invalid selection replaced launch folder'}
+Write-Host 'PASS selected VPX folder survives invalid selection and reload'
+Expect 2
+[IO.File]::WriteAllText("$dir/settings/compat-$((Get-FileHash $exe).Hash).txt",'allow')
 Expect 3
 RunHost sameSeries
 $decision="$dir/settings/compat-$((Get-FileHash $exe).Hash).txt"

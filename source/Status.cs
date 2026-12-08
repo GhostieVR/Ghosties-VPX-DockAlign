@@ -71,7 +71,7 @@ sealed partial class DockAlign {
            b.Scale<10 || b.Scale>200 || b.Sounds==null || b.Sounds.Length!=4 ||
            b.Sounds.Any(v=>!CueKeys.Contains(v)) || b.Sounds.Take(2).Contains("voice") ||
            b.Inputs==null || b.Presets==null)throw new InvalidDataException(error);
-        if(b.Filters!=null)ParseFilters(b.Filters);
+        if(b.Filters!=null)MotionSettings.Parse(b.Filters);
         if(b.CabinetMode!=null && b.CabinetMode!="generic" && b.CabinetMode!="xr")throw new InvalidDataException(error);
         ValidateInputs(b.Inputs);
         if(b.DirectInputs!=null)ValidateInputs(b.DirectInputs);
@@ -229,12 +229,9 @@ sealed partial class DockAlign {
             if(!File.Exists(Profile))add("Setup","Save cabinet alignment before playing.");
             if(!File.Exists(Path.Combine(Home,"layer","DockAlign.dll")) || !File.Exists(Path.Combine(Home,"layer","DockAlign.json")))
                 add("Alignment layer","Missing files. Reinstall the release package.");
-            bool separate=!String.Equals(Root,AutoRoot,StringComparison.OrdinalIgnoreCase);
-            if(separate){
-                add("Installation","Direct launches use a different VPX folder.");
-                state=Compatibility(Path.Combine(AutoRoot,"VPinballX_BGFX64.exe"),0);
-            }
-            add("Automatic plugin",PluginStatus(AutoRoot,state));
+            add("Automatic plugin",PluginStatus(Root,state));
+            if(!String.Equals(Root,AutoRoot,StringComparison.OrdinalIgnoreCase))
+                add("Last plugin install",AutoRoot);
         }catch{add("Installation","Check the selected folder under Automatic alignment.");}
         try{
             SDL.Start();

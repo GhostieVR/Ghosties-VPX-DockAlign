@@ -21,6 +21,7 @@ Copy-Item -LiteralPath $exe -Destination $capture.FullName
 $controls=New-Item -ItemType Directory -Path "$test\controls"
 Copy-Item -LiteralPath $exe -Destination $controls.FullName
 Copy-Item "$package\plugin" $controls.FullName -Recurse
+Copy-Item "$package\layer" $controls.FullName -Recurse
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 "/out:$test\ControlsTest.exe" "$PSScriptRoot\ControlsTest.cs"
 if ($LASTEXITCODE) {throw 'Controller test compilation failed'}
 & "$test\ControlsTest.exe" "$capture\DockAlign.exe" --capture $tablePath

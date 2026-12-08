@@ -1,5 +1,34 @@
 ﻿Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
+Cabinet tuning in 1.6.0
+
+Open Controls and nudge and choose Tune nudge or Tune plunger. Each window now contains its own filters and live preview. Hover over a setting, its value or the arrows for help.
+
+In step 2 of the setup wizard, Browse selects the VPX folder for DockAlign launches, even if automatic alignment is already installed. DockAlign remembers a valid selection. Installing or refreshing the plugin also selects that folder. You can switch back in the wizard.
+
+Taming cabinet shake
+
+Watch purple for raw motion and green for the result after the dead zone and DockAlign filters. The graphs show the last three seconds. The mapped estimate includes direction, scale, limit and strength. VPX sensor processing and table physics can change what you feel.
+
+- Dead zone ignores movement near rest. Raising it can cost you small nudges.
+- Anti-Jiggy smoothing softens fast vibration. Longer times can delay short taps.
+- Rebound suppression targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try 60% with 180 ms recovery. Choose Save nudge and reopen the table.
+- With suppression enabled, a push reaching 45% of the range beyond the dead zone passes immediately. Smaller reversals on that axis are reduced. The reduction fades over the recovery time measured from the push. A comparable counter-push can start a new stroke. Shorten recovery if quick follow-up taps feel weak.
+
+Tuning a physical plunger
+
+The line shows how far the virtual plunger travels for each physical pull. The dot follows the live release. Try one change at a time.
+
+- Lower Travel scale if every shot is too strong. At 0.75× with other settings at defaults, half a pull gives 37.5% travel.
+- Lower Travel limit to cap deep pulls. A 75% limit leaves a half pull unchanged at default scale. Scale applies after the cap.
+- Raise Sensitivity curve for finer skill shots. At 100%, half a pull gives 25% travel while full pull still reaches 100% with other settings at defaults.
+- Increase Full release time to slow a fast return. Try 80 ms. A slow physical release may already take longer.
+- Older profiles with reduced Maximum virtual pull retain it as Previous maximum pull. It applies before the dead zone and limit. Set it to 100% and save to retire it.
+
+Choose Use settings, then Save all in cabinet controls. Save buttons only leaves plunger changes unsaved.
+
+Connect the cabinet before launching. The DockAlign OpenXR layer reads the first SDL acceleration and plunger position mappings at startup. Reopen the VR table after saving or reconnecting. Shared stick axes receive the same changes. Scripted launches and separate velocity sensors can behave differently. Check settings/alignment.log for connection messages. Settings backups include these adjustments when you restore controls.
+
 Height capture fix in 1.5.1
 
 Start a fresh alignment after upgrading. Once the table is visible in VR, wake and dock both controllers and immediately press alignment. Adjust height, then exit without aligning again. On VPX build 6935 use Room Offset for manual entry. Build 5436 uses View Offset.
@@ -12,22 +41,12 @@ Setup wizard opens on a fresh normal launch. Reopen it from the main window to s
 
 Generic cabinet gives you 40 learnable rows without the XR button layout. Choose a device in Controls and nudge, select a row, click Learn selected input, release controls and press the desired button. Use Change actions to assign it. Include VR controller calibration. Repeat for the other buttons. Choose Save buttons only for a cabinet without a plunger. You can save nudging separately in Tune nudge if axes 1 and 2 are cabinet X and Y. For a plunger, detect or select its axis, check direction and choose Save all. Generic mode supports SDL joystick inputs. Alignment still needs two tracked VR controllers. The illustrated cabinet map belongs to the XR preset.
 
- Input filters
-
-All filters start neutral. Change one at a time, save, and reopen the VR table to compare the same shot. Turn all off followed by Save filters restores neutral values.
-
-- Anti-Jiggy smooths rapid direction changes. Try 15 ms with your existing dead zone. The filter smooths the portion above that threshold, so a sustained small nudge can still register. Stronger smoothing adds delay and can soften quick deliberate taps. A slow wobble can still look like a nudge.
-- Minimum full release time limits how quickly the virtual plunger returns. Start at 80 ms. A half pull takes at least half that time to return. A slower physical release can already be below the limit.
-- Plunger curve gives finer partial pulls. Try 25%. At 100%, a half pull sends one quarter of full input.
-- Maximum virtual pull scales the whole physical stroke. Try 85% if slow releases are still too powerful. At 100% you retain full virtual travel. Ball speed depends on table physics.
-
-Filters run in the DockAlign OpenXR layer during VR play. They read the first SDL acceleration and plunger position mappings when play starts. Connect devices before launch and reopen after reconnecting. Shared stick axes receive the same changes. Existing VPX mapping scale and limits still apply. The setup meters show input before these filters. Scripted launches and separate velocity sensors can behave differently. Check settings/alignment.log for filter connection messages. Settings exports include these choices when restoring controls.
 Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
 Updating from an earlier version
-Close VPX and DockAlign. Extract Ghosties-DockAlign-v1.5.1.zip and merge the DockAlign folder into your existing installation. Replace matching files and keep settings.
+Close VPX and DockAlign. Extract Ghosties-DockAlign-v1.6.0.zip and merge the DockAlign folder into your existing installation. Replace matching files and keep settings.
 
 Before opening a table, open DockAlign and choose Automatic alignment → Install or refresh for each VPX folder that uses the plugin. This replaces the older plugin inside VPX, which can crash build 6935. Refresh your usual installation last.
 
@@ -80,8 +99,8 @@ Windows sound choices depend on your sound scheme.
 Compatibility after a VPX update
 
 DockAlign supports the plugin interfaces used by VPX 10.8.1 BGFX x64
-builds 5436 and 6935. Eligible 10.8.1 updates start enabled. A saved
-Skip choice still applies. Newer version families ask once per executable.
+builds 5436 and 6935. Verified copies allow alignment automatically, even if
+you previously chose Skip. Other eligible copies need your approval.
 Build 6935 includes the VPX fix for weak physical launches on some tables.
 
 Status and backups
@@ -96,8 +115,8 @@ Import clears pending position changes. Recenter after importing.
 Previous settings and original affected files are in settings/import-backups.
 See README.md for recovery and the scope of a settings transfer.
 
-To reconsider, open Automatic alignment, browse to that executable and
-choose Review build choice. Restart VPX after changing the choice. If
+For an unverified build, open Automatic alignment, browse to that executable and
+choose Compatibility settings. Restart VPX after changing the choice. If
 alignment is skipped, launch VPX directly to play. Older or unrecognized
 builds cannot use alignment. The controls editor remains available.
 

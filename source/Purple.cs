@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Globalization;
 using System.Linq;
@@ -9,18 +9,24 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 sealed partial class DockAlign {
-    bool FindPlayer(bool browseFolder=false) {
-        if (!browseFolder && File.Exists(Path.Combine(Root, "VPinballX_BGFX64.exe")))
-            return true;
-        using (var pick = new OpenFileDialog { Title = "Locate VPX BGFX",
-                                               Filter = "VPX BGFX|VPinballX_BGFX64.exe" }) {
-            if (pick.ShowDialog(this) != DialogResult.OK)
-                return false;
-            Root = Path.GetDirectoryName(pick.FileName);
-            Directory.CreateDirectory(Data);
-            Write(FolderFile, Root);
+    static void SelectPlayerFolder(string folder){
+        string path=Path.GetFullPath(folder);
+        if(Compatibility(Path.Combine(path,"VPinballX_BGFX64.exe"),0)==0)
+            throw new IOException("Choose the folder containing a supported VPinballX_BGFX64.exe (10.8.1 build 5436 or later).");
+        Directory.CreateDirectory(Data);
+        Write(LaunchFile,path);
+        Root=path;
+    }
+    bool BrowsePlayer(IWin32Window owner){
+        using(var picker=new FolderBrowserDialog{Description="Select the folder containing VPinballX_BGFX64.exe",
+            SelectedPath=Directory.Exists(Root)?Root:"",ShowNewFolderButton=false}){
+            if(picker.ShowDialog(owner)!=DialogResult.OK)return false;
+            SelectPlayerFolder(picker.SelectedPath);
             return true;
         }
+    }
+    bool FindPlayer(){
+        return File.Exists(Path.Combine(Root,"VPinballX_BGFX64.exe")) || BrowsePlayer(this);
     }
 
     static string InitialSettings(string ini) {
@@ -124,11 +130,32 @@ sealed partial class DockAlign {
             return (marked?bom:"")+WriteSlot(text,id);
         }
     }
-    static void SaveTune(string id,NudgeTune tune,string expected){
+    static void SaveControlFiles(Dictionary<string,string> changes,Dictionary<string,string> originals){
+        var done=new Stack<string>();
+        try{
+            foreach(var entry in changes){
+                if((File.Exists(entry.Key)?File.ReadAllText(entry.Key,Bytes):null)!=originals[entry.Key])
+                    throw new IOException("Settings changed while saving. Reopen controls and try again.");
+                if(entry.Value==originals[entry.Key])continue;
+                Write(entry.Key,entry.Value,Bytes);
+                done.Push(entry.Key);
+            }
+        }catch(Exception error){
+            var failures=new List<string>();
+            foreach(string path in done)try{
+                if(File.ReadAllText(path,Bytes)!=changes[path]){failures.Add(path);continue;}
+                if(originals[path]==null)File.Delete(path);
+                else Write(path,originals[path],Bytes);
+            }catch{failures.Add(path);}
+            if(failures.Count>0)throw new IOException(error.Message+" Check backups for "+String.Join(", ",failures));
+            throw;
+        }
+    }
+    static void SaveTune(string id,NudgeTune tune,string expected,MotionSettings motion){
         RequireClosed();
         string ini=Path.Combine(Data,"VPinballX.ini"),old=InitialSettings(ini);
         if(old!=expected)throw new IOException("Settings changed. Reopen Tune nudge.");
-        bool sync=OwnsNormal(),exists=File.Exists(ini);
+        bool sync=OwnsNormal();
         string normal=sync?File.ReadAllText(Normal,Bytes):null;
         string next=tune.Apply(old,id),direct=sync?tune.Apply(normal,id):null;
         string stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
@@ -138,12 +165,10 @@ sealed partial class DockAlign {
         RequireClosed();
         if(InitialSettings(ini)!=old || (sync && File.ReadAllText(Normal,Bytes)!=normal))
             throw new IOException("Settings changed during save. Try again.");
-        Write(ini,next,Bytes);
-        try{if(sync)Write(Normal,direct,Bytes);}
-        catch{
-            if(File.ReadAllText(ini,Bytes)==next){if(exists)Write(ini,old,Bytes);else File.Delete(ini);}
-            throw;
-        }
+        var changes=new Dictionary<string,string>{{ini,next},{FilterFile,motion.Encode()}};
+        if(sync)changes[Normal]=direct;
+        var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
+        SaveControlFiles(changes,originals);
     }
     static string Sensor(string text, string id, bool nudge, int pullAxis, bool reverse, PlungerTune? plungerTune=null) {
         string kind = nudge ? "Nudge" : "Plunger", countKey = kind + "SensorCount";

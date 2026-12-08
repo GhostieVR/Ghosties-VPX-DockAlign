@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -99,10 +99,33 @@ sealed partial class DockAlign {
             }
             return pads;
         }
-        public static HashSet<string> Pressed(IntPtr h, short[] rest) {
+        [StructLayout(LayoutKind.Explicit,Size=128)]
+        struct AxisEvent {
+            [FieldOffset(8)] public ulong Time;
+            [FieldOffset(16)] public uint Device;
+            [FieldOffset(20)] public byte Axis;
+            [FieldOffset(24)] public short Value;
+        }
+        [DllImport(Lib)]
+        static extern int SDL_PeepEvents([Out] AxisEvent[] events,int count,int action,uint first,uint last);
+        [DllImport(Lib)]
+        public static extern ulong SDL_GetTicksNS();
+        static readonly AxisEvent[] samples=new AxisEvent[128];
+        public static HashSet<string> Pressed(IntPtr h, short[] rest,uint device,Action<int,int,double> preview) {
             SDL_PumpEvents();
             SDL_UpdateJoysticks();
-            SDL_FlushEvents(0x600, 0x6ff);
+            if(preview!=null){
+                // Keep short taps between UI polls. SDL_GETEVENT removes only axis events.
+                int count;
+                while((count=SDL_PeepEvents(samples,samples.Length,2,0x600,0x600))>0){
+                    for(int i=0;i<count;i++){
+                        var sample=samples[i];
+                        if(sample.Device==device && sample.Axis<2)
+                            preview(sample.Axis,sample.Value,sample.Time/1e6);
+                    }
+                }
+            }
+            SDL_FlushEvents(preview==null?0x600u:0x601u, 0x6ff);
             var signals = new HashSet<string>();
             for (int i = 0; i < SDL_GetNumJoystickButtons(h); i++)
                 if (SDL_GetJoystickButton(h, i) != 0)
@@ -543,10 +566,16 @@ sealed partial class DockAlign {
             learn.Text = "Learn selected input";
             feedback.Text = message;
         }
+        Action<int,int,double> preview;
+        readonly PullPreview pullPreview=new PullPreview();
+        readonly MotionSettings plungerMotion=MotionSettings.Load();
+        bool motionEdited;
         void UpdateInputs() {
-            var pressed = SDL.Pressed(handle, rest);
+            var pressed = SDL.Pressed(handle, rest,Selected.Number,preview);
             for(int axis=0;axis<2;axis++){
-                int rawAxis=axis>=rest.Length?0:(int)Math.Round(SDL.SDL_GetJoystickAxis(handle,axis)*100.0/32768);
+                int raw=axis>=rest.Length?0:SDL.SDL_GetJoystickAxis(handle,axis);
+                if(preview!=null)preview(axis,raw,SDL.SDL_GetTicksNS()/1e6);
+                int rawAxis=(int)Math.Round(raw*100.0/32768);
                 currentAxes[axis]=rawAxis;
                 if(DateTime.UtcNow>=until[axis] || Math.Abs(rawAxis)>Math.Abs(peak[axis])){
                     peak[axis]=rawAxis;
@@ -618,7 +647,7 @@ sealed partial class DockAlign {
         }
         void UpdatePlungerMeter(){
             var input=Pull;
-            travel.Value=input==null?0:(int)Math.Round(input.Tune.MappedPull(RawPull(input))*100);
+            travel.Value=input==null?0:(int)Math.Round(input.Tune.MappedPull(pullPreview.Read(plungerMotion,RawPull(input)))*100);
             percent.Text=input==null?"":travel.Value+"%";
         }
         void TunePlunger(){
@@ -631,9 +660,11 @@ sealed partial class DockAlign {
                 feedback.Text="Finish input detection or learning first.";
                 return;
             }
-            using(var editor=new PlungerEditor(input.ToString(),input.Tune,
+            using(var editor=new PlungerEditor(input.ToString(),input.Tune,plungerMotion,
                 ()=>SDL.SDL_JoystickConnected(input.Handle)==0?(double?)null:RawPull(input))){
                 if(editor.ShowDialog(this)!=DialogResult.OK || SDL.SDL_JoystickConnected(input.Handle)==0)return;
+                plungerMotion.CopyPlunger(editor.Motion);
+                motionEdited=true;
                 input.Tune=editor.Result();
                 input.TuningEdited=true;
             }
@@ -648,14 +679,15 @@ sealed partial class DockAlign {
             readonly CheckBox[] reverse=new CheckBox[2];
             public readonly Label peaks=new Label();
             T Add<T>(T c,string text,int x,int y,int w,int h) where T:Control{
-                c.Text=text;c.SetBounds(x,y,w,h);Controls.Add(c);return c;
+                if(!(c is NumericUpDown))c.Text=text;
+                c.SetBounds(x,y,w,h);Controls.Add(c);return c;
             }
             NumericUpDown Number(int x,int y,decimal max,int digits,decimal step){
                 return Add(new NumericUpDown{Maximum=max,DecimalPlaces=digits,Increment=step},"",x,y,151,29);
             }
             readonly ToolTip tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
             protected override void Dispose(bool disposing){
-                if(disposing)tips.Dispose();
+                if(disposing){tips.Dispose();if(layer!=IntPtr.Zero){FreeLibrary(layer);layer=IntPtr.Zero;}}
                 base.Dispose(disposing);
             }
             void Help(string message,params Control[] targets){
@@ -678,9 +710,55 @@ sealed partial class DockAlign {
             const string limitHelp="Caps strong hits while leaving smaller inputs below the cap unchanged.\nVPX removes the dead zone, rescales the remaining range, then applies this cap.\n1 allows the full range. At 0.5 the signal stops growing halfway through it.\nThis cannot shorten rocking already in progress.";
             const string deadHelp="Ignores small movements around center. At 15%, readings from −15% to +15% give zero.\nVPX stretches the remaining range to full travel. Raise this just above idle noise.\nLower it if gentle taps disappear.";
             const string reverseHelp="Flips direction on this axis without changing sensitivity.\nIf side nudges go the wrong way, reverse X. If front taps fail, try reversing Y.\nIntent mode recognizes front pushes in the negative Y direction.";
+            readonly NumericUpDown smoothing,suppression,recovery;
+            readonly TraceGraph[] graphs={new TraceGraph(),new TraceGraph()};
+            readonly Label[] output={new Label(),new Label()};
+            readonly NudgeState[] states=new NudgeState[2];
+            readonly double[] previousTime=new double[2];
+            IntPtr layer;
+            FilterSample filter;
+
+            public void StartPreview(){
+                layer=LoadLibraryW(Path.Combine(Home,"layer","DockAlign.dll"));
+                IntPtr proc=layer==IntPtr.Zero?IntPtr.Zero:GetProcAddress(layer,"DockAlignNudge");
+                if(proc==IntPtr.Zero)throw new IOException("Update layer/DockAlign.dll alongside DockAlign.exe to preview nudges.");
+                filter=(FilterSample)Marshal.GetDelegateForFunctionPointer(proc,typeof(FilterSample));
+            }
+            public void Sample(int axis,int raw,double now){
+                now=Math.Max(now,previousTime[axis]);
+                double elapsed=now-previousTime[axis];
+                previousTime[axis]=now;
+                double value=raw/32768.0;
+                double threshold=(double)dead[axis].Value/100;
+                double input=Math.Sign(value)*Math.Max(0,Math.Abs(value)-threshold)/(1-threshold);
+                double filtered=filter(ref states[axis],input,elapsed,(int)smoothing.Value,(int)suppression.Value,(int)recovery.Value);
+                double capped=Math.Sign(filtered)*Math.Min(Math.Abs(filtered),(double)limit[axis].Value);
+                double mapped=capped*(double)scale[axis].Value*(reverse[axis].Checked?-1:1)*(double)strength.Value/100;
+                output[axis].Text=String.Format(Inv,"Mapped estimate   {0:+0.00;-0.00;0.00} m/s²",mapped);
+                graphs[axis].Push(now,value,filtered);
+            }
+            public void SetMotion(MotionSettings settings){
+                smoothing.Value=settings.Smooth;
+                suppression.Value=settings.Suppression;
+                recovery.Value=settings.Recovery;
+            }
+            public void ApplyMotion(MotionSettings settings){
+                settings.Smooth=(int)smoothing.Value;
+                settings.Suppression=(int)suppression.Value;
+                settings.Recovery=(int)recovery.Value;
+            }
+            NumericUpDown FilterField(string name,int y,int min,int max,int step,string message){
+                var label=Add(new Label(),name,20,y+3,258,27);
+                var field=Number(286,y,max,0,step);
+                field.Minimum=min;
+                field.AccessibleName=name;
+                Help(message,label,field);
+                return field;
+            }
             public NudgeEditor(NudgeTune current){
                 Text=Brand+"   /   Nudge tuning";Font=new Font("Segoe UI",10);BackColor=Color.White;
-                ClientSize=new Size(570,592);StartPosition=FormStartPosition.CenterParent;
+                AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);AutoScroll=true;
+                ClientSize=new Size(Math.Min(960,Screen.PrimaryScreen.WorkingArea.Width-40),Math.Min(674,Screen.PrimaryScreen.WorkingArea.Height-70));StartPosition=FormStartPosition.CenterParent;
                 FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
                 Banner(this,"Nudge tuning","Cabinet and left stick    /    Hover over a setting for help",72);
                 var modeLabel=Add(new Label(),"Nudge sensor type",20,98,200,25);
@@ -716,17 +794,36 @@ sealed partial class DockAlign {
                 Help("X is side motion. Y is front motion. Both readings include the left stick.\nNow is the current raw input. Peak briefly holds the strongest recent reading.\nBoth are measured before the dead zone, scale, limit and VPX filtering.",peaks);
                 Add(peaks,"Waiting for cabinet input",20,425,528,28).ForeColor=Teal;
                 peaks.BackColor=Tint;peaks.TextAlign=ContentAlignment.MiddleCenter;
-                Add(new Label(),"Release the plunger and center the stick before tapping the cabinet. Now shows raw input. Peak holds the strongest reading for 0.85 seconds.",20,460,528,42);
-                var start=Add(new Button(),"Ghostie's defaults",20,505,175,33);
-                start.Click+=(s,e)=>ShowTune(new NudgeTune());
-                Help("Loads Intent mode, 60% strength, 15% dead zones, nominal 1 g scale, 0.85 limits and reversed Y.\nChoose Save nudge to apply, or Cancel to discard.",start);
-                Add(new Label(),"Close VPX before saving.",20,554,224,27);
-                CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",310,548,100,34);
-                AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",420,548,129,34);
+                smoothing=FilterField("Anti-Jiggy smoothing (ms)",473,0,100,5,
+                    "Smooth fast vibration without raising the dead zone. Try 15 ms. Increase for more smoothing, or decrease if small taps feel delayed. Zero turns smoothing off.");
+                suppression=FilterField("Rebound suppression (%)",511,0,100,5,
+                    "After a strong push, reduce smaller reversals on that axis. Try 60% if your cabinet rocks back. A strong push reaches 45% of travel beyond the dead zone. A quick deliberate counter-nudge can also be softened. Zero turns suppression off.");
+                recovery=FilterField("Recovery time (ms)",549,1,1000,10,
+                    "How long suppression takes to fade after a strong push. Try 180 ms. Increase if the cabinet keeps rocking. Shorten it if a second intentional tap feels weak. Only applies when suppression is above zero.");
+                Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Live cabinet motion",583,96,350,26);
+                Add(new Label{ForeColor=WizardAccent},"Raw input",583,131,112,24);
+                Add(new Label{ForeColor=Teal},"After dead zone and filters",705,131,234,24);
+                for(int j=0;j<2;j++){
+                    int y=171+j*167;
+                    Add(new Label(),j==0?"Side (X)":"Front (Y)",583,y,100,24);
+                    Add(output[j],"Waiting for input",688,y,254,24);
+                    Add(graphs[j],"",583,y+30,354,116);
+                    graphs[j].AccessibleName=j==0?"Side motion history":"Front motion history";
+                    Help("Last three seconds. Center is zero. Top and bottom are full travel. Purple shows the sensor. Green shows the signal after the dead zone, smoothing and rebound suppression.",graphs[j]);
+                    Help("Estimate using the axis limit, scale, direction and strength. VPX then applies its own sensor mode and table physics.",output[j]);
+                }
+                Add(new Label{ForeColor=Muted},"Last 3 seconds. Tap the cabinet and watch the return motion. The estimate includes axis settings and strength. VPX also applies its sensor mode and table physics.",583,514,354,90);
+                var start=Add(new Button(),"Ghostie's defaults",20,617,175,34);
+                start.Click+=(s,e)=>{ShowTune(new NudgeTune());SetMotion(new MotionSettings());};
+                Help("Loads Intent mode, 60% strength, 15% dead zones, nominal 1 g scale, 0.85 limits and reversed Y. Turns off smoothing and rebound suppression. Choose Save nudge to apply.",start);
+                Add(new Label(),"Close VPX before saving.",218,623,270,27);
+                CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
+                AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",808,617,129,34);
                 Help("Discard all changes in this window, including any preset you selected.",(Control)CancelButton);
                 Help("Close VPX first. Saves and backs up the DockAlign profile.\nWith automatic alignment enabled here, this also updates the direct VPX profile.\nReopen your table to test.",(Control)AcceptButton);
                 Style(this,(Button)AcceptButton);
                 ShowTune(current);
+                SetMotion(MotionSettings.Load());
             }
             void ShowTune(NudgeTune t){
                 mode.SelectedIndex=t.Mode-1;strength.Value=t.Strength;weight.Value=t.Weight;
@@ -752,8 +849,16 @@ sealed partial class DockAlign {
                 using(var f=new NudgeEditor(NudgeTune.Load(current,id))){
                     EventHandler live=(s,e)=>f.peaks.Text=nudgeReadout.Text;
                     f.peaks.Text=nudgeReadout.Text;nudgeReadout.TextChanged+=live;
-                    try{if(f.ShowDialog(this)!=DialogResult.OK)return;}finally{nudgeReadout.TextChanged-=live;}
-                    SaveTune(id,f.Result(),current);
+                    try{
+                        f.StartPreview();
+                        preview=f.Sample;
+                        if(f.ShowDialog(this)!=DialogResult.OK)return;
+                    }finally{preview=null;nudgeReadout.TextChanged-=live;}
+                    using(Guard()){
+                        var motion=MotionSettings.Load();
+                        f.ApplyMotion(motion);
+                        SaveTune(id,f.Result(),current,motion);
+                    }
                     MessageBox.Show(this,OwnsNormal()?"Saved to DockAlign and direct VPX launches. Reopen your table.":"Saved to the DockAlign profile. Reopen your table.","Nudge settings");
                 }
             }catch(Exception e){MessageBox.Show(this,e.Message,"Nudge settings");}
@@ -821,6 +926,9 @@ sealed partial class DockAlign {
         void SaveButtons(){SaveProfileChanges(false);}
         void Apply(){SaveProfileChanges(true);}
         void SaveProfileChanges(bool all){
+            using(Guard())WriteProfileChanges(all);
+        }
+        void WriteProfileChanges(bool all){
             CheckReady();
             string id=Selected.Id;
             if(all && (Pull==null || SDL.SDL_JoystickConnected(Pull.Handle)==0))
@@ -844,6 +952,11 @@ sealed partial class DockAlign {
             string normal=sync?File.ReadAllText(Normal,Bytes):null;
             string merged=sync?update(normal):null;
             var changes=new Dictionary<string,string>();
+            if(all && motionEdited){
+                var motion=MotionSettings.Load();
+                motion.CopyPlunger(plungerMotion);
+                changes[FilterFile]=motion.Encode();
+            }
             changes[ini]=next;
             changes[model.SignalFile(id)]=SignalText(rows);
             changes[marker]=all?Pull.Device.Id:previous;
@@ -856,25 +969,7 @@ sealed partial class DockAlign {
             if(sync)Write(Path.Combine(Data,"before-normal-"+stamp+".ini"),normal,Bytes);
             foreach(string path in new[]{marker,model.SignalFile(id)})
                 if(originals[path]!=null)File.Copy(path,path+"."+stamp+".bak");
-            var done=new Stack<string>();
-            try{
-                foreach(var entry in changes){
-                    if((File.Exists(entry.Key)?File.ReadAllText(entry.Key,Bytes):null)!=originals[entry.Key])
-                        throw new IOException("Settings changed while saving. Reopen controls and try again.");
-                    if(entry.Value==originals[entry.Key])continue;
-                    Write(entry.Key,entry.Value,Bytes);
-                    done.Push(entry.Key);
-                }
-            }catch(Exception error){
-                var failures=new List<string>();
-                foreach(string path in done)try{
-                    if(File.ReadAllText(path,Bytes)!=changes[path]){failures.Add(path);continue;}
-                    if(originals[path]==null)File.Delete(path);
-                    else Write(path,originals[path],Bytes);
-                }catch{failures.Add(path);}
-                if(failures.Count>0)throw new IOException(error.Message+" Check backups for "+String.Join(", ",failures));
-                throw;
-            }
+            SaveControlFiles(changes,originals);
             before=rows.Select(r=>r.Signal).ToArray();
             DialogResult=DialogResult.OK;
         }

@@ -19,6 +19,17 @@ static void step(int ms){
 }
 int wmain(int argc,wchar_t **argv){
     assert(argc==3);
+    NudgeState x={0},y={0};
+    assert(DockAlignNudge(&x,.12,1,0,60,180)==.12);
+    assert(DockAlignNudge(&x,.8,5,30,60,180)==.8);
+    assert(DockAlignNudge(&x,0,5,30,60,180)==0);
+    assert(fabs(DockAlignNudge(&x,-.3,25,0,60,180)+.15)<1e-6);
+    assert(DockAlignNudge(&y,-.3,30,0,60,180)==-.3);
+    assert(fabs(DockAlignNudge(&x,-.3,60,0,60,180)+.21)<1e-6);
+    assert(DockAlignNudge(&x,-.3,90,0,60,180)==-.3);
+    DockAlignNudge(&x,.8,1,30,60,180);
+    DockAlignNudge(&x,-.5,5,30,60,180);
+    assert(DockAlignNudge(&x,-.75,10,30,60,180)==-.75);
     HMODULE lib=LoadLibraryW(argv[1]);
     assert(lib);
     bool (*init)(uint32_t)=(void*)GetProcAddress(lib,"SDL_Init");
@@ -82,6 +93,17 @@ int wmain(int argc,wchar_t **argv){
     axis(pad,4,0);drain();step(120);assert(last[4]==0);
     stopMotion();
     axis(pad,4,16384);drain();assert(last[4]==16384);
+    f=_wfopen(path,L"w");assert(f);fputs("0 0 0 100 60 180",f);fclose(f);
+    startMotion();
+    assert(filtering && suppression==60 && !smoothMs);
+    simulated=motionAxes[0].last;
+    ticksNS=testClock;
+    axis(pad,0,30000);drain();assert(last[0]==30000);
+    step(20);axis(pad,0,-16000);drain();
+    assert(last[0]<-6554 && last[0]>-13000);
+    axis(pad,0,0);drain();assert(last[0]==0);
+    stopMotion();
+    puts("PASS rebound, independent axes, recovery and strong counter-nudge");
     puts("PASS SDL virtual joystick, curve, release, smoothing, rest, unrelated axis and removal");
     return 0;
 }
