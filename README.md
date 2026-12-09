@@ -12,7 +12,7 @@ DockAlign uses the two tracked controllers to position and orient the table. Eac
 
 ![Ghostie's DockAlign showing cabinet setup, table measurements and optional VR launch controls](docs/images/alignment.png)
 
-## VPX 10.9.0 beta support in DockAlign 1.8.0
+## DockAlign 1.8.1 and the VPX 10.9.0 beta
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -61,10 +61,19 @@ on the desktop, select the goggles at the top center to enter VR. With VPX
 focused, face the cabinet and tap Align VR view (normally Numpad 5). On the
 wheel this centers the menu. During play with menus closed it moves the room.
 
-The automatic plugin leaves controller poses and buttons to VPX when VPX
-reports no table filename, including the wheel. Launch a table before docking
-and aligning. A black desktop mirror alone cannot tell you whether the menu
-is visible in the headset.
+On standalone build 7267, the cabinet alignment button and left stick click
+can now place the games list with one press. Wake both controllers, hold
+them steady or dock them, tap once and wait for the lock cue. VPX uses the
+grip spacing for panel width. DockAlign starts at 140% of that width and
+raises the center 36 cm above its usual position. Resizing keeps the center
+in place. Previously saved wheel settings take priority.
+
+Open VR wheel on the main screen to adjust height and size independently.
+Use 0 cm and 100% for the usual placement with one press. Clear the
+checkbox to restore native two-press
+positioning. Save and reopen the wheel. Numpad 5 still centers from the
+headset. Wheel placement does not change table calibration. Once a table
+loads, align it separately. Refresh the automatic plugin after updating.
 
 To keep a position adjustment, return to the wheel and quit VPX normally
 before starting another game. DockAlign waits for VPX to save its final room
@@ -122,7 +131,7 @@ Watch purple for raw motion and green for the result after the dead zone and Doc
 
 - **Dead zone** ignores movement near rest. Raising it can cost you small nudges.
 - **Anti-Jiggy smoothing** softens fast vibration. Longer times can delay short taps.
-- **Rebound suppression** targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try **60%** with **180 ms** recovery. Choose **Save nudge** and reopen the table.
+- **Rebound suppression** targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try **60%** with **200 ms** recovery. Choose **Save nudge** and reopen the table.
 - With suppression enabled, a push reaching 45% of the range beyond the dead zone passes immediately. Smaller reversals on that axis are reduced. The reduction fades over the recovery time measured from the push. A comparable counter-push can start a new stroke. Shorten recovery if quick follow-up taps feel weak.
 
 ### Tuning a physical plunger
@@ -170,7 +179,7 @@ VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting
 
 Verified executables allow alignment automatically. Other eligible builds require approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
-## Updating to 1.8.0
+## Updating to 1.8.1
 
 1. Close **VPX** and **DockAlign**.
 2. Extract the ZIP. Copy the **contents** of the extracted DockAlign folder into your existing DockAlign folder.
@@ -295,10 +304,18 @@ The sticks also share inputs with the cabinet hardware.
 | Nudge axes | 9.80665 m/s² unit scale, 0.85 limit, X normal, Y reversed |
 | Plunger | Axis 5, 0% dead zone, 1.00× travel scale, 100% travel limit |
 
-**Ghostie’s defaults** in Nudge tuning loads the playtested preset. It uses
-Intent Sensor at 60%, 20% dead zones, 9.80665 m/s² scale, 0.85 limits,
-normal X and reversed Y. Smoothing is 30 ms, rebound suppression is 70%
-and recovery is 180 ms. Choose **Save nudge** to apply or **Cancel** to
+**Filter defaults** is available on every profile. It sets Anti-Jiggy smoothing,
+rebound suppression and recovery time to zero. These are the starting
+values for a fresh setup. Generic profiles show only this preset. Existing
+saved values stay in place until you choose **Save nudge**. Sensor calibration,
+strength, axis direction and plunger settings stay as shown. Table overrides
+still take priority. To use rebound suppression, set both its percentage and
+recovery time above zero.
+
+**Ghostie’s defaults** appears in Nudge tuning for the X-Arcade XR profile only. It loads
+Intent Sensor at 60%, 18% dead zones, 9.80665 m/s² scale, 1.00 limits,
+normal X and reversed Y. Smoothing is 60 ms, rebound suppression is 60%
+and recovery is 200 ms. Choose **Save nudge** to apply or **Cancel** to
 discard. Updating DockAlign leaves existing tuning intact.
 
 **Tune nudge** shows live input and recent peaks. Release the plunger, center the left stick, and tap the cabinet. If the ball moves too much, lower strength in small steps. **Save nudge** applies those changes independently.

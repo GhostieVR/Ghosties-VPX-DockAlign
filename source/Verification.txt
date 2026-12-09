@@ -1,3 +1,18 @@
+1.8.1, December 8, 2026
+
+ControlsTest checks Filter defaults on both layouts and preserves sensor
+calibration and plunger tuning. PreferencesTest covers zero recovery in
+saved filters and table backups. MotionTest exercises neutral passthrough.
+
+Test-Auto.ps1 -Standalone109 simulates VPX short-circuiting the right grip
+until the left is valid. It checks the 36 cm center lift, 140% width, stop
+pulse, repeat placement and survival of the pending table capture. Use
+-WheelLift "42 117" for custom height and size, -WheelLift 42 for an old
+height-only file or -WheelLift native for passthrough. ControlsTest checks
+the XR-only preset, including 200 ms recovery, and generic button absence.
+Test-Tables covers saving and reopening the wheel options. Verify height,
+pointer targeting and one-press locking in the headset on your cabinet.
+
 1.8.0, December 8, 2026
 
 Version 1.8.0 adds the player selector, native startup and the revised nudge

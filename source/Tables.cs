@@ -163,7 +163,7 @@ sealed partial class DockAlign {
         var position=before[0]==null?defaults:Values(files[0]);
         var motion=MotionSettings.Load();
         int[] pull=TuningValues(files[1],new[]{motion.LegacyPull,motion.Curve,motion.Release},new[]{1,0,0},new[]{200,100,500});
-        int[] nudge=TuningValues(files[2],new[]{100,motion.Smooth,motion.Suppression,motion.Recovery},new[]{0,0,0,1},new[]{200,100,100,1000});
+        int[] nudge=TuningValues(files[2],new[]{100,motion.Smooth,motion.Suppression,motion.Recovery},new[]{0,0,0,0},new[]{200,100,100,1000});
         using(var f=SetupDialog("Table profile","Changes apply only to the selected table.",635))
         using(var tips=new ToolTip{InitialDelay=300,AutoPopDelay=18000,ShowAlways=true}){
             f.AutoScroll=true;
@@ -219,7 +219,7 @@ sealed partial class DockAlign {
             number(2,"Nudge strength multiplier (%)",nudge[0],0,200,"100% preserves normal strength. Try 80% for a sensitive table. Zero suppresses both mapped axes.");
             number(2,"Anti-Jiggy smoothing (ms)",nudge[1],0,100,"Increase to soften rapid shaking. Reduce if taps feel delayed. Zero turns smoothing off.");
             number(2,"Rebound suppression (%)",nudge[2],0,100,"Try 60% for rocking after a hard push. Reduce if counter-nudges feel weak. Zero turns suppression off.");
-            number(2,"Recovery time (ms)",nudge[3],1,1000,"Try 180 ms. Increase for longer rocking or decrease for faster follow-up taps. Only applies with rebound suppression.");
+            number(2,"Recovery time (ms)",nudge[3],0,1000,"Zero disables rebound suppression. Try 200 ms. Increase for longer rocking or decrease for faster follow-up taps. Only applies with rebound suppression.");
             var inherit=new Button{Text="Reset to global alignment",Bounds=new Rectangle(0,184,228,35),
                 FlatStyle=FlatStyle.Flat,BackColor=Field,ForeColor=Color.White,Cursor=Cursors.Hand};
             inherit.FlatAppearance.BorderColor=Line;

@@ -56,7 +56,7 @@ sealed partial class DockAlign {
         if(name.EndsWith(".pull",StringComparison.Ordinal))
             ParseTuning(name,text,new[]{1,0,0},new[]{200,100,500});
         else if(name.EndsWith(".nudge",StringComparison.Ordinal))
-            ParseTuning(name,text,new[]{0,0,0,1},new[]{200,100,100,1000});
+            ParseTuning(name,text,new[]{0,0,0,0},new[]{200,100,100,1000});
         else{
             var parts=text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
             if(parts.Length!=4 || parts.Any(v=>!Regex.IsMatch(v,@"\A-?[0-9]+(?:\.[0-9]+)?\z")) ||

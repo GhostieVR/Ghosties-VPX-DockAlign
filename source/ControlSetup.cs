@@ -758,7 +758,7 @@ sealed partial class DockAlign {
                 Help(message,label,field);
                 return field;
             }
-            public NudgeEditor(NudgeTune current){
+            public NudgeEditor(NudgeTune current,bool xArcade){
                 Text=Brand+"   /   Nudge tuning";Font=new Font("Segoe UI",10);BackColor=Color.White;
                 AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);AutoScroll=true;
                 ClientSize=new Size(Math.Min(960,Screen.PrimaryScreen.WorkingArea.Width-40),Math.Min(674,Screen.PrimaryScreen.WorkingArea.Height-70));StartPosition=FormStartPosition.CenterParent;
@@ -801,8 +801,8 @@ sealed partial class DockAlign {
                     "Smooth fast vibration without raising the dead zone. Try 15 ms. Increase for more smoothing, or decrease if small taps feel delayed. Zero turns smoothing off.");
                 suppression=FilterField("Rebound suppression (%)",511,0,100,5,
                     "After a strong push, reduce smaller reversals on that axis. Try 60% if your cabinet rocks back. A strong push reaches 45% of travel beyond the dead zone. A quick deliberate counter-nudge can also be softened. Zero turns suppression off.");
-                recovery=FilterField("Recovery time (ms)",549,1,1000,10,
-                    "How long suppression takes to fade after a strong push. Try 180 ms. Increase if the cabinet keeps rocking. Shorten it if a second intentional tap feels weak. Only applies when suppression is above zero.");
+                recovery=FilterField("Recovery time (ms)",549,0,1000,10,
+                    "How long suppression takes to fade after a strong push. Zero disables rebound suppression. Try 200 ms. Increase if the cabinet keeps rocking. Shorten it if a second intentional tap feels weak. Only applies when suppression is above zero.");
                 Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Live cabinet motion",583,96,350,26);
                 Add(new Label{ForeColor=WizardAccent},"Raw input",583,131,112,24);
                 Add(new Label{ForeColor=Teal},"After dead zone and filters",705,131,234,24);
@@ -816,13 +816,18 @@ sealed partial class DockAlign {
                     Help("Estimate using the axis limit, scale, direction and strength. VPX then applies its own sensor mode and table physics.",output[j]);
                 }
                 Add(new Label{ForeColor=Muted},"Last 3 seconds. Tap the cabinet and watch the return motion. The estimate includes axis settings and strength. VPX also applies its sensor mode and table physics.",583,514,354,90);
-                var start=Add(new Button(),"Ghostie's defaults",20,617,175,34);
-                start.Click+=(s,e)=>{
-                    ShowTune(new NudgeTune{Dead=new decimal[]{20,20}});
-                    SetMotion(new MotionSettings{Smooth=30,Suppression=70,Recovery=180});
-                };
-                Help("Loads Intent mode, 60% strength, 20% dead zones, nominal 1 g scale, 0.85 limits and reversed Y. Uses 30 ms smoothing, 70% rebound suppression and 180 ms recovery. Choose Save nudge to apply.",start);
-                Add(new Label(),"Close VPX before saving.",218,623,270,27);
+                var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
+                neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
+                Help("Sets smoothing, rebound suppression and recovery to zero. Keeps sensor calibration, strength and plunger settings. Choose Save nudge to apply.",neutral);
+                if(xArcade){
+                    var start=Add(new Button(),"Ghostie's defaults",175,617,175,34);
+                    start.Click+=(s,e)=>{
+                        ShowTune(new NudgeTune{Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}});
+                        SetMotion(new MotionSettings{Smooth=60,Suppression=60,Recovery=200});
+                    };
+                    Help("Loads Intent mode, 60% strength, 18% dead zones, nominal 1 g scale, 1.00 limits and reversed Y. Uses 60 ms smoothing, 60% rebound suppression and 200 ms recovery. Choose Save nudge to apply.",start);
+                }
+                Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
                 AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",808,617,129,34);
                 Help("Discard all changes in this window, including any preset you selected.",(Control)CancelButton);
@@ -852,7 +857,7 @@ sealed partial class DockAlign {
             try{
                 if(Selected==null || handle==IntPtr.Zero)throw new Exception("Select the main cabinet port first.");
                 string id=Selected.Id,current=InitialSettings(ControlSource);
-                using(var f=new NudgeEditor(NudgeTune.Load(current,id))){
+                using(var f=new NudgeEditor(NudgeTune.Load(current,id),model==XR)){
                     EventHandler live=(s,e)=>f.peaks.Text=nudgeReadout.Text;
                     f.peaks.Text=nudgeReadout.Text;nudgeReadout.TextChanged+=live;
                     try{

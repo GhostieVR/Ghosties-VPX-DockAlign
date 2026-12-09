@@ -453,7 +453,22 @@ class ControlsTest {
         direct=(string)put.Invoke(null,new object[]{direct,"Input","Mapping.Nudge0.AccX",id+";512;A;0.280000;7.772400;0.347222"});
         direct=(string)put.Invoke(null,new object[]{direct,"Input","Mapping.Nudge0.AccY",id+";513;A;0.280000;-7.772400;0.416667"});
         var editorType=setup.GetType().GetNestedType("NudgeEditor",BindingFlags.NonPublic);
-        using(var dialog=(Form)Activator.CreateInstance(editorType,new object[]{tune.GetMethod("Load").Invoke(null,new object[]{direct,id})})){
+        var initialTune=tune.GetMethod("Load").Invoke(null,new object[]{direct,id});
+        using(var genericEditor=(Form)Activator.CreateInstance(editorType,new object[]{initialTune,false})){
+            Check(!genericEditor.Controls.OfType<Button>().Any(x=>x.Text=="Ghostie's defaults"),"generic profile omits XR preset");
+            var apply=editorType.GetMethod("ApplyMotion");
+            var neutralType=apply.GetParameters()[0].ParameterType;
+            var settings=neutralType.GetMethod("Parse").Invoke(null,new object[]{"60 83 25 90 60 200"});
+            editorType.GetMethod("SetMotion").Invoke(genericEditor,new[]{settings});
+            Render(genericEditor,Path.Combine(dir,"generic-before.png"));
+            genericEditor.Controls.OfType<Button>().Single(x=>x.Text=="Filter defaults").PerformClick();
+            apply.Invoke(genericEditor,new[]{settings});
+            Check((string)neutralType.GetMethod("Encode").Invoke(settings,null)=="0 83 25 90 0 0","neutral nudge preserves plunger");
+            var unchanged=editorType.GetMethod("Result").Invoke(genericEditor,null);
+            Check((string)applyTune.Invoke(unchanged,new object[]{direct,id})==(string)applyTune.Invoke(initialTune,new object[]{direct,id}),"neutral nudge preserves sensor calibration");
+            Render(genericEditor,Path.Combine(dir,"generic-neutral.png"));
+        }
+        using(var dialog=(Form)Activator.CreateInstance(editorType,new object[]{initialTune,true})){
             Render(dialog,Path.Combine(dir,"nudge-direct.png"));
             CheckBanner(dialog);
             var directResult=editorType.GetMethod("Result").Invoke(dialog,null);
@@ -461,6 +476,7 @@ class ControlsTest {
             foreach(string key in new[]{"Mapping.Nudge0.Type","Mapping.Nudge0.AccX","Mapping.Nudge0.AccY"})
                 Check(Read(directSaved,key)==Read(direct,key),"existing Cabinet Sensor settings "+key);
             Check(!dialog.Controls.OfType<Button>().Any(x=>x.Text=="Previous direct preset"),"retired preset button");
+            Check(dialog.Controls.OfType<Button>().Any(x=>x.Text=="Filter defaults"),"XR also offers neutral filters");
             dialog.Controls.OfType<Button>().Single(x=>x.Text=="Ghostie's defaults").PerformClick();
             ((Label)editorType.GetField("peaks").GetValue(dialog)).Text="Now 0/0%    Peak 0/0% (X/Y)";
             editorType.GetMethod("StartPreview").Invoke(dialog,null);
@@ -482,23 +498,23 @@ class ControlsTest {
             }
             var limits=(NumericUpDown[])editorType.GetField("limit",Private).GetValue(dialog);
             limits[0].Value=.5m;
-            Check(tips.GetToolTip(limits[0]).Contains("60%") && tips.GetToolTip(limits[0]).Contains("4.903") &&
-                tips.GetToolTip(limits[1]).Contains("88%"),"live per-axis example");
-            limits[0].Value=.85m;
+            Check(tips.GetToolTip(limits[0]).Contains("59%") && tips.GetToolTip(limits[0]).Contains("4.903") &&
+                tips.GetToolTip(limits[1]).Contains("100%"),"live per-axis example");
+            limits[0].Value=1m;
             Console.WriteLine("PASS nudge help, spinner coverage and per-axis calculations.");
             var result=editorType.GetMethod("Result").Invoke(dialog,null);
             string restored=(string)applyTune.Invoke(result,new object[]{direct,id});
             var preset=tune.GetMethod("Load").Invoke(null,new object[]{restored,id});
-            Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{20,20}) &&
+            Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{18,18}) &&
                 ((decimal[])tune.GetField("Scale").GetValue(preset)).SequenceEqual(new decimal[]{9.80665m,-9.80665m}) &&
-                ((decimal[])tune.GetField("Limit").GetValue(preset)).SequenceEqual(new decimal[]{.85m,.85m}),"playtested nudge axes");
+                ((decimal[])tune.GetField("Limit").GetValue(preset)).SequenceEqual(new decimal[]{1,1}),"playtested nudge axes");
             var applyMotion=editorType.GetMethod("ApplyMotion");
             var motionType=applyMotion.GetParameters()[0].ParameterType;
             var presetFilters=Activator.CreateInstance(motionType,true);
             motionType.GetField("Release").SetValue(presetFilters,83);
             applyMotion.Invoke(dialog,new[]{presetFilters});
             Check(new[]{"Smooth","Suppression","Recovery","Release"}.Select(k=>(int)motionType.GetField(k).GetValue(presetFilters))
-                .SequenceEqual(new[]{30,70,180,83}),"playtested filters preserve plunger release");
+                .SequenceEqual(new[]{60,60,200,83}),"playtested filters preserve plunger release");
             foreach(string key in new[]{"Mapping.Nudge0.Type","Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
                 Check(Read(restored,key)==Read(text,key),"intent editor "+key);
             tune.GetField("Strength").SetValue(result,85m);

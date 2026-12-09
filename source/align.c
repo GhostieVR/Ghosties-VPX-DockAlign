@@ -33,6 +33,8 @@ static XrSpace historyBase, lastBase;
 static Profile lastProfile;
 static Pair lastLock;
 static bool haveLock, resume, tracking;
+static bool wheel, assistWheel;
+static float wheelLift, wheelScale;
 static XrTime lastFrame, retryAt;
 static int resumes, stopRetries, idleFrames;
 static wchar_t logPath[32768];
@@ -308,6 +310,16 @@ static bool sample(XrTime time, Pair p, Pair *out) {
     double dx = b[0] - a[0], dz = b[2] - a[2], length = hypot(dx, dz);
     if (length < 0.12 * samples.count)
         return false;
+    if(wheel){
+        // VPX uses the grip span for panel width and the midpoint for its bottom edge.
+        // VPX 7267 anchors the bottom of a 16:9 panel. Compensate for half
+        // the added height so resizing keeps its center and pointer aligned.
+        double n=samples.count, extra=(wheelScale-1)/(2*n);
+        double lift=wheelLift-length*extra*(9.0/16.0);
+        out->left=(Point){a[0]/n-dx*extra,a[1]/n+lift,a[2]/n-dz*extra};
+        out->right=(Point){b[0]/n+dx*extra,b[1]/n+lift,b[2]/n+dz*extra};
+        return true;
+    }
     double x = dx / length, z = dz / length, divisor = 2.0 * samples.count;
     // OpenXR is right handed. Facing down the table is local -Z.
     double cx = (a[0] + b[0]) / divisor + profile.right * x + profile.forward * z;
@@ -377,31 +389,52 @@ static bool expired(XrTime time) { return time<start || time-start>8000000000LL;
 static bool nativeMenu(void){
     return GetEnvironmentVariableW(L"DOCKALIGN_MENU",NULL,0)!=0;
 }
+static void loadWheel(void){
+    static wchar_t file[32768];
+    siblingPath(file,profilePath,L"wheel-lift.txt");
+    if(!GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0)){
+        assistWheel=false;
+        return;
+    }
+    int cm=36, percent=140;
+    FILE *f=_wfopen(file,L"r");
+    assistWheel=true;
+    if(f){
+        // Earlier files contain just a height or the word native.
+        assistWheel=fscanf(f,"%d %d",&cm,&percent)>=1 && cm>=-100 && cm<=150 && percent>=50 && percent<=200;
+        fclose(f);
+    }
+    if(assistWheel){wheelLift=cm/100.f;wheelScale=percent/100.f;}
+    report(assistWheel?"VR wheel. Press alignment once with both grips steady.":"VR wheel. Native two-press controller positioning.");
+}
 static bool motionPending;
 
 static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *info, XrViewState *state,
                                    uint32_t capacity, uint32_t *viewCount, XrView *output) {
     // VPX may create OpenXR before initializing joystick input.
     bool changed=changedTable();
-    if(motionPending || changed){
+    bool menu=nativeMenu();
+    if(motionPending || changed || menu!=wheel){
         if(changed && !motionPending && motionTable[0] && lastToken){
             lastToken=0;
             DeleteFileW(capturePath);
             report("Table changed before VPX exited. Previous position capture discarded.");
         }
-        if(changed){
-            AcquireSRWLockExclusive(&lock);
-            active=ready=haveLock=resume=pendingStop=releaseButton=false;
-            head=count=0;historyBase=XR_NULL_HANDLE;
-            ReleaseSRWLockExclusive(&lock);
-        }
+        AcquireSRWLockExclusive(&lock);
+        wheel=menu;
+        if(wheel)loadWheel();
+        active=queried=finished=ready=haveLock=resume=pendingStop=releaseButton=tracking=false;
+        pendingCue=CUE_OFF;
+        announced=false;
+        head=count=0;historyBase=XR_NULL_HANDLE;lastFrame=0;
+        ReleaseSRWLockExclusive(&lock);
         stopMotion();
         rememberTable();
         motionPending=false;
-        if(!nativeMenu())startMotion();
+        if(!wheel)startMotion();
     }
-    if(nativeMenu())return views(session,info,state,capacity,viewCount,output);
-    tickMotion();
+    if(wheel && !assistWheel)return views(session,info,state,capacity,viewCount,output);
+    if(!wheel)tickMotion();
     XrResult rc = views(session, info, state, capacity, viewCount, output);
     if (rc == XR_SUCCESS && capacity) {
         AcquireSRWLockExclusive(&lock);
@@ -411,7 +444,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             ReleaseSRWLockExclusive(&lock);
             return rc;
         }
-        if(!announced){report("Once the table is visible, wake and dock both controllers. Immediately press alignment and keep both docked.");announced=true;}
+        if(!wheel && !announced){report("Once the table is visible, wake and dock both controllers. Immediately press alignment and keep both docked.");announced=true;}
         collect(info->space,info->displayTime);
         // Latch loss even if VPX skips querying grips on this frame. A newly
         // tracked pair may be in the player's hands rather than the holders.
@@ -422,6 +455,9 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
         idleFrames=queried || !active ? 0 : idleFrames+1;
         if(active && !queried && finished) {
             active=pendingStop=ready=false;
+        } else if(active && !queried && wheel) {
+            // A manual second press cancels wheel positioning. Never turn it back on.
+            active=ready=false;
         } else if(active && !queried) {
             Pair candidate;
             if(lostTracking){
@@ -469,9 +505,13 @@ static void finish(const char *message) {
 }
 
 static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, XrSpaceLocation *out) {
-    if (nativeMenu() || !leftSpace || !rightSpace || !stick || (space != leftSpace && space != rightSpace))
+    if (!leftSpace || !rightSpace || !stick || (space != leftSpace && space != rightSpace))
         return locate(space, base, time, out);
     AcquireSRWLockExclusive(&lock);
+    if(nativeMenu()!=wheel || (wheel && !assistWheel)){
+        ReleaseSRWLockExclusive(&lock);
+        return locate(space,base,time,out);
+    }
     queried = true;
     resume = false;
     out->locationFlags = 0;
@@ -480,11 +520,12 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         finished = ready = false;
         resumes=0;
         retryAt=time+100000000;
-        lastToken=0;DeleteFileW(capturePath);
+        if(!wheel){lastToken=0;DeleteFileW(capturePath);}
         start = time;
         lostTracking=!tracking;
         report("Sampling. Keep both controllers still and visible.");
-        if (!readProfile())
+        if(wheel)playStartCue();
+        else if (!readProfile())
             finish("Invalid profile. Save the measurements again and retry.");
         else if (!alignmentWidth(&profile.nativeWidth,&profile.span))
             finish("Cannot determine native width. Check the active table, its INI and the DockAlign plugin. Position retained.");
@@ -504,7 +545,7 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         }
         if(!finished && settled(base,time,&result)) {
             // Suppress tiny shifts on an unchanged dock. Explicit profile edits always win.
-            if(haveLock && lastBase==base && !memcmp(&profile,&lastProfile,sizeof profile)
+            if(!wheel && haveLock && lastBase==base && !memcmp(&profile,&lastProfile,sizeof profile)
                 && distance(result.left,lastLock.left)<0.015 && distance(result.right,lastLock.right)<0.015)
                 result=lastLock;
             ready = true;
@@ -517,6 +558,14 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         out->pose.position = result.right;
         out->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT;
         ready = false;
+        if(wheel){
+            char note[128];
+            snprintf(note,sizeof note,"VR wheel placed. Center lift %.0f cm, size %.0f%%. Ending controller positioning.",wheelLift*100,wheelScale*100);
+            finish(note);
+            playLockCue();
+            ReleaseSRWLockExclusive(&lock);
+            return XR_SUCCESS;
+        }
         lastBase=base; lastProfile=profile; lastLock=result; haveLock=true;
         char message[220];
         snprintf(message, sizeof message,
@@ -536,9 +585,13 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
 static XrResult XRAPI_CALL onButton(XrSession session, const XrActionStateGetInfo *info,
                                     XrActionStateBoolean *state) {
     XrResult rc = button(session, info, state);
-    if (rc != XR_SUCCESS || info->action != stick || nativeMenu())
+    if (rc != XR_SUCCESS || info->action != stick)
         return rc;
     AcquireSRWLockExclusive(&lock);
+    if(nativeMenu()!=wheel || (wheel && !assistWheel)){
+        ReleaseSRWLockExclusive(&lock);
+        return rc;
+    }
     if (releaseButton) {
         state->isActive = state->changedSinceLastSync = XR_TRUE;
         state->currentState = XR_FALSE;

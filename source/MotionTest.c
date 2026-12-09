@@ -19,6 +19,10 @@ static void step(int ms){
 }
 int wmain(int argc,wchar_t **argv){
     assert(argc==3);
+    NudgeState neutral={0};
+    assert(DockAlignNudge(&neutral,.8,1,0,0,0)==.8);
+    assert(DockAlignNudge(&neutral,-.3,1,0,0,0)==-.3);
+    assert(DockAlignNudge(&neutral,.2,1,0,60,0)==.2);
     NudgeState x={0},y={0};
     assert(DockAlignNudge(&x,.12,1,0,60,180)==.12);
     assert(DockAlignNudge(&x,.8,5,30,60,180)==.8);
@@ -109,7 +113,7 @@ int wmain(int argc,wchar_t **argv){
     assert(wcsstr(local,L"A1DA591E8BB873B47F97D3609249CD53.pull"));
     f=_wfopen(local,L"w");assert(f);fputs("80 100 0",f);fclose(f);
     assert(tableFile(local,L".nudge"));
-    f=_wfopen(local,L"w");assert(f);fputs("50 0 0 180",f);fclose(f);
+    f=_wfopen(local,L"w");assert(f);fputs("50 0 0 0",f);fclose(f);
     startMotion();
     assert(filtering && maxPull==80 && curvePercent==100 && nudgeGain==50 && !suppression);
     axis(pad,4,0);drain();axis(pad,4,16384);drain();

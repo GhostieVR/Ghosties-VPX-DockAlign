@@ -194,7 +194,7 @@ static void startMotion(void){
     FILE *settings=_wfopen(file,L"r");
     smoothMs=releaseMs=curvePercent=suppression=0;
     maxPull=nudgeGain=100;
-    recoveryMs=180;
+    recoveryMs=0;
     if(settings){
         int fields=fscanf(settings,"%d%d%d%d%d%d",&smoothMs,&releaseMs,&curvePercent,&maxPull,&suppression,&recoveryMs);
         fclose(settings);
@@ -212,10 +212,11 @@ static void startMotion(void){
         if(fields!=4)return;
         report("Using table nudge settings.");
     }
-    if(suppression<0 || suppression>100 || recoveryMs<1 || recoveryMs>1000 ||
+    if(suppression<0 || suppression>100 || recoveryMs<0 || recoveryMs>1000 ||
        maxPull<1 || maxPull>200 || nudgeGain<0 || nudgeGain>200 || smoothMs<0 || smoothMs>100 ||
        releaseMs<0 || releaseMs>500 || curvePercent<0 || curvePercent>100 ||
-       !(smoothMs||suppression||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
+       !(smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
+    if(!recoveryMs)suppression=0;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
     if(!n){

@@ -66,6 +66,20 @@ class TableUi {
                     Check(((string)app.GetProperty("Normal",flags).GetValue(null,null)).Contains(folder==players[0]?"10.9":"10.8"),"selected settings family");
                 }
             }
+            Dialog("VR wheel...",d=>{
+                var cm=d.Controls.OfType<NumericUpDown>().Single(x=>x.Name!="WheelSize");
+                var size=(NumericUpDown)d.Controls["WheelSize"];
+                var enabled=d.Controls.OfType<CheckBox>().Single();
+                Check(enabled.Checked && cm.Value==36 && size.Value==140,"wheel starts at 36 cm and 140 percent");
+                Snap(d,"wheel");cm.Value=42;size.Value=117;Button(d,"Save").PerformClick();
+            });
+            Check(File.ReadAllText("settings/wheel-lift.txt")=="42 117","wheel height and size saved");
+            Dialog("VR wheel...",d=>{
+                Check(d.Controls.OfType<NumericUpDown>().Single(x=>x.Name!="WheelSize").Value==42 && ((NumericUpDown)d.Controls["WheelSize"]).Value==117,"wheel lift restored");
+                d.Controls.OfType<CheckBox>().Single().Checked=false;
+                Button(d,"Save").PerformClick();
+            });
+            Check(File.ReadAllText("settings/wheel-lift.txt")=="native","native wheel option");
             Select(a);Button(home,"Add favorite").PerformClick();
             var mode=(ComboBox)app.GetField("autoSave",Private).GetValue(home);
             Check(mode.AccessibleName=="Auto-save position on VPX exit" &&

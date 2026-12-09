@@ -159,7 +159,7 @@ static int frame(int align) {
         if (o.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) {
             valid++;
             output[h] = o.pose.position;
-        }
+        } else if(align==2 && h==0)break; // VPX wheel short-circuits the right grip.
     }
     assert(valid != 1);
     return valid == 2;
@@ -442,10 +442,37 @@ int main(int argc, char **argv) {
     if(getenv("TEST_WHEEL")){
         tablePath[0]=0;
         onStart(1,NULL,NULL);
-        assert(frame(1));
-        assert(fabs(output[0].y-input->p[0].y)<.00001);
-        assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL,0));
-        puts("PASS native wheel grip poses");
+        const char *setting=getenv("TEST_WHEEL_LIFT");
+        wchar_t before[32],after[32];
+        assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",before,32));
+        if(setting && !strcmp(setting,"native")){
+            assert(frame(2));
+            assert(fabs(output[0].y-input->p[0].y)<.00001);
+            puts("PASS optional native two-press wheel");
+        }else{
+            int cm=36,pct=140;
+            if(setting)sscanf(setting,"%d %d",&cm,&pct);
+            double dx=input->p[1].x-input->p[0].x,dz=input->p[1].z-input->p[0].z;
+            double extra=(pct/100.-1)/2;
+            double lift=cm/100.-hypot(dx,dz)*extra*9/16;
+            for(int k=0;k<30;k++)assert(!frame(2));
+            assert(frame(2));
+            for(int h=0;h<2;h++){
+                assert(fabs(output[h].y-input->p[h].y-lift)<.00001);
+                assert(fabs(output[h].x-input->p[h].x-(h?1:-1)*dx*extra)<.00001);
+                assert(fabs(output[h].z-input->p[h].z-(h?1:-1)*dz*extra)<.00001);
+            }
+            input->p[0].y+=.4f;
+            assert(!frame(2)); // no further geometry while waiting for VPX to stop
+            checkPulse();
+            input->p[0].y-=.4f;
+            for(int k=0;k<40;k++)frame(0);
+            assert(frame(2)); // repeat uses raw height, never accumulates the lift
+            assert(fabs(output[0].y-input->p[0].y-lift)<.00001);
+            checkPulse();
+            puts("PASS one-press wheel center lift, scaled span, stop pulse and repeat");
+        }
+        assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",after,32) && !wcscmp(before,after));
     }
     OK(destroy(instance));
     if(getenv("TEST_WHEEL")){

@@ -305,6 +305,35 @@ sealed partial class DockAlign : Form {
         table.Text = Path.GetFileName(path);
         RefreshTable();
     }
+    void WheelOptions(){
+        string file=Path.Combine(Data,"wheel-lift.txt");
+        string[] values=(File.Exists(file)?File.ReadAllText(file):"36 140").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        int cm=36,percent=140;
+        bool enabled=values.Length>0 && int.TryParse(values[0],out cm) && cm>=-100 && cm<=150 &&
+            (values.Length==1 || int.TryParse(values[1],out percent)) && percent>=50 && percent<=200;
+        using(var f=new Form{Text=Brand+"   /   VPX 10.9 VR wheel",Font=Font,ClientSize=new Size(492,330),
+            StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)}){
+            var single=new CheckBox{Text="Lock the games list after one alignment press",Checked=enabled,Bounds=new Rectangle(20,16,452,32)};
+            var height=new NumericUpDown{Minimum=-100,Maximum=150,Value=enabled?cm:36,Enabled=enabled,
+                AccessibleName="Extra wheel height in centimetres",Bounds=new Rectangle(318,62,145,30)};
+            var size=new NumericUpDown{Name="WheelSize",Minimum=50,Maximum=200,Value=enabled?percent:140,Enabled=enabled,
+                AccessibleName="Wheel size in percent",Bounds=new Rectangle(318,106,145,30)};
+            single.CheckedChanged+=(s,e)=>height.Enabled=size.Enabled=single.Checked;
+            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(344,276,120,36)};
+            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(212,276,120,36)};
+            f.Controls.AddRange(new Control[]{single,height,size,save,cancel,
+                new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,280,28)},
+                new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,280,28)},
+                new Label{Text="Start with 36 cm and 140%. Size changes around the center. For VPX’s usual placement, use 0 cm and 100%. Hold both controllers steady when aligning.\n\nClear the checkbox for VPX’s two-press control. Reopen the wheel to apply. Table alignment stays unchanged.",Bounds=new Rectangle(22,149,444,120)}});
+            f.AcceptButton=save;f.CancelButton=cancel;
+            Style(f,save);
+            if(f.ShowDialog(this)!=DialogResult.OK)return;
+            Directory.CreateDirectory(Data);
+            Write(file,single.Checked?height.Value.ToString("0",Inv)+" "+size.Value.ToString("0",Inv):"native");
+            Say("VR wheel settings saved. Reopen the VPX 10.9 wheel to apply.");
+        }
+    }
     static void CheckLaunch(){
         var running=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(PlayerExe));
         foreach(var process in running)process.Dispose();
@@ -459,7 +488,11 @@ sealed partial class DockAlign : Form {
         support.Click+=(s,e)=>{Try(StatusPanel);showState();};
         SetupCapture(tips);
         Add(new Label{BackColor=Line},"",24,572,540,1);
-        Add(new Label{Font=heading},"Launch a table",24,588,320,32);
+        Add(new Label{Font=heading},"Launch a table",24,588,210,32);
+        var wheelOptions=new Button();
+        Add(wheelOptions,"VR wheel...",252,584,148,36);
+        wheelOptions.Click+=(s,e)=>Try(WheelOptions);
+        tips.SetToolTip(wheelOptions,"Set the VPX 10.9 games list height, size and one-press controller lock.");
         var random=new Button();
         Add(random,"Random table",416,584,148,36);
         random.Click+=(s,e)=>Try(RandomTable);

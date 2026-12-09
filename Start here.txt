@@ -1,6 +1,6 @@
 ﻿Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-VPX 10.9.0 beta support in DockAlign 1.8.0
+DockAlign 1.8.1 and the VPX 10.9.0 beta
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -49,10 +49,19 @@ on the desktop, select the goggles at the top center to enter VR. With VPX
 focused, face the cabinet and tap Align VR view (normally Numpad 5). On the
 wheel this centers the menu. During play with menus closed it moves the room.
 
-The automatic plugin leaves controller poses and buttons to VPX when VPX
-reports no table filename, including the wheel. Launch a table before docking
-and aligning. A black desktop mirror alone cannot tell you whether the menu
-is visible in the headset.
+On standalone build 7267, the cabinet alignment button and left stick click
+can now place the games list with one press. Wake both controllers, hold
+them steady or dock them, tap once and wait for the lock cue. VPX uses the
+grip spacing for panel width. DockAlign starts at 140% of that width and
+raises the center 36 cm above its usual position. Resizing keeps the center
+in place. Previously saved wheel settings take priority.
+
+Open VR wheel on the main screen to adjust height and size independently.
+Use 0 cm and 100% for the usual placement with one press. Clear the
+checkbox to restore native two-press
+positioning. Save and reopen the wheel. Numpad 5 still centers from the
+headset. Wheel placement does not change table calibration. Once a table
+loads, align it separately. Refresh the automatic plugin after updating.
 
 To keep a position adjustment, return to the wheel and quit VPX normally
 before starting another game. DockAlign waits for VPX to save its final room
@@ -106,7 +115,7 @@ Watch purple for raw motion and green for the result after the dead zone and Doc
 
 - Dead zone ignores movement near rest. Raising it can cost you small nudges.
 - Anti-Jiggy smoothing softens fast vibration. Longer times can delay short taps.
-- Rebound suppression targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try 60% with 180 ms recovery. Choose Save nudge and reopen the table.
+- Rebound suppression targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try 60% with 200 ms recovery. Choose Save nudge and reopen the table.
 - With suppression enabled, a push reaching 45% of the range beyond the dead zone passes immediately. Smaller reversals on that axis are reduced. The reduction fades over the recovery time measured from the push. A comparable counter-push can start a new stroke. Shorten recovery if quick follow-up taps feel weak.
 
 Tuning a physical plunger
@@ -139,7 +148,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.8.0
+Updating to 1.8.1
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
@@ -380,10 +389,18 @@ Intent Sensor looks for deliberate pushes and suppresses smaller rebounds.
 It can miss a rapid second push. Cabinet Sensor uses direct motion and
 cabinet weight. Choose Save nudge to apply any changes.
 
-Ghostie’s defaults load 30 ms smoothing, 70% rebound suppression and
-180 ms recovery. Choose Save nudge to apply. The preset uses Intent
-Sensor, 60% strength, 20% dead zones, 0.85 limits on both axes and
-a nominal 1 g scale (9.80665 m/s²), X normal and Y reversed. These settings were tested on the original XR. Test with the plunger released
+Filter defaults is available on every profile. It sets Anti-Jiggy smoothing,
+rebound suppression and recovery time to zero. These are the starting
+values for a fresh setup. Generic profiles show only this preset. Existing
+saved values stay in place until you choose Save nudge. Sensor calibration,
+strength, axis direction and plunger settings stay as shown. Table overrides
+still take priority. To use rebound suppression, set both its percentage and
+recovery time above zero.
+
+The X-Arcade XR profile offers Ghostie’s defaults with 60 ms smoothing,
+60% rebound suppression and 200 ms recovery. Choose Save nudge to apply. The preset uses Intent
+Sensor, 60% strength, 18% dead zones, 1.00 limits on both axes and
+a nominal 1 g scale (9.80665 m/s²), X normal and Y reversed. Test with the plunger released
 and the stick centered. The shared X/Y peaks show raw input before VPX
 filters it. Change one setting at a time.
 

@@ -1,4 +1,4 @@
-﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[Parameter(Mandatory)][string]$Table,[switch]$Standalone109,[switch]$NextGame)
+﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[Parameter(Mandatory)][string]$Table,[switch]$Standalone109,[switch]$NextGame,[string]$WheelLift)
 $ErrorActionPreference='Stop'
 $cc=(Resolve-Path $Compiler).Path
 $inc=(Resolve-Path $OpenXRInclude).Path
@@ -42,6 +42,11 @@ if($Standalone109){
     $p.EnvironmentVariables['TEST_NEWER']='1'
     $p.EnvironmentVariables['TEST_VERSIONED_MESSAGES']='1'
     $p.EnvironmentVariables['TEST_WHEEL']='1'
+    $p.EnvironmentVariables.Remove('TEST_WHEEL_LIFT')
+    if($WheelLift.Length){
+        $WheelLift | Set-Content -Encoding ascii "$dir\settings\wheel-lift.txt"
+        $p.EnvironmentVariables['TEST_WHEEL_LIFT']=$WheelLift
+    }
     $p.EnvironmentVariables.Remove('TEST_NEXT_GAME')
     if($NextGame){$p.EnvironmentVariables['TEST_NEXT_GAME']='1'}
     $source='normal109'

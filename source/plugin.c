@@ -186,7 +186,7 @@ static void started(unsigned id,void *ctx,void *data){
         SetEnvironmentVariableW(L"DOCKALIGN_MENU",menu?L"1":NULL);
         if(menu){
             FILE *log=_wfopen(logFile,L"a");
-            if(log){fputs("VPX menu or unnamed session. Native VR controls active. Face forward and use Align VR view to center the menu.\n",log);fclose(log);}
+            if(log){fputs("VPX menu or unnamed session. Align VR view centers the panel from the headset.\n",log);fclose(log);}
             return;
         }
         nextGame();
@@ -254,6 +254,11 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
         return;
     }
     if(DockAlignCheckBuild(value,home,-1)==109){
+        // An unnamed editor table can also have an empty filename. Only the
+        // verified standalone host uses the wheel geometry adjustment.
+        char hash[65];
+        bool standalone=fingerprint(value,hash) && !strcmp(hash,STANDALONE_7267_HASH);
+        if(!SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",standalone?L"1":NULL))return;
         DWORD size=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.9\\VPinballX.ini",old,N);
         if(!size || size>N || !SetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",old) ||
            !SetEnvironmentVariableW(L"DOCKALIGN_VPX109",L"1"))return;

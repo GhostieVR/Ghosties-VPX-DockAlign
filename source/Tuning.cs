@@ -10,15 +10,15 @@ sealed partial class DockAlign {
     static string FilterValues(){return File.Exists(FilterFile)?File.ReadAllText(FilterFile).Trim():"0 0 0 100";}
 
     sealed class MotionSettings {
-        public int Smooth,Release,Curve,LegacyPull=100,Suppression,Recovery=180;
+        public int Smooth,Release,Curve,LegacyPull=100,Suppression,Recovery;
         public static MotionSettings Load(){return Parse(FilterValues());}
         public static MotionSettings Parse(string text){
             string[] parts=text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-            int[] values={0,0,0,100,0,180},limits={100,500,100,100,100,1000};
+            int[] values={0,0,0,100,0,0},limits={100,500,100,100,100,1000};
             if(parts.Length!=4 && parts.Length!=6)throw new InvalidDataException("Invalid input filter settings.");
             for(int i=0;i<parts.Length;i++){
                 if(!Int32.TryParse(parts[i],System.Globalization.NumberStyles.None,Inv,out values[i]) ||
-                   values[i]>limits[i] || ((i==3 || i==5) && values[i]==0))
+                   values[i]>limits[i] || (i==3 && values[i]==0))
                     throw new InvalidDataException("Invalid input filter settings.");
             }
             return new MotionSettings{Smooth=values[0],Release=values[1],Curve=values[2],
