@@ -305,41 +305,167 @@ sealed partial class DockAlign : Form {
         table.Text = Path.GetFileName(path);
         RefreshTable();
     }
+    static bool ReadWheelReturn(){
+        string file=Path.Combine(Data,"wheel-return.txt");
+        if(!File.Exists(file))return true;
+        return File.ReadAllText(file).Trim()!="0";
+    }
+    static void SetWheelReturn(bool on){
+        Directory.CreateDirectory(Data);
+        Write(Path.Combine(Data,"wheel-return.txt"),on?"1":"0");
+    }
+    static bool ShouldReturnToFrontend(bool standalone,int exitCode,bool sessionStarted,bool returnEnabled,bool cliLaunch){
+        return standalone && returnEnabled && !cliLaunch && exitCode==0 && sessionStarted;
+    }
+    static bool ReadWheelCabinet(string folder=null){
+        if(GenericMode)return false;
+        string target=folder??Root;
+        if(Is109(target) && LinkedTo(target)){
+            string ini=GlobalProfile(true);
+            if(File.Exists(ini)){
+                string v=Read(File.ReadAllText(ini,Bytes),"Plugin.DockAlign","ShowCabinetInWheel");
+                if(v!="")return v=="1" || v.Equals("true",StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        if(File.Exists(cabFile)){
+            string[] tokens=File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            if(tokens.Length>0)return tokens[0]=="1";
+        }
+        return true;
+    }
+    static void SetWheelCabinet(bool on,string folder=null){
+        Directory.CreateDirectory(Data);
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        string[] cabTokens=File.Exists(cabFile)?File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries):new string[0];
+        string cabTail=cabTokens.Length>=5?" "+String.Join(" ",cabTokens.Skip(1).Take(4)):"";
+        bool effective=on && !GenericMode;
+        Write(cabFile,(effective?"1":"0")+cabTail);
+        if(effective && (Is109(Root) || !File.Exists(Path.Combine(Data,"wheel-labels.txt"))))ExportWheelLabels();
+        string target=folder??Root;
+        if(Is109(target) && LinkedTo(target)){
+            string ini=GlobalProfile(true);
+            if(File.Exists(ini) && !Process.GetProcesses().Any(p=>p.ProcessName.StartsWith("VPinballX",StringComparison.OrdinalIgnoreCase)&&!SeparateLegacyLauncher(p))){
+                string old=File.ReadAllText(ini,Bytes);
+                bool hasKey=Read(old,"Plugin.DockAlign","ShowCabinetInWheel")!="";
+                if(!GenericMode || hasKey){
+                    string next=Put(old,"Plugin.DockAlign","ShowCabinetInWheel",effective?"1":"0");
+                    CommitNormal(ini,old,next);
+                }
+            }
+        }
+    }
+    static decimal[] ReadCabinetTrim(){
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        var trim=new decimal[]{0m,0m,0m,0m};
+        if(!File.Exists(cabFile))return trim;
+        string[] tokens=File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        if(tokens.Length>=5){
+            for(int i=0;i<4;i++){
+                decimal v;
+                if(decimal.TryParse(tokens[i+1],NumberStyles.Float,Inv,out v))
+                    trim[i]=i<3?Math.Max(-50m,Math.Min(50m,v*100m)):Math.Max(-45m,Math.Min(45m,v));
+            }
+        }
+        return trim;
+    }
+    static void SaveCabinetTrim(bool enabled,decimal[] trim){
+        Directory.CreateDirectory(Data);
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        string tail=String.Format(Inv," {0:F4} {1:F4} {2:F4} {3:F2}",trim[0]/100m,trim[1]/100m,trim[2]/100m,trim[3]);
+        Write(cabFile,(enabled && !GenericMode?"1":"0")+tail);
+    }
+    void EditCabinetTrim(IWin32Window owner,decimal[] trim){
+        using(var f=new Form{Text=Brand+"   /   Cabinet trim",Font=Font,ClientSize=new Size(460,310),
+            StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)}){
+            string[] labels={"Right (cm)","Forward (cm)","Height (cm)","Yaw (deg)"};
+            var boxes=new NumericUpDown[4];
+            for(int i=0;i<4;i++){
+                f.Controls.Add(new Label{Text=labels[i],Bounds=new Rectangle(22,22+i*42,190,28)});
+                var n=new NumericUpDown{Minimum=i<3?-50: -45,Maximum=i<3?50:45,DecimalPlaces=1,Increment=0.5m,
+                    Value=trim[i],TextAlign=HorizontalAlignment.Right,Bounds=new Rectangle(285,18+i*42,145,30)};
+                f.Controls.Add(n);
+                boxes[i]=n;
+            }
+            f.Controls.Add(new Label{ForeColor=Muted,Text="Negative Forward moves the virtual cabinet closer to you.",Bounds=new Rectangle(22,194,414,32)});
+            var reset=new Button{Text="Reset",Bounds=new Rectangle(22,254,100,36)};
+            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(206,254,106,36)};
+            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(322,254,108,36)};
+            reset.Click+=(s,e)=>{foreach(var b in boxes)b.Value=0m;};
+            f.Controls.AddRange(new Control[]{reset,cancel,save});
+            f.AcceptButton=save;f.CancelButton=cancel;
+            Style(f,save);
+            if(f.ShowDialog(owner)!=DialogResult.OK)return;
+            for(int i=0;i<4;i++)trim[i]=boxes[i].Value;
+
+        }
+    }
     void WheelOptions(){
         string file=Path.Combine(Data,"wheel-lift.txt");
         string[] values=(File.Exists(file)?File.ReadAllText(file):"36 140").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
         int cm=36,percent=140;
         bool enabled=values.Length>0 && int.TryParse(values[0],out cm) && cm>=-100 && cm<=150 &&
             (values.Length==1 || int.TryParse(values[1],out percent)) && percent>=50 && percent<=200;
-        using(var f=new Form{Text=Brand+"   /   VPX 10.9 VR wheel",Font=Font,ClientSize=new Size(492,330),
+        bool cabChecked=ReadWheelCabinet();
+        decimal[] draftTrim=null;
+        bool retChecked=ReadWheelReturn();
+        using(var f=new Form{Text=Brand+"   /   VPX 10.9 VR wheel",Font=Font,ClientSize=new Size(510,450),
             StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
             MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)}){
-            var single=new CheckBox{Text="Lock the games list after one alignment press",Checked=enabled,Bounds=new Rectangle(20,16,452,32)};
+            var single=new CheckBox{Name="WheelOnePress",Text="Lock the games list after one alignment press",Checked=enabled,Bounds=new Rectangle(20,16,470,32)};
             var height=new NumericUpDown{Minimum=-100,Maximum=150,Value=enabled?cm:36,Enabled=enabled,
-                AccessibleName="Extra wheel height in centimetres",Bounds=new Rectangle(318,62,145,30)};
+                AccessibleName="Extra wheel height in centimetres",Bounds=new Rectangle(336,62,145,30)};
             var size=new NumericUpDown{Name="WheelSize",Minimum=50,Maximum=200,Value=enabled?percent:140,Enabled=enabled,
-                AccessibleName="Wheel size in percent",Bounds=new Rectangle(318,106,145,30)};
-            single.CheckedChanged+=(s,e)=>height.Enabled=size.Enabled=single.Checked;
-            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(344,276,120,36)};
-            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(212,276,120,36)};
-            f.Controls.AddRange(new Control[]{single,height,size,save,cancel,
-                new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,280,28)},
-                new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,280,28)},
-                new Label{Text="Start with 36 cm and 140%. Size changes around the center. For VPX’s usual placement, use 0 cm and 100%. Hold both controllers steady when aligning.\n\nClear the checkbox for VPX’s two-press control. Reopen the wheel to apply. Table alignment stays unchanged.",Bounds=new Rectangle(22,149,444,120)}});
+                AccessibleName="Wheel size in percent",Bounds=new Rectangle(336,106,145,30)};
+            var cabinet=new CheckBox{Name="WheelCabinet",Text="Show my cabinet in the VR games list (preview)",
+                Checked=cabChecked,Enabled=!GenericMode && enabled,Bounds=new Rectangle(20,150,340,32)};
+            var trimBtn=new Button{Name="WheelCabinetTrim",Text="Cabinet trim...",Enabled=!GenericMode && enabled && cabChecked,
+                Bounds=new Rectangle(366,148,116,32)};
+            var returnFrontend=new CheckBox{Name="WheelReturnToFrontend",Text="Reopen the games list after Save and play in VR",
+                Checked=retChecked,Bounds=new Rectangle(20,190,470,32)};
+            single.CheckedChanged+=(s,e)=>{
+                height.Enabled=size.Enabled=single.Checked;
+                cabinet.Enabled=!GenericMode && single.Checked;
+                trimBtn.Enabled=!GenericMode && single.Checked && cabinet.Checked;
+            };
+            cabinet.CheckedChanged+=(s,e)=>trimBtn.Enabled=!GenericMode && single.Checked && cabinet.Checked;
+            trimBtn.Click+=(s,e)=>Try(()=>{if(draftTrim==null)draftTrim=ReadCabinetTrim();EditCabinetTrim(f,draftTrim);});
+            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(362,396,120,36)};
+            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(230,396,120,36)};
+            f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
+                new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,290,28)},
+                new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,290,28)},
+                new Label{Text="Start with 36 cm and 140%. Size changes around the center. For VPX’s usual placement, use 0 cm and 100%. Hold both controllers steady when aligning.\n\nCabinet preview requires one-press wheel sync and an Arcade2TV-XR profile. You can also toggle it inside VPX under Settings → Plugins → DockAlign.",Bounds=new Rectangle(22,232,462,152)}});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
             if(f.ShowDialog(this)!=DialogResult.OK)return;
+            if(!GenericMode && Is109(Root) && LinkedTo(Root) && AnyPlayerRunning() && cabChecked!=(single.Checked && cabinet.Checked))
+                throw new IOException("Close VPX before changing cabinet visibility here, or use the DockAlign setting inside VPX.");
             Directory.CreateDirectory(Data);
             Write(file,single.Checked?height.Value.ToString("0",Inv)+" "+size.Value.ToString("0",Inv):"native");
+            if(!GenericMode){
+                if(draftTrim!=null)SaveCabinetTrim(single.Checked && cabinet.Checked,draftTrim);
+                SetWheelCabinet(single.Checked && cabinet.Checked);
+            }
+            SetWheelReturn(returnFrontend.Checked);
             Say("VR wheel settings saved. Reopen the VPX 10.9 wheel to apply.");
         }
     }
-    static void CheckLaunch(){
+    static bool AnyPlayerRunning(){
         var running=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(PlayerExe));
         foreach(var process in running)process.Dispose();
-        if(running.Length!=0)
+        return running.Length!=0;
+    }
+    static void CheckLaunch(){
+        if(AnyPlayerRunning())
             throw new IOException("VPX is already open. Exit it before starting another session so it can save the current position.");
     }
+    bool launchedViaCli;
+    bool returningToFrontend;
+    string launchedFolder;
+    int launchedPid;
+    int returnDeadline;
     void Launch() {
         CheckLaunch();
         if (!FindPlayer()) return;
@@ -354,33 +480,66 @@ sealed partial class DockAlign : Form {
         Write(Last, selected);
         Write(Log, "");
         lastMessage = "";
+        returningToFrontend = false;
+        launchedFolder=Root;
         game = Process.Start(start);
+        launchedPid=game.Id;
         play.Enabled = browse.Enabled = controls.Enabled = false;
         Say("Wait until the table is visible in VR. Then wake and dock both controllers and immediately press alignment.");
         timer.Start();
     }
-    void Poll() {
-        try {
-            string line = File.ReadLines(Log).LastOrDefault();
-            if (!String.IsNullOrEmpty(line) && line != lastMessage) {
-                lastMessage = line;
-                Say(line);
-
+    // Starting a fresh VPX process may clear height-lock.txt. Only return
+    // automatically after a completed save or a verified unchanged result.
+    static string ReturnBlocker(){
+        try{
+            using(Guard()){
+                if(!File.Exists(LockPath))return null;
+                var h=Alignment.Load();
+                if(File.Exists(h.Backup+".receipt"))return null;
+                h.ReadResult();
+                if(h.Complete && h.Next.SequenceEqual(h.Start))return null;
+                return h.AutoAllowed()?"Position save is still unresolved.":"Review your position change before reopening VPX.";
             }
-        } catch (IOException) {
-        }
-        if (game.HasExited) {
-            timer.Stop();
-            play.Enabled = browse.Enabled = controls.Enabled = true;
-            ReviewPosition();
-            string message=lastMessage;
-            if(String.IsNullOrEmpty(message))
-                message="No OpenXR connection was recorded. Check your headset and run normally without elevation.";
-            else if(message=="Auto-save skipped. "+positionNote.Text)
-                message="Auto-save skipped. See the position message above.";
-            Say("VPX closed. "+message);
-            game.Dispose();
-            game = null;
+        }catch(Exception e){return "Check the last position before reopening VPX. "+e.Message;}
+    }
+    void CompleteExit(string message){
+        timer.Stop();
+        returningToFrontend=false;
+        launchedViaCli=false;
+        play.Enabled=browse.Enabled=controls.Enabled=true;
+        ReviewPosition();
+        Say(message);
+    }
+    void Poll(){
+        try{
+            if(game!=null){
+                string line=File.Exists(Log)?File.ReadLines(Log).LastOrDefault():null;
+                if(!String.IsNullOrEmpty(line) && line!=lastMessage){lastMessage=line;Say(line);}
+                if(!game.HasExited)return;
+                int exitCode=game.ExitCode;
+                game.Dispose();game=null;
+                // Re-read after exit so even a short session has its final marker.
+                bool started=File.Exists(Log) && File.ReadLines(Log).Contains("OpenXR session started in VPX "+launchedPid.ToString(Inv)+".");
+                bool standalone=started && Is109(launchedFolder) && Compatibility(Path.Combine(launchedFolder,PlayerExe),0)==1;
+                if(!ShouldReturnToFrontend(standalone,exitCode,started,ReadWheelReturn(),launchedViaCli)){
+                    CompleteExit("VPX closed. "+(lastMessage??""));return;
+                }
+                returningToFrontend=true;
+                returnDeadline=unchecked(Environment.TickCount+5000);
+            }
+            if(!returningToFrontend)return;
+            string blocker=ReturnBlocker();
+            if(blocker!=null){
+                if(unchecked(Environment.TickCount-returnDeadline)<0){Say("Checking the final VPX position...");return;}
+                CompleteExit("Games list stayed closed. "+blocker);return;
+            }
+            if(AnyPlayerRunning()){CompleteExit("VPX is already open.");return;}
+            using(var player=Process.Start(NativeStart(launchedFolder))){}
+            CompleteExit("Reopened "+PlayerLabel(launchedFolder)+" games list.");
+        }catch(Exception e){
+            if(game!=null && !game.HasExited)return;
+            if(game!=null){game.Dispose();game=null;}
+            CompleteExit("Could not finish the VPX launch. "+e.Message);
         }
     }
     void Try(Action action) {
@@ -538,7 +697,7 @@ sealed partial class DockAlign : Form {
             SelectTable(File.ReadAllText(Last));
         AllowDrop = true;
         DragEnter += (s, e) => {
-            if (game == null && e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (game == null && !returningToFrontend && e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
         };
         DragDrop += (s, e) => Try(()=>SelectTable(((string[])e.Data.GetData(DataFormats.FileDrop))[0]));
@@ -550,12 +709,15 @@ sealed partial class DockAlign : Form {
                 Say("Close the running table first, or minimize this window.");
             }
         };
-        if (File.Exists(path))
-            Shown += (s, e) => Try(Launch);
+        if (File.Exists(path)){
+            launchedViaCli=true;
+            Shown += (s, e) => {Try(Launch);if(game==null)launchedViaCli=false;};
+        }
     }
 
     [STAThread]
     static int Main(string[] args) {
+        if(args.Length==3 && args[0]=="--finish-table")return FinishTable(args[1],args[2]);
         if(args.Length==2 && args[0]=="--finish-alignment")return FinishAlignment(args[1]);
         using (var gate = new System.Threading.Mutex(false, @"Local\VPXDockAlign5436")) {
             if (!gate.WaitOne(0)) {

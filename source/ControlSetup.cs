@@ -989,6 +989,7 @@ sealed partial class DockAlign {
             foreach(string path in new[]{marker,model.SignalFile(id)})
                 if(originals[path]!=null)File.Copy(path,path+"."+stamp+".bak");
             SaveControlFiles(changes,originals);
+            if(model==XR)ExportWheelLabels(sync?merged:next,id);
             before=rows.Select(r=>r.Signal).ToArray();
             DialogResult=DialogResult.OK;
         }

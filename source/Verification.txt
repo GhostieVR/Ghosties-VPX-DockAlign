@@ -1,3 +1,25 @@
+1.9.0, December 9, 2026
+
+Run Test-Auto.ps1 with -Standalone109 -BackToBack table, then repeat with
+global and off. A synthetic player exercises the real game-end callback,
+room reader, helper and profile writer across consecutive games. The test
+substitutes an exported player slot. The production reader is pinned to
+the SHA-256 of standalone 7267. Never carry its layout to another build
+without independently verifying the matching symbols and event timing.
+Prefer a public room query if VPX adds one. The 28-byte wheel-room.bin
+contains a 64-bit alignment token, 32-bit PID and four little-endian
+floats (yaw, X, Y, Z). Only a matching capture can use it. The callback
+waits up to three seconds for the save before allowing VPX to continue.
+Test real headset movement, menu return and replay before publishing.
+
+Test-Auto.ps1 with -Standalone109 -CabinetOverlay checks the mock OpenXR
+lifecycle, timeout recovery, live labels and D3D11 stereo readback. Inspect
+left-eye.bmp and right-eye.bmp in its temporary directory for label layout.
+Run Test-Return.ps1 separately with VPX closed. It uses a synthetic player
+to exercise process exit and capture guards. Neither replaces headset tests.
+Build.ps1 consumes cabinet_shaders.h, the compiled DXBC for cabinet.hlsl.
+Regenerate the header if the shader changes.
+
 1.8.1, December 8, 2026
 
 ControlsTest checks Filter defaults on both layouts and preserves sensor
@@ -122,7 +144,7 @@ separate PowerShell processes so the CLR loads the intended executable.
 A local rebuild may produce different binary hashes.
 Plugin loading alone does not establish in-headset rendering.
 
-﻿Ghostie's DockAlign
+ï»¿Ghostie's DockAlign
 
 v1.1.0 position capture
 Build.ps1 compiles the Windows app, OpenXR layer and VPX plugin.

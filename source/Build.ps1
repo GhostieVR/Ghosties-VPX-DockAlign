@@ -8,7 +8,7 @@ $exe=Join-Path $package 'DockAlign.exe'
 $dll=Join-Path $package 'layer\DockAlign.dll'
 $include=(Resolve-Path $OpenXRInclude).Path
 $cc=(Resolve-Path $Compiler).Path
-& $cc -Wall -O2 -shared "-I$include" "$PSScriptRoot\align.c" -lwinmm -lole32 -lshell32 -o $dll
+& $cc -Wall -O2 -shared "-I$include" "$PSScriptRoot\align.c" "$PSScriptRoot\cabinet_xr.c" -lwinmm -lole32 -lshell32 -lgdi32 -luser32 -ld3d11 -ldxgi -o $dll
 if ($LASTEXITCODE) {throw 'Layer compilation failed'}
 & $cc -Wall -O2 -shared "$PSScriptRoot\plugin.c" -ladvapi32 -lversion -luser32 -o "$package\plugin\DockAlignPlugin.dll"
 if ($LASTEXITCODE) {throw 'Plugin compilation failed'}

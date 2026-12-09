@@ -19,6 +19,7 @@ static ULONGLONG fakeClock(void) { return now; }
 #define PlaySoundW fakeWave
 #define MessageBeep fakeBeep
 #define GetTickCount64 fakeClock
+#define DOCKALIGN_NO_CABINET_XR
 #include "align.c"
 
 static void settings(const char *line) {

@@ -66,23 +66,62 @@ class TableUi {
                     Check(((string)app.GetProperty("Normal",flags).GetValue(null,null)).Contains(folder==players[0]?"10.9":"10.8"),"selected settings family");
                 }
             }
+            var shouldReturn=app.GetMethod("ShouldReturnToFrontend",BindingFlags.Static|BindingFlags.NonPublic);
+            Check((bool)shouldReturn.Invoke(null,new object[]{true,0,true,true,false}),"clean standalone VR quit returns");
+            foreach(var args in new[]{new object[]{false,0,true,true,false},new object[]{true,1,true,true,false},
+                new object[]{true,0,false,true,false},new object[]{true,0,true,false,false},new object[]{true,0,true,true,true}})
+                Check(!(bool)shouldReturn.Invoke(null,args),"unsupported host, crash, probe, opt-out or CLI cannot reopen");
+            var blocker=app.GetMethod("ReturnBlocker",BindingFlags.Static|BindingFlags.NonPublic);
+            Check(blocker.Invoke(null,null)==null,"no capture permits return");
+            File.WriteAllText("settings/height-lock.txt","incomplete");
+            Check(blocker.Invoke(null,null)!=null,"unreadable capture blocks return");
+            File.Delete("settings/height-lock.txt");
+            using(File.Open("settings/alignment-write.lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None))
+                Check(blocker.Invoke(null,null)!=null,"active save blocks return");
             Dialog("VR wheel...",d=>{
                 var cm=d.Controls.OfType<NumericUpDown>().Single(x=>x.Name!="WheelSize");
                 var size=(NumericUpDown)d.Controls["WheelSize"];
-                var enabled=d.Controls.OfType<CheckBox>().Single();
-                Check(enabled.Checked && cm.Value==36 && size.Value==140,"wheel starts at 36 cm and 140 percent");
-                Snap(d,"wheel");cm.Value=42;size.Value=117;Button(d,"Save").PerformClick();
+                var enabled=(CheckBox)d.Controls["WheelOnePress"];
+                var cabinet=(CheckBox)d.Controls["WheelCabinet"];
+                var ret=(CheckBox)d.Controls["WheelReturnToFrontend"];
+                Check(enabled.Checked && cm.Value==36 && size.Value==140 && cabinet.Checked && cabinet.Enabled && ret.Checked,"wheel starts at 36 cm and 140 percent with cabinet and return on");
+                Snap(d,"wheel");cm.Value=42;size.Value=117;cabinet.Checked=false;ret.Checked=false;Button(d,"Save").PerformClick();
             });
             Check(File.ReadAllText("settings/wheel-lift.txt")=="42 117","wheel height and size saved");
+            Check(File.ReadAllText("settings/wheel-cabinet.txt")=="0","wheel cabinet opt-out saved");
+            Check(File.ReadAllText("settings/wheel-return.txt")=="0","wheel frontend return opt-out saved");
             Dialog("VR wheel...",d=>{
-                Check(d.Controls.OfType<NumericUpDown>().Single(x=>x.Name!="WheelSize").Value==42 && ((NumericUpDown)d.Controls["WheelSize"]).Value==117,"wheel lift restored");
-                d.Controls.OfType<CheckBox>().Single().Checked=false;
+                var cabinet=(CheckBox)d.Controls["WheelCabinet"];
+                var ret=(CheckBox)d.Controls["WheelReturnToFrontend"];
+                Check(!cabinet.Checked && !ret.Checked,"wheel cabinet and return opt-out restored");
+                cabinet.Checked=true;ret.Checked=true;Button(d,"Save").PerformClick();
+            });
+            Check(File.ReadAllText("settings/wheel-cabinet.txt")=="1","wheel cabinet re-enabled");
+            Check(File.ReadAllText("settings/wheel-return.txt")=="1","wheel frontend return re-enabled");
+            Check(File.ReadAllText("settings/wheel-labels.txt").Contains("start=Actions") && !File.ReadAllText("settings/wheel-labels.txt").Contains("Coin 1"),"wheel labels exported without Coin 1");
+            Dialog("VR wheel...",d=>{
+                var enabled=(CheckBox)d.Controls["WheelOnePress"];
+                var cabinet=(CheckBox)d.Controls["WheelCabinet"];
+                Check(d.Controls.OfType<NumericUpDown>().Single(x=>x.Name!="WheelSize").Value==42 && ((NumericUpDown)d.Controls["WheelSize"]).Value==117 && cabinet.Checked,"wheel lift and cabinet restored");
+                enabled.Checked=false;
+                Check(!cabinet.Enabled,"cabinet checkbox requires one-press wheel sync");
                 Button(d,"Save").PerformClick();
             });
             Check(File.ReadAllText("settings/wheel-lift.txt")=="native","native wheel option");
+            Check(File.ReadAllText("settings/wheel-cabinet.txt")=="0","native wheel clears cabinet opt-in");
+            File.WriteAllText("settings/cabinet-mode.txt","generic");
+            File.WriteAllText("settings/wheel-cabinet.txt","1 0.01 0.02 0.03 4");
+            Dialog("VR wheel...",d=>{
+                ((CheckBox)d.Controls["WheelOnePress"]).Checked=true;
+                var cabinet=(CheckBox)d.Controls["WheelCabinet"];
+                Check(!cabinet.Enabled && !cabinet.Checked,"generic mode cannot enable the XR model");
+                Button(d,"Save").PerformClick();
+            });
+            Check(File.ReadAllText("settings/wheel-cabinet.txt")=="1 0.01 0.02 0.03 4","generic wheel edits preserve XR visibility and trim");
+            File.Delete("settings/cabinet-mode.txt");
             Select(a);Button(home,"Add favorite").PerformClick();
             var mode=(ComboBox)app.GetField("autoSave",Private).GetValue(home);
-            Check(mode.AccessibleName=="Auto-save position on VPX exit" &&
+            Check(mode.AccessibleName=="Auto-save position" &&
                 home.Controls.OfType<Label>().Any(l=>l.Text==mode.AccessibleName) &&
                 mode.Items.Cast<string>().SequenceEqual(new[]{"Off","Current table only","All tables"}),"position auto-save label and choices");
             mode.SelectedIndex=1;

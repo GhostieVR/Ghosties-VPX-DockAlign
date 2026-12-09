@@ -1,12 +1,40 @@
-﻿Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
+Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.8.1 and the VPX 10.9.0 beta
+DockAlign 1.9.0 and the VPX 10.9.0 beta
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
 browse to that copy of VPinballX_BGFX64.exe and select Install or refresh.
 The Windows editor edition still requires a trial under Compatibility settings.
 Refresh each VPX installation you use after updating DockAlign.
+
+VR cabinet preview
+
+On Windows x64 standalone VPX 10.9 BGFX build 7267 with D3D11, select
+the purple X-Arcade Arcade2TV-XR profile. In VR wheel, leave one-press
+alignment and Show my cabinet enabled. Dock both controllers, hold them
+steady and press alignment in the games list. Look down to see the
+24 by 17 inch cabinet. Mapped menu actions appear above the buttons.
+DockAlign reads normal VPX bindings and keeps exported labels as a fallback.
+Check your device selection if multiple controllers share a layout.
+
+Use Cabinet trim to move or turn the model independently of wheel size
+and table alignment. Save both dialogs. You can also toggle visibility
+in VPX under Settings → Plugins → DockAlign. The model hides in play.
+Align again after a tracking reset or new VR session. Generic cabinets
+and VPX 10.8.1 keep their existing alignment without this model.
+
+The preview uses a separate stereo layer. Check physical fit, readability,
+menu overlap and frame rate in your headset before relying on it.
+
+Returning to the games list
+
+By default, Save and play in VR can reopen the same standalone 10.9
+player at its games list after a clean exit from a confirmed VR session.
+Keep DockAlign open. If another player is running or a position still
+needs review, the list may stay closed. Review the position before
+launching again. Turn automatic reopening off in VR wheel if preferred.
+Games launched inside the wheel already return there through VPX.
 
 The 10.9 installation uses its own roaming profile. Refresh preserves its sensor
 tuning and table folders. It enables custom lockbar width, zeros the controller
@@ -63,11 +91,26 @@ positioning. Save and reopen the wheel. Numpad 5 still centers from the
 headset. Wheel placement does not change table calibration. Once a table
 loads, align it separately. Refresh the automatic plugin after updating.
 
-To keep a position adjustment, return to the wheel and quit VPX normally
-before starting another game. DockAlign waits for VPX to save its final room
-position. Starting another game clears the pending adjustment because the
-room coordinates are shared. Previously saved profiles remain available.
-The exact position saved after a wheel transition still needs verification.
+To save adjustments between games, choose Auto-save position → Current table
+only before aligning. On the verified Windows x64 standalone 10.9 build
+7267, align each table once, adjust X, Y or Z and close the game normally.
+Return to the wheel and start the next table. Align again when you revisit
+a table to apply its saved position. The wheel and cabinet preview keep
+their own settings. All tables updates shared defaults instead. Existing
+table overrides still take priority.
+
+With saving Off, review the change in DockAlign before opening another
+game. Starting another table clears the pending review. A saved profile
+stays available. Avoid recentering after making your adjustments.
+
+This preview uses VPX's game-end event. The public plugin API does not
+expose the final room coordinates, so DockAlign reads those four values
+inside the exact supported player using its matching debug layout. It
+does not write to VPX memory or require a patched player or PDB. Refresh
+the automatic plugin after upgrading. For other builds or if the live
+room is unavailable, exit VPX normally before switching games. Custom
+INI launches still require manual entry. Check settings/alignment.log
+if a save is skipped.
 
 Table profiles
 
@@ -75,15 +118,15 @@ Set up your cabinet once. If Corvette needs a different height or a softer plung
 
 Save a position after playing
 
-Choose Auto-save position on VPX exit before aligning.
+Choose Auto-save position before aligning.
 
-- Off lets you review the change after exiting. Choose a destination and click Keep position if you want it.
+- Off lets you review the change before opening another table. Choose a destination and click Keep position if you want it.
 - Current table only saves right, away and player height for the table running in VPX. Other tables keep their positions.
 - All tables updates the cabinet defaults for the axes you changed. Existing table overrides still take priority.
 
 Upgrading keeps your previous choice. A checked auto-save box becomes All tables. An unchecked box stays Off. To keep adjustments separate, select Current table only before your next alignment.
 
-Launch the table, wait until it appears in VR, wake and dock both controllers, then immediately press alignment. Adjust position and exit VPX completely without aligning again. Save before switching games in the same editor session. DockAlign can capture only the final alignment on exit. If it cannot identify the table, it skips a table-only save.
+Launch the table, wait until it appears in VR, wake and dock both controllers, then immediately press alignment. Adjust position without aligning again. Close the table on standalone 7267 or exit VPX on other builds. DockAlign skips a table-only save if it cannot identify the table.
 
 Customize one table
 
@@ -148,7 +191,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.8.1
+Updating to 1.9.0
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
@@ -446,15 +489,15 @@ Save a position after playing
 2. Open Virtual Reality Settings in VPX. Use Room Offset on 6935 or View Offset on 5436. Adjust X for side
    movement, Y for distance and Z for height. Your Table up and Table down
    buttons also work. Change only the directions you need.
-3. Exit VPX normally, including the editor. Recentring again before exit
-   resets the adjustments. Only the last alignment is available.
+3. Close the table on standalone 7267 or exit VPX on other builds.
+   Recentring again before closing resets the adjustments.
 4. Return to DockAlign before starting another table. Review the old and
    new values and choose Keep position. Ignore the offer for a temporary
    adjustment. Choose Cabinet defaults or Current table only before saving.
 
-Auto-save position on VPX exit starts off on a fresh installation. Choose the
-destination before aligning. The helper waits for VPX to exit and saves
-only when all three directions are available. Width and rotation stay unchanged.
+Auto-save position starts off on a fresh installation. Choose the
+destination before aligning. The helper saves at table close on supported
+standalone 7267 sessions or on VPX exit otherwise. It saves only when all three directions are available. Width and rotation stay unchanged.
 
 DockAlign subtracts the position VPX calculated at alignment, including
 the scaled distance from the lockbar to the playfield. Raising the table

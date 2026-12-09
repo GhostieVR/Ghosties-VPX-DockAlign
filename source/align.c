@@ -8,6 +8,7 @@
 #include <mmsystem.h>
 #include <wchar.h>
 #include "NativeScale.h"
+#include "cabinet_xr.h"
 
 typedef XrVector3f Point;
 typedef struct {
@@ -47,12 +48,18 @@ static PFN_xrLocateSpace locate;
 static PFN_xrLocateViews views;
 static PFN_xrGetActionStateBoolean button;
 static PFN_xrDestroyInstance destroy;
+static PFN_xrCreateSession createSession;
+static PFN_xrDestroySession destroySession;
+static PFN_xrWaitFrame waitFrame;
+static PFN_xrEndFrame endFrame;
+static PFN_xrPollEvent pollEvent;
 static XrAction left, right, stick;
 static XrSpace leftSpace, rightSpace;
 static bool active, queried, finished, pendingStop, releaseButton, ready;
+static bool lastShouldRender;
 static XrTime start, pairTime;
 static XrSpace pairBase;
-static Pair result;
+static Pair result, rawResult, rawPending;
 static ULONGLONG stopAfter;
 static bool warned, passthrough, announced;
 static unsigned waitingFrames;
@@ -285,7 +292,7 @@ static double distance(Point a, Point b) { return hypot(hypot(a.x - b.x, a.z - b
 static bool credible(Point p) { return fabs(p.x) < 1000 && fabs(p.y) < 1000 && fabs(p.z) < 1000; }
 
 // Average a short, continuous window. Never substitute an old pose for missing tracking.
-static bool sample(XrTime time, Pair p, Pair *out) {
+static bool sample(XrTime time, Pair p, Pair *out, Pair *rawOut) {
     double span = hypot(p.right.x - p.left.x, p.right.z - p.left.z);
     if (!credible(p.left) || !credible(p.right) || span < 0.15 || span > 1.5 ||
         fabs(p.left.y - p.right.y) > 0.12) {
@@ -310,6 +317,11 @@ static bool sample(XrTime time, Pair p, Pair *out) {
     double dx = b[0] - a[0], dz = b[2] - a[2], length = hypot(dx, dz);
     if (length < 0.12 * samples.count)
         return false;
+    if (rawOut) {
+        double n = samples.count;
+        rawOut->left = (Point){a[0] / n, a[1] / n, a[2] / n};
+        rawOut->right = (Point){b[0] / n, b[1] / n, b[2] / n};
+    }
     if(wheel){
         // VPX uses the grip span for panel width and the midpoint for its bottom edge.
         // VPX 7267 anchors the bottom of a 16:9 panel. Compensate for half
@@ -370,14 +382,14 @@ static void collect(XrSpace base, XrTime time) {
     head=(head+1)%192;
     if(count<192) count++;
 }
-static bool settled(XrSpace base,XrTime time,Pair *out) {
+static bool settled(XrSpace base,XrTime time,Pair *out,Pair *rawOut) {
     if(!tracking || base!=historyBase || time!=lastFrame) return false;
     samples.count=0;
     bool ok=false;
     for(int j=count;j>0;j--){
         int i=(head+192-j)%192;
         if(time-history[i].time>350000000) continue;
-        ok=sample(history[i].time,history[i].pair,out);
+        ok=sample(history[i].time,history[i].pair,out,rawOut);
     }
     return ok;
 }
@@ -405,6 +417,7 @@ static void loadWheel(void){
         fclose(f);
     }
     if(assistWheel){wheelLift=cm/100.f;wheelScale=percent/100.f;}
+    cabinetXrReloadConfig();
     report(assistWheel?"VR wheel. Press alignment once with both grips steady.":"VR wheel. Native two-press controller positioning.");
 }
 static bool motionPending;
@@ -438,6 +451,11 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
     XrResult rc = views(session, info, state, capacity, viewCount, output);
     if (rc == XR_SUCCESS && capacity) {
         AcquireSRWLockExclusive(&lock);
+        bool viewsValid = state && viewCount && *viewCount >= 2 &&
+            (state->viewStateFlags & (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT)) ==
+            (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT);
+        cabinetXrUpdateViews(info->space, info->displayTime, viewCount ? *viewCount : 0, output, viewsValid);
+        if (wheel && assistWheel) cabinetXrSyncEnvFlag();
         playPendingCue();
         if(!leftSpace || !rightSpace || !stick){
             if(++waitingFrames==180)report("Alignment inactive. Expected VPX grip poses or thumbstick action missing. Native tracking continues.");
@@ -470,7 +488,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
                 alert(timeoutCue,3);
                 report("Timed out while waiting for both grips. Previous position retained.");
 
-            } else if(idleFrames>=3 && lastFrame>=retryAt && resumes<4 && settled(historyBase,lastFrame,&candidate)) {
+            } else if(idleFrames>=3 && lastFrame>=retryAt && resumes<4 && settled(historyBase,lastFrame,&candidate,NULL)) {
                 resume=true;
             }
         } else if(active && finished && !pendingStop && !releaseButton && stopRetries<12 && GetTickCount64()>stopAfter+450) {
@@ -520,7 +538,7 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         finished = ready = false;
         resumes=0;
         retryAt=time+100000000;
-        if(!wheel){lastToken=0;DeleteFileW(capturePath);}
+        if(!wheel){lastToken=0;SetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL);DeleteFileW(capturePath);}
         start = time;
         lostTracking=!tracking;
         report("Sampling. Keep both controllers still and visible.");
@@ -543,11 +561,12 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
             alert(timeoutCue,3);
             finish("Timed out. Keep both grips still and level. Previous position retained.");
         }
-        if(!finished && settled(base,time,&result)) {
+        if(!finished && settled(base,time,&result,&rawResult)) {
             // Suppress tiny shifts on an unchanged dock. Explicit profile edits always win.
             if(!wheel && haveLock && lastBase==base && !memcmp(&profile,&lastProfile,sizeof profile)
                 && distance(result.left,lastLock.left)<0.015 && distance(result.right,lastLock.right)<0.015)
                 result=lastLock;
+            rawPending = rawResult;
             ready = true;
             pairTime = time;
             pairBase = base;
@@ -559,8 +578,30 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         out->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT;
         ready = false;
         if(wheel){
-            char note[128];
-            snprintf(note,sizeof note,"VR wheel placed. Center lift %.0f cm, size %.0f%%. Ending controller positioning.",wheelLift*100,wheelScale*100);
+            double rdx = rawPending.right.x - rawPending.left.x;
+            double rdz = rawPending.right.z - rawPending.left.z;
+            double rspan = hypot(rdx, rdz);
+            if (rspan >= 0.15 && credible(rawPending.left) && credible(rawPending.right)) {
+                CabinetAnchor anc = {0};
+                anc.valid = true;
+                anc.space = base;
+                anc.left = rawPending.left;
+                anc.right = rawPending.right;
+                anc.midpoint = (Point){
+                    0.5f * (rawPending.left.x + rawPending.right.x),
+                    0.5f * (rawPending.left.y + rawPending.right.y),
+                    0.5f * (rawPending.left.z + rawPending.right.z),
+                };
+                anc.axisX = (Point){(float)(rdx / rspan), 0.f, (float)(rdz / rspan)};
+                anc.axisU = (Point){0.f, 1.f, 0.f};
+                // OpenXR U x X points down -Z for an upright user facing -Z.
+                anc.axisF = (Point){anc.axisX.z, 0.f, -anc.axisX.x};
+                anc.span = rspan;
+                cabinetXrSetAnchor(&anc);
+            }
+            char note[192];
+            snprintf(note,sizeof note,"VR wheel placed. Center lift %.0f cm, size %.0f%%, raw grip span %.1f cm%s. Ending controller positioning.",
+                     wheelLift*100,wheelScale*100,rspan*100,cabinetXrIsEnabled()?" (cabinet preview armed)":"");
             finish(note);
             playLockCue();
             ReleaseSRWLockExclusive(&lock);
@@ -612,8 +653,72 @@ static XrResult XRAPI_CALL onButton(XrSession session, const XrActionStateGetInf
     return rc;
 }
 
+static XrResult XRAPI_CALL onCreateSession(XrInstance instance, const XrSessionCreateInfo *info, XrSession *session) {
+    XrResult rc = createSession(instance, info, session);
+    if (rc == XR_SUCCESS && session && *session) {
+        AcquireSRWLockExclusive(&lock);
+        char marker[96];
+        snprintf(marker,sizeof marker,"OpenXR session started in VPX %lu.",GetCurrentProcessId());
+        report(marker);
+        cabinetXrOnCreateSession(instance, info ? info->systemId : XR_NULL_SYSTEM_ID, *session, info, nextProc);
+        ReleaseSRWLockExclusive(&lock);
+    }
+    return rc;
+}
+
+static XrResult XRAPI_CALL onDestroySession(XrSession session) {
+    AcquireSRWLockExclusive(&lock);
+    cabinetXrOnDestroySession(session);
+    lastShouldRender = false;
+    ReleaseSRWLockExclusive(&lock);
+    return destroySession(session);
+}
+
+static XrResult XRAPI_CALL onWaitFrame(XrSession session, const XrFrameWaitInfo *info, XrFrameState *state) {
+    XrResult rc = waitFrame(session, info, state);
+    AcquireSRWLockExclusive(&lock);
+    lastShouldRender = (rc == XR_SUCCESS && state && state->shouldRender == XR_TRUE);
+    ReleaseSRWLockExclusive(&lock);
+    return rc;
+}
+
+static XrResult XRAPI_CALL onPollEvent(XrInstance instance, XrEventDataBuffer *eventData) {
+    XrResult rc = pollEvent(instance, eventData);
+    if (rc == XR_SUCCESS && eventData) {
+        if (eventData->type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            AcquireSRWLockExclusive(&lock);
+            cabinetXrClearAnchor();
+            ReleaseSRWLockExclusive(&lock);
+        } else if (eventData->type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+            const XrEventDataSessionStateChanged *sc = (const XrEventDataSessionStateChanged *)eventData;
+            if (sc->state == XR_SESSION_STATE_STOPPING || sc->state == XR_SESSION_STATE_LOSS_PENDING ||
+                sc->state == XR_SESSION_STATE_EXITING) {
+                AcquireSRWLockExclusive(&lock);
+                cabinetXrClearAnchor();
+                ReleaseSRWLockExclusive(&lock);
+            }
+        }
+    }
+    return rc;
+}
+
+static XrResult XRAPI_CALL onEndFrame(XrSession session, const XrFrameEndInfo *info) {
+    CabinetFrame frame;
+    AcquireSRWLockExclusive(&lock);
+    bool show = wheel && assistWheel && nativeMenu();
+    bool shouldRender = lastShouldRender;
+    const XrFrameEndInfo *submit=cabinetXrPrepareFrame(session,info,shouldRender,show,&frame);
+    ReleaseSRWLockExclusive(&lock);
+    // The runtime can block or call back into the layer. Keep input independent.
+    return endFrame(session,submit);
+}
+
 static XrResult XRAPI_CALL onDestroy(XrInstance instance) {
     stopMotion();
+    AcquireSRWLockExclusive(&lock);
+    cabinetXrOnDestroyInstance(instance);
+    lastShouldRender = false;
+    ReleaseSRWLockExclusive(&lock);
     XrResult rc = destroy(instance);
     startSaver();
     left = right = stick = XR_NULL_HANDLE;
@@ -637,6 +742,11 @@ static XrResult XRAPI_CALL getProc(XrInstance instance, const char *name, PFN_xr
     ROUTE(xrLocateSpace, onLocate);
     ROUTE(xrLocateViews, onViews);
     ROUTE(xrGetActionStateBoolean, onButton);
+    if (createSession) ROUTE(xrCreateSession, onCreateSession);
+    if (destroySession) ROUTE(xrDestroySession, onDestroySession);
+    if (waitFrame) ROUTE(xrWaitFrame, onWaitFrame);
+    if (endFrame) ROUTE(xrEndFrame, onEndFrame);
+    if (pollEvent) ROUTE(xrPollEvent, onPollEvent);
     ROUTE(xrDestroyInstance, onDestroy);
     ROUTE(xrGetInstanceProcAddr, getProc);
     return rc;
@@ -686,6 +796,14 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     LOAD(xrLocateSpace, locate);
     LOAD(xrLocateViews, views);
     LOAD(xrGetActionStateBoolean, button);
+    createSession = NULL; destroySession = NULL; waitFrame = NULL; endFrame = NULL; pollEvent = NULL;
+    nextProc(*instance, "xrCreateSession", (PFN_xrVoidFunction *)&createSession);
+    nextProc(*instance, "xrDestroySession", (PFN_xrVoidFunction *)&destroySession);
+    nextProc(*instance, "xrWaitFrame", (PFN_xrVoidFunction *)&waitFrame);
+    nextProc(*instance, "xrEndFrame", (PFN_xrVoidFunction *)&endFrame);
+    nextProc(*instance, "xrPollEvent", (PFN_xrVoidFunction *)&pollEvent);
+    cabinetXrSetLogPath(logPath);
+    cabinetXrConfigure(profilePath, NULL);
     siblingPath(capturePath,profilePath,L"height-lock.txt");
     lastToken=0;
     // A replacement XR instance can precede the next VPX game-start event.

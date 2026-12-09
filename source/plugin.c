@@ -5,13 +5,15 @@
 #include <stdio.h>
 #include <wchar.h>
 #include <stdbool.h>
+#include <math.h>
 #include <strsafe.h>
 
 #ifndef HOST_HASH
 #define HOST_HASH "0FADE422A9F6A0AEEFA743220B3C13CB631BF73826DC8D39BC6A015B0469634D"
 #endif
+#define ROOM_LAYOUT_7267_HASH "6C80F993D207C48B817F23D52637EA7DC6894AAA9E0715B6D02B2F4C6C3D31A4"
 #ifndef STANDALONE_7267_HASH
-#define STANDALONE_7267_HASH "6C80F993D207C48B817F23D52637EA7DC6894AAA9E0715B6D02B2F4C6C3D31A4"
+#define STANDALONE_7267_HASH ROOM_LAYOUT_7267_HASH
 #endif
 #define N 32768
 static wchar_t path[N], home[N], old[N], value[N], profile[N], logFile[N];
@@ -124,6 +126,46 @@ static bool prepend(const wchar_t *key,const wchar_t *item) {
 // the active table during OnGameStart, when VPX guarantees it exists.
 typedef void (*Event)(unsigned,void*,void*);
 typedef struct {
+    const char *propId;
+    const char *name;
+    const char *description;
+    const int isUserEditable;
+    const int type;
+    union {
+        struct {
+            const float minVal, maxVal, step, defVal;
+            float (*Get)(void);
+            void (*Set)(float);
+        } floatDef;
+        struct {
+            const int minVal, maxVal, defVal;
+            const char **values;
+            int (*Get)(void);
+            void (*Set)(int);
+        } intDef;
+        struct {
+            int defVal;
+            int (*Get)(void);
+            void (*Set)(int);
+        } boolDef;
+        struct {
+            const char *defVal;
+            const char *(*Get)(void);
+            void (*Set)(const char *);
+        } stringDef;
+        struct {
+            const char *defVal;
+            const char *(*Get)(void);
+            void (*Set)(const char *);
+        } folderDef;
+        struct {
+            const char *defVal, *fileFilter;
+            const char *(*Get)(void);
+            void (*Set)(const char *);
+        } fileDef;
+    };
+} PluginSettingDef;
+typedef struct {
     void *endpoint,*info;
     unsigned (*id)(const char*,const char*);
     void (*subscribe)(unsigned,unsigned,Event,void*);
@@ -131,12 +173,88 @@ typedef struct {
     void (*broadcast)(unsigned,unsigned,void*);
     void *send;
     void (*release)(unsigned);
+    void (*registerSetting)(uint32_t,PluginSettingDef*);
+    void (*saveSetting)(uint32_t,PluginSettingDef*);
 } Messages;
+typedef struct {const char *path;const char *prefPath;} VpxInfo;
 typedef struct {const char *path;float width,height;} TableInfo;
-typedef struct {void *info;void (*table)(TableInfo*);} PlayerAPI;
+typedef struct {void (*info)(VpxInfo*);void (*table)(TableInfo*);} PlayerAPI;
 static const Messages *messages;
-static unsigned endpoint,startId;
+static unsigned endpoint,startId,endId;
+static bool playing;
 static bool versionedMessages;
+static wchar_t cabinetFile[N], modeFile[N];
+static int showCabinetVal;
+static int showCabinetGet(void){return showCabinetVal;}
+static void syncCabinetFile(int on){
+    if(!cabinetFile[0])return;
+    double tr=0,tf=0,tu=0,ty=0;
+    bool haveTrim=false;
+    FILE *rf=_wfopen(cabinetFile,L"r");
+    if(rf){
+        int oldEn=0;
+        haveTrim=fscanf(rf,"%d %lf %lf %lf %lf",&oldEn,&tr,&tf,&tu,&ty)>=5;
+        fclose(rf);
+    }
+    FILE *wf=_wfopen(cabinetFile,L"w");
+    if(wf){
+        if(haveTrim)fprintf(wf,"%d %.6f %.6f %.6f %.4f\n",on?1:0,tr,tf,tu,ty);
+        else fprintf(wf,"%d\n",on?1:0);
+        fclose(wf);
+    }
+}
+static void showCabinetSet(int val){
+    showCabinetVal=val?1:0;
+    SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET",showCabinetVal?L"1":L"0");
+    syncCabinetFile(showCabinetVal);
+}
+static PluginSettingDef showCabinetSetting={
+    .propId="ShowCabinetInWheel",
+    .name="Show cabinet in VR wheel",
+    .description="Show a life-size virtual copy of your Arcade2TV-XR cabinet in the VR games list after one-press alignment.",
+    .isUserEditable=1,
+    .type=2,
+    .boolDef={1,showCabinetGet,showCabinetSet}
+};
+static bool isGenericCabinet(void){
+    if(!modeFile[0])return false;
+    FILE *f=_wfopen(modeFile,L"r");
+    if(!f)return false;
+    char mode[64]={0};
+    bool gen=fscanf(f,"%63s",mode)==1 && !_stricmp(mode,"generic");
+    fclose(f);
+    return gen;
+}
+static void initCabinetSettingsPaths(void){
+    cabinetFile[0]=modeFile[0]=0;
+    if(!profile[0] && !GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",profile,N))return;
+    static wchar_t base[N];
+    if(FAILED(StringCchCopyW(base,N,profile)))return;
+    wchar_t *slash=wcsrchr(base,L'\\');
+    if(!slash)return;
+    *slash=0;
+    StringCchPrintfW(cabinetFile,N,L"%ls\\wheel-cabinet.txt",base);
+    StringCchPrintfW(modeFile,N,L"%ls\\cabinet-mode.txt",base);
+}
+static void registerCabinetSetting(uint32_t session){
+    if(!versionedMessages || !messages || !messages->registerSetting)return;
+    if(!GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0))return;
+    initCabinetSettingsPaths();
+    if(isGenericCabinet())return;
+    int initial=1;
+    if(cabinetFile[0]){
+        FILE *f=_wfopen(cabinetFile,L"r");
+        if(f){
+            int v=0;
+            if(fscanf(f,"%d",&v)==1)initial=(v==1)?1:0;
+            fclose(f);
+        }
+    }
+    showCabinetVal=initial;
+    showCabinetSetting.boolDef.defVal=initial;
+    SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET",initial?L"1":L"0");
+    messages->registerSetting(session,&showCabinetSetting);
+}
 // ABI 1 prepends an int (padded to pointer alignment on Windows x64)
 // to both function tables. Legacy hosts start with a function pointer.
 typedef struct {int version; Messages functions;} MessagesV1;
@@ -150,8 +268,92 @@ static const PlayerAPI *queryPlayer(void){
     const PlayerV1 *api=raw;
     return api->version==1 ? &api->functions : NULL;
 }
-// VPX has one final room pose per process. A later playable session makes
-// the old baseline ambiguous, even if it opens the same file again.
+// VPX 7267 broadcasts OnGameEnd before replacing the table or destroying VRDevice.
+// Its public API does not expose room coordinates. Only use this read-only layout
+// for the exact standalone image. Offsets from its matching Microsoft PDB:
+// g_pplayer RVA, Player::m_vrDevice, VRDevice::m_roomYaw then m_roomOffset.xyz.
+// Never infer compatibility from a version number or a user-approved trial.
+static bool exactRoomHost(void){
+    static wchar_t exe[N];
+    char hash[65];
+    DWORD n=GetModuleFileNameW(NULL,exe,N);
+    if(!n || n>=N || !fingerprint(exe,hash))return false;
+#ifdef DOCKALIGN_TEST_ROOM
+    return !strcmp(hash,STANDALONE_7267_HASH);
+#else
+    return !strcmp(hash,ROOM_LAYOUT_7267_HASH);
+#endif
+}
+static bool copyField(uintptr_t address,void *dst,size_t len){
+    SIZE_T got=0;
+    return address && ReadProcessMemory(GetCurrentProcess(),(void*)address,dst,len,&got) && got==len;
+}
+static bool readRoom(float room[4]){
+    uintptr_t player=0,device=0;
+#ifdef DOCKALIGN_TEST_ROOM
+    uintptr_t slot=(uintptr_t)GetProcAddress(GetModuleHandleW(NULL),"testPlayer");
+#else
+    uintptr_t slot=(uintptr_t)GetModuleHandleW(NULL)+0x186bcb8;
+#endif
+    if(!copyField(slot,&player,sizeof player) || !player ||
+       !copyField(player+0x520d0,&device,sizeof device) || !device ||
+       !copyField(device+0x38,room,4*sizeof(float)))return false;
+    for(int i=0;i<4;i++)if(!isfinite(room[i]) || fabsf(room[i])>(i?1000.f:360.f))return false;
+    return true;
+}
+static void roomLog(const char *msg){
+    FILE *f=_wfopen(logFile,L"a");
+    if(f){fprintf(f,"%s\n",msg);fclose(f);}
+}
+static void ended(unsigned id,void *ctx,void *data){
+    (void)id;(void)ctx;(void)data;
+    if(!playing || !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0))return;
+    playing=false;
+    wchar_t token[32],*end=NULL;
+    DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_PENDING",token,32);
+    if(!n || n>=32)return;
+    unsigned long long key=wcstoull(token,&end,10);
+    if(!key || *end)return;
+    float room[4];
+    if(!readRoom(room)){
+        roomLog("Live room unavailable. Exit VPX before starting another game to capture this adjustment.");
+        return;
+    }
+    static wchar_t dir[N],file[N],tmp[N],exe[N],cmd[N];
+    n=GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",dir,N);
+    if(!n || n>=N)return;
+    wchar_t *slash=wcsrchr(dir,L'\\');if(!slash)return;*slash=0;
+    DWORD pid=GetCurrentProcessId();
+    if(FAILED(StringCchPrintfW(file,N,L"%ls\\wheel-room.bin",dir)) ||
+       FAILED(StringCchPrintfW(tmp,N,L"%ls.%lu.tmp",file,pid)))return;
+    // Publish a token-bound snapshot before returning to VPX. Even an unchanged
+    // game must never import subsequent wheel motion from the process exit INI.
+    FILE *f=_wfopen(tmp,L"wb");
+    bool ok=f && fwrite(&key,8,1,f)==1 && fwrite(&pid,4,1,f)==1 && fwrite(room,4,4,f)==4;
+    if(f && fclose(f))ok=false;
+    if(!ok || !MoveFileExW(tmp,file,MOVEFILE_REPLACE_EXISTING)){
+        DeleteFileW(tmp);roomLog("Could not snapshot the room. Exit VPX before starting another game.");return;
+    }
+    roomLog("Captured final table room at VPX game end.");
+    if(FAILED(StringCchPrintfW(file,N,L"%ls\\auto-save.txt",dir)) ||
+       GetFileAttributesW(file)==INVALID_FILE_ATTRIBUTES)return;
+    slash=wcsrchr(dir,L'\\');if(!slash)return;*slash=0;
+    if(FAILED(StringCchPrintfW(exe,N,L"%ls\\DockAlign.exe",dir)) ||
+       FAILED(StringCchPrintfW(cmd,N,L"\"%ls\" --finish-table %llu %lu",exe,key,pid)))return;
+    // Serialize with the next game so a same-table replay sees its new profile.
+    // Bound the wait. A late helper still has to match the current lock to commit.
+    STARTUPINFOW si={0};si.cb=sizeof(si);
+    PROCESS_INFORMATION pi={0};
+    if(!CreateProcessW(exe,cmd,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){
+        roomLog("Could not start table save. Exit VPX before switching games.");return;
+    }
+    DWORD code=1;
+    if(WaitForSingleObject(pi.hProcess,3000)!=WAIT_OBJECT_0 ||
+       !GetExitCodeProcess(pi.hProcess,&code) || code)
+        roomLog("Table save incomplete. Check alignment.log before switching games.");
+    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+}
+// A new playable session retires the previous review lock, including same-file replay.
 static void nextGame(void){
     wchar_t token[32];
     if(!GetEnvironmentVariableW(L"DOCKALIGN_PENDING",token,32))return;
@@ -169,15 +371,26 @@ static void nextGame(void){
     if(fields==2 && pid==GetCurrentProcessId() && id==_wcstoui64(token,NULL,10)){
         BOOL removed=DeleteFileW(file);
         f=_wfopen(logFile,L"a");
-        if(f){fputs(removed?"Another game started before VPX exited. Align again to save this game.\n":
+        if(f){fputs(removed?"Previous review closed. Align again to save this game.\n":
             "Could not clear previous capture. Ignore that position and align again.\n",f);fclose(f);}
     }
 }
 static void started(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
+    playing=false;
     SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
     const PlayerAPI *player=queryPlayer();
     if(!player || !player->table)return;
+    if(versionedMessages && player->info){
+        VpxInfo vpxInfo={0};
+        player->info(&vpxInfo);
+        if(vpxInfo.prefPath && *vpxInfo.prefPath){
+            static wchar_t prefW[N];
+            if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,vpxInfo.prefPath,-1,prefW,N) ||
+               MultiByteToWideChar(CP_ACP,0,vpxInfo.prefPath,-1,prefW,N))
+                SetEnvironmentVariableW(L"DOCKALIGN_PREF_PATH",prefW);
+        }
+    }
     TableInfo info={0};player->table(&info);
     static wchar_t table[N];
     if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)){
@@ -195,6 +408,7 @@ static void started(unsigned id,void *ctx,void *data){
                      MultiByteToWideChar(CP_ACP,0,info.path,-1,table,N)))
         if(SetEnvironmentVariableW(L"DOCKALIGN_TABLE",table)){
             FILE *log=_wfopen(logFile,L"a");
+            playing=true;
             if(log){fputs("Active table identified for position capture.\n",log);fclose(log);}
         }
 }
@@ -215,6 +429,12 @@ static void watchTable(unsigned session,const void *api){
     endpoint=session;
     startId=messages->id("VPX",versionedMessages?"OnGameStart:1":"OnGameStart");
     messages->subscribe(session,startId,started,NULL);
+    if(versionedMessages && GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0) && exactRoomHost()){
+        endId=messages->id("VPX","OnGameEnd:1");
+        messages->subscribe(session,endId,ended,NULL);
+        roomLog("VPX game-end room capture enabled for standalone 7267.");
+    }
+    registerCabinetSetting(session);
 }
 __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api) {
     (void)session; (void)api;
@@ -282,9 +502,12 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
 }
 __declspec(dllexport) void DockAlignPluginUnload(void) {
     if(messages){
+        if(endId){messages->unsubscribe(endId,ended,NULL);messages->release(endId);endId=0;}
+        playing=false;
         messages->unsubscribe(startId,started,NULL);
         messages->release(startId);messages=NULL;
         SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
+        SetEnvironmentVariableW(L"DOCKALIGN_MENU",NULL);
     }
     // Keep the process-local layer enabled for subsequent tables in the editor.
 }

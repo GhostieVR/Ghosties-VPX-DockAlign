@@ -1,0 +1,1791 @@
+#define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
+#define XR_USE_GRAPHICS_API_D3D11
+
+#include <windows.h>
+#include <d3d11_1.h>
+#include <dxgi.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include <openxr/openxr_platform.h>
+
+#include "cabinet_xr.h"
+#include "cabinet_shaders.h"
+
+static const GUID kIID_ID3D11Device1 = {0xa04bfb29, 0x08ef, 0x43d6, {0xa4, 0x9c, 0xa9, 0xbd, 0xbd, 0xcb, 0xe6, 0x86}};
+static const GUID kIID_ID3D11DeviceContext1 = {0xbb2c6faa, 0xb5fb, 0x4082, {0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1}};
+static const GUID kIID_ID3D11Device = {0xdb6f6ddb, 0xac77, 0x4e88, {0x82, 0x53, 0x81, 0x9d, 0xf9, 0xbb, 0xf1, 0x40}};
+
+// Calibrated Arcade2TV-XR dimensions (24.0" wide = 609.6 mm, 17.0" deep = 431.8 mm):
+// - Flat rear shelf (8.0" = 203.2 mm deep), holding speakers and Quest controller docks.
+// - Sloped front control deck (14.1 deg downward slope toward player, ~9.0" = 228.6 mm
+//   projected depth at center nose, curving slightly back at outer front corners).
+// Coordinate origin for local model points is dock midpoint M = (0, 0, 0):
+// +X = player's right, +U = gravity up, +F = forward toward screen / rear edge.
+#define CAB_HALF_W         0.3048f
+#define CAB_SHELF_Y        0.0050f
+#define CAB_CREASE_Z      -0.0890f
+#define CAB_REAR_Z         0.1142f
+#define CAB_SLOPE_COS      0.96987f // cos(14.1 deg)
+#define CAB_SLOPE_SIN      0.24362f // sin(14.1 deg)
+#define CAB_SLOPE_LEN      0.2360f  // center nose length along slope
+#define CAB_SLOPE_SIDE     0.2080f  // outer curved corner length along slope
+#define CAB_BODY_BOT_Y    -0.1350f
+#define CAB_BASE_FWD_M     0.0254f  // calibrated +1.0" forward shift away from player (+axisF)
+
+#define MAX_SWAPCHAIN_IMAGES 8
+#define MAX_OVERLAY_VERTS    16384
+
+
+#define CTRL_COUNT           22
+#define ATLAS_COLS           4
+#define ATLAS_ROWS           6
+#define ATLAS_SLOT_W         256
+#define ATLAS_SLOT_H         84
+#define ATLAS_TEX_W          (ATLAS_COLS * ATLAS_SLOT_W)
+#define ATLAS_TEX_H          (ATLAS_ROWS * ATLAS_SLOT_H)
+
+typedef struct {
+    float x, y, z;
+    float u, v;
+    float r, g, b, a;
+} OverlayVertex;
+
+typedef struct {
+    float m[4][4];
+} Mat4;
+
+typedef enum {
+    KIND_TOP_BUTTON = 0,
+    KIND_SIDE_LEFT  = 1,
+    KIND_SIDE_RIGHT = 2,
+    KIND_STICK_LEFT = 3,
+    KIND_STICK_RIGHT= 4,
+} ControlKind;
+
+typedef struct {
+    const char *id;
+    const wchar_t *code;
+    const wchar_t *defaultLabel;
+    ControlKind kind;
+    float x;
+    float sOrZ;     // slope distance from crease for top controls; world Z for side buttons
+    float ySide;    // world Y for side buttons
+    float labelLift;
+    float labelXOff;
+    float labelZOff;
+} ControlDef;
+
+static const ControlDef kControls[CTRL_COUNT] = {
+    // Side flippers
+    {"lf",     L"SL",  L"", KIND_SIDE_LEFT,  -0.308f, -0.150f, -0.062f, 0.080f, -0.058f,  0.000f},
+    {"rf",     L"SR",  L"", KIND_SIDE_RIGHT,  0.308f, -0.150f, -0.062f, 0.080f,  0.058f,  0.000f},
+    // Top purple menu/start buttons
+    {"coin",   L"TL",  L"", KIND_TOP_BUTTON, -0.090f,  0.040f,  0.0f,   0.036f,  0.000f,  0.000f},
+    {"start",  L"TR",  L"", KIND_TOP_BUTTON,  0.090f,  0.040f,  0.0f,   0.044f,  0.000f,  0.000f},
+    // Left bank (staggered heights so dense cluster labels never collide)
+    {"l11",    L"L1",  L"", KIND_TOP_BUTTON, -0.177f,  0.090f,  0.0f,   0.062f, -0.012f,  0.014f},
+    {"l12",    L"L2",  L"", KIND_TOP_BUTTON, -0.135f,  0.090f,  0.0f,   0.030f,  0.000f,  0.010f},
+    {"l13",    L"L3",  L"", KIND_TOP_BUTTON, -0.092f,  0.090f,  0.0f,   0.062f,  0.012f,  0.014f},
+    {"l21",    L"L4",  L"", KIND_TOP_BUTTON, -0.178f,  0.121f,  0.0f,   0.030f, -0.008f,  0.000f},
+    {"l22",    L"L5",  L"", KIND_TOP_BUTTON, -0.136f,  0.121f,  0.0f,   0.050f, -0.024f,  0.000f},
+    {"l23",    L"L6",  L"", KIND_TOP_BUTTON, -0.093f,  0.121f,  0.0f,   0.046f,  0.035f,  0.000f},
+    {"l31",    L"L7",  L"", KIND_TOP_BUTTON, -0.193f,  0.161f,  0.0f,   0.030f, -0.010f, -0.010f},
+    {"l32",    L"L8",  L"", KIND_TOP_BUTTON, -0.152f,  0.161f,  0.0f,   0.048f,  0.008f, -0.012f},
+    // Right bank
+    {"r11",    L"R1",  L"", KIND_TOP_BUTTON,  0.184f,  0.090f,  0.0f,   0.064f, -0.010f,  0.014f},
+    {"r12",    L"R2",  L"", KIND_TOP_BUTTON,  0.222f,  0.090f,  0.0f,   0.048f,  0.000f,  0.014f},
+    {"r13",    L"R3",  L"", KIND_TOP_BUTTON,  0.260f,  0.090f,  0.0f,   0.030f,  0.010f,  0.010f},
+    {"r21",    L"R4",  L"", KIND_TOP_BUTTON,  0.184f,  0.121f,  0.0f,   0.030f, -0.006f,  0.000f},
+    {"r22",    L"R5",  L"", KIND_TOP_BUTTON,  0.222f,  0.121f,  0.0f,   0.030f,  0.000f,  0.000f},
+    {"r23",    L"R6",  L"", KIND_TOP_BUTTON,  0.260f,  0.121f,  0.0f,   0.030f,  0.010f,  0.000f},
+    {"r31",    L"R7",  L"", KIND_TOP_BUTTON,  0.171f,  0.160f,  0.0f,   0.030f, -0.006f, -0.012f},
+    {"r32",    L"R8",  L"", KIND_TOP_BUTTON,  0.210f,  0.160f,  0.0f,   0.030f,  0.008f, -0.012f},
+    // Right stick left/right navigation actions
+    {"stickL", L"\x2190 Stick", L"", KIND_STICK_LEFT,  0.138f, 0.116f, 0.0f, 0.088f, -0.042f, -0.012f},
+    {"stickR", L"Stick \x2192", L"", KIND_STICK_RIGHT, 0.138f, 0.116f, 0.0f, 0.068f,  0.025f, -0.026f},
+};
+
+static const char *const kDefaultPurpleSignals[CTRL_COUNT] = {
+    "4", "5", "10", "7",
+    "2", "3", "4", "0", "1", "5", "514;o;0.500000", "517;o;0.500000",
+    "6", "258", "8", "0", "259", "9", "256", "257",
+    "515;x;-0.500000", "515;o;0.500000"
+};
+
+static HANDLE g_iniWatch = INVALID_HANDLE_VALUE;
+static wchar_t g_iniWatchDir[32768];
+
+static wchar_t g_profilePath[32768];
+static wchar_t g_logPath[32768];
+static CabinetSettings g_settings;
+static CabinetAnchor g_anchor;
+
+// Per-control resolved label text (from settings/wheel-labels.txt or defaults).
+static wchar_t g_ctrlLabels[CTRL_COUNT][64];
+static uint32_t g_labelVersion = 1;
+static uint32_t g_atlasVersion = 0;
+
+// Cached geometry state (only rebuilt when anchor/settings/labels change).
+static OverlayVertex g_cachedVerts[MAX_OVERLAY_VERTS];
+static uint32_t g_cachedTotal = 0;
+static uint32_t g_cachedOpaque = 0;
+static uint32_t g_cachedTrans = 0;
+static uint32_t g_cachedAtlasOff = 0;
+static uint32_t g_cachedAtlasCount = 0;
+static bool g_meshDirty = true;
+
+// OpenXR view state captured in onViews().
+static XrSpace g_viewSpace = XR_NULL_HANDLE;
+static XrTime g_viewTime = 0;
+static uint32_t g_viewCount = 0;
+static XrView g_views[2];
+static bool g_viewsValid = false;
+
+// OpenXR + D3D11 session state.
+static XrInstance g_instance = XR_NULL_HANDLE;
+static XrSystemId g_systemId = XR_NULL_SYSTEM_ID;
+static XrSession g_session = XR_NULL_HANDLE;
+static PFN_xrGetInstanceProcAddr g_nextProc = NULL;
+static ID3D11Device *g_sessionD3d = NULL;
+static bool g_genericCabinet = false;
+static bool g_sessionInitTried = false;
+static uint32_t g_maxLayerCount = 0;
+static uint32_t g_eyeWidth = 0;
+static uint32_t g_eyeHeight = 0;
+static int64_t g_colorFormat = 0;
+static XrSwapchain g_swapchain = XR_NULL_HANDLE;
+static bool imagePending;
+static uint32_t pendingImage;
+static uint32_t g_imageCount = 0;
+static XrSwapchainImageD3D11KHR g_images[MAX_SWAPCHAIN_IMAGES];
+static ID3D11RenderTargetView *g_rtvs[MAX_SWAPCHAIN_IMAGES][2];
+
+static ID3D11Device *g_device = NULL;
+static ID3D11Device1 *g_device1 = NULL;
+static ID3D11DeviceContext *g_context = NULL;
+static ID3D11DeviceContext1 *g_context1 = NULL;
+static ID3DDeviceContextState *g_contextState = NULL;
+
+static ID3D11Texture2D *g_depthTex = NULL;
+static ID3D11DepthStencilView *g_dsv = NULL;
+static ID3D11VertexShader *g_vs = NULL;
+static ID3D11PixelShader *g_psColor = NULL;
+static ID3D11PixelShader *g_psTex = NULL;
+static ID3D11InputLayout *g_layout = NULL;
+static ID3D11Buffer *g_vb = NULL;
+static ID3D11Buffer *g_cb = NULL;
+static ID3D11RasterizerState *g_rs = NULL;
+static ID3D11DepthStencilState *g_dssWrite = NULL;
+static ID3D11DepthStencilState *g_dssNoWrite = NULL;
+static ID3D11BlendState *g_blend = NULL;
+static ID3D11SamplerState *g_sampler = NULL;
+static ID3D11Texture2D *g_atlasTex = NULL;
+static ID3D11ShaderResourceView *g_atlasSrv = NULL;
+
+static bool g_d3dReady = false;
+static bool g_xrReady = false;
+static bool g_loggedInit = false;
+
+
+static PFN_xrAcquireSwapchainImage g_acquireImage = NULL;
+static PFN_xrWaitSwapchainImage g_waitImage = NULL;
+static PFN_xrReleaseSwapchainImage g_releaseImage = NULL;
+static PFN_xrDestroySwapchain g_destroySwapchain = NULL;
+
+static void cabLog(const char *msg) {
+    if (!g_logPath[0]) return;
+    FILE *f = _wfopen(g_logPath, L"a");
+    if (f) {
+        fprintf(f, "%s\n", msg);
+        fclose(f);
+    }
+}
+
+static void siblingFile(wchar_t *out, const wchar_t *base, const wchar_t *name) {
+    const wchar_t *slash = wcsrchr(base, L'\\');
+    const wchar_t *fwd = wcsrchr(base, L'/');
+    if (fwd && (!slash || fwd > slash)) slash = fwd;
+    out[0] = 0;
+    if (!slash) return;
+    size_t prefix = (size_t)(slash - base) + 1;
+    if (prefix + wcslen(name) >= 32768) return;
+    wmemcpy(out, base, prefix);
+    wcscpy(out + prefix, name);
+}
+
+void cabinetXrSetLogPath(const wchar_t *logPath) {
+    if (logPath && wcslen(logPath) < 32768) wcscpy(g_logPath, logPath);
+    else g_logPath[0] = 0;
+}
+
+void cabinetXrConfigure(const wchar_t *profilePath, const char *logPathUtf8OrNull) {
+    (void)logPathUtf8OrNull;
+    if (profilePath && wcslen(profilePath) < 32768) wcscpy(g_profilePath, profilePath);
+    else g_profilePath[0] = 0;
+}
+
+static char *trimSpan(char *s) {
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
+        s[--len] = 0;
+    return s;
+}
+
+static const wchar_t *wheelLabelForAction(const char *action) {
+    if (!_stricmp(action, "LeftFlipper") || !_stricmp(action, "UILeft") || !_stricmp(action, "UIUp")) return L"Prev";
+    if (!_stricmp(action, "RightFlipper") || !_stricmp(action, "UIRight") || !_stricmp(action, "UIDown")) return L"Next";
+    if (!_stricmp(action, "LeftMagna")) return L"Letter -";
+    if (!_stricmp(action, "RightMagna")) return L"Letter +";
+    if (!_stricmp(action, "Start")) return L"Actions";
+    if (!_stricmp(action, "LaunchBall")) return L"Play";
+    if (!_stricmp(action, "InGameUI")) return L"Settings";
+    if (!_stricmp(action, "ExitGame")) return L"Back / Quit";
+    if (!_stricmp(action, "VRControllerCalibration")) return L"DockAlign";
+    if (!_stricmp(action, "VRCenter")) return L"VR View";
+    return NULL;
+}
+
+static bool extractCmdFlag(const wchar_t *flag, wchar_t *out, size_t cap) {
+    const wchar_t *cmd = GetCommandLineW();
+    if (!cmd) return false;
+    size_t flen = wcslen(flag);
+    for (const wchar_t *p = cmd; *p; p++) {
+        if ((p == cmd || p[-1] == L' ' || p[-1] == L'\t') &&
+            (*p == L'-' || *p == L'/') && !_wcsnicmp(p + 1, flag, flen) &&
+            (p[1 + flen] == L' ' || p[1 + flen] == L'\t' || p[1 + flen] == L'=')) {
+            const wchar_t *v = p + 1 + flen;
+            while (*v == L' ' || *v == L'\t' || *v == L'=') v++;
+            if (!*v) return false;
+            bool quoted = (*v == L'"');
+            if (quoted) v++;
+            size_t i = 0;
+            while (*v && i + 1 < cap && (quoted ? *v != L'"' : (*v != L' ' && *v != L'\t')))
+                out[i++] = *v++;
+            out[i] = 0;
+            return i > 0;
+        }
+    }
+    return false;
+}
+
+static bool resolveActiveIniPath(wchar_t *outIni, wchar_t *outDir) {
+    outIni[0] = outDir[0] = 0;
+    wchar_t buf[32768];
+    if (extractCmdFlag(L"Ini", buf, 32768)) {
+        if (GetFullPathNameW(buf, 32768, outIni, NULL) > 0) {
+            wcscpy(outDir, outIni);
+            wchar_t *sl = wcsrchr(outDir, L'\\');
+            if (sl) *sl = 0; else outDir[0] = 0;
+            return true;
+        }
+    }
+    if (GetEnvironmentVariableW(L"DOCKALIGN_PREF_PATH", buf, 32768) > 0 &&
+        wcslen(buf) + 16 < 32768) {
+        wcscpy(outIni, buf);
+        size_t l = wcslen(outIni);
+        if (l > 0 && outIni[l - 1] != L'\\' && outIni[l - 1] != L'/') wcscat(outIni, L"\\");
+        wcscpy(outDir, outIni);
+        if (wcslen(outDir) > 1) outDir[wcslen(outDir) - 1] = 0;
+        wcscat(outIni, L"VPinballX.ini");
+        return true;
+    }
+    if (extractCmdFlag(L"PrefPath", buf, 32768) && wcslen(buf) + 16 < 32768) {
+        if (GetFullPathNameW(buf, 32768, outIni, NULL) > 0) {
+            size_t l = wcslen(outIni);
+            if (l > 0 && outIni[l - 1] != L'\\' && outIni[l - 1] != L'/') wcscat(outIni, L"\\");
+            wcscpy(outDir, outIni);
+            if (wcslen(outDir) > 1) outDir[wcslen(outDir) - 1] = 0;
+            wcscat(outIni, L"VPinballX.ini");
+            return true;
+        }
+    }
+    if (GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI", outIni, 32768) > 0) {
+        wcscpy(outDir, outIni);
+        wchar_t *sl = wcsrchr(outDir, L'\\');
+        if (sl) *sl = 0; else outDir[0] = 0;
+        return true;
+    }
+    return false;
+}
+
+static void updateIniWatcher(const wchar_t *dir) {
+    if (!dir || !dir[0]) return;
+    if (g_iniWatch != INVALID_HANDLE_VALUE && !_wcsicmp(g_iniWatchDir, dir)) return;
+    if (g_iniWatch != INVALID_HANDLE_VALUE) {
+        FindCloseChangeNotification(g_iniWatch);
+        g_iniWatch = INVALID_HANDLE_VALUE;
+    }
+    g_iniWatchDir[0] = 0;
+    HANDLE h = FindFirstChangeNotificationW(dir, FALSE, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME);
+    if (h != INVALID_HANDLE_VALUE) {
+        g_iniWatch = h;
+        wcsncpy(g_iniWatchDir, dir, 32767);
+        g_iniWatchDir[32767] = 0;
+    }
+}
+
+static bool findNewestFileMatching(const wchar_t *pattern, wchar_t *outName, size_t cap) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FILETIME best = {0, 0};
+    bool found = false;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (!found || CompareFileTime(&fd.ftLastWriteTime, &best) > 0) {
+            best = fd.ftLastWriteTime;
+            wcsncpy(outName, fd.cFileName, cap - 1);
+            outName[cap - 1] = 0;
+            found = true;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+static bool signalMatches(const char *ctrlSig, const char *iniSig) {
+    if (!ctrlSig || !ctrlSig[0] || !iniSig || !iniSig[0]) return false;
+    if (!_stricmp(ctrlSig, iniSig)) return true;
+    // Axis tokens may format dead/threshold differently (e.g. "514;o;0.5" vs "514;o;0.500000").
+    const char *c1 = strchr(ctrlSig, ';'), *i1 = strchr(iniSig, ';');
+    if (c1 && i1) {
+        const char *c2 = strchr(c1 + 1, ';'), *i2 = strchr(i1 + 1, ';');
+        if (c2 && i2 && (c2 - ctrlSig) == (i2 - iniSig) &&
+            !_strnicmp(ctrlSig, iniSig, (size_t)(c2 - ctrlSig + 1))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void appendWheelLabel(wchar_t *dst, size_t cap, const wchar_t *add) {
+    if (!add || !add[0]) return;
+    if (wcsstr(dst, add)) return;
+    if (!dst[0]) {
+        wcsncpy(dst, add, cap - 1);
+        dst[cap - 1] = 0;
+    } else if (wcslen(dst) + 3 + wcslen(add) < cap) {
+        wcscat(dst, L" / ");
+        wcscat(dst, add);
+    }
+}
+
+static bool resolveLabelsFromIni(void) {
+    // Label resolution is serialized by the layer lock. Keep large buffers off the VPX render stack.
+    static wchar_t iniPath[32768], iniDir[32768];
+    if (!resolveActiveIniPath(iniPath, iniDir)) return false;
+    updateIniWatcher(iniDir);
+
+    FILE *f = _wfopen(iniPath, L"rb");
+    if (!f) return false;
+
+    // A .preset contains the plunger device, which can be a different port.
+    // The XR signal filename identifies the actual button device.
+    char devId[128] = {0};
+    static wchar_t settings109[32768];
+    wchar_t matchedName[MAX_PATH] = {0};
+    siblingFile(settings109,g_profilePath,L"10.9\\arcade2tv-xr-purple-v1-*.inputs");
+    if(findNewestFileMatching(settings109,matchedName,MAX_PATH)){
+        const size_t prefix=wcslen(L"arcade2tv-xr-purple-v1-");
+        size_t len=wcslen(matchedName);
+        if(len>prefix+7){
+            matchedName[len-7]=0;
+            if(!WideCharToMultiByte(CP_UTF8,0,matchedName+prefix,-1,devId,sizeof devId,NULL,NULL))devId[0]=0;
+        }
+    }
+
+    // Read [Input] section into memory for device discovery + mapping resolution.
+    char line[4096];
+    bool inInput = false, sawInput = false;
+    char devLine[2048] = {0};
+    static char mapLines[32][4096];
+    char mapActions[32][64];
+    int mapCount = 0;
+    while (fgets(line, sizeof line, f)) {
+        char *s = trimSpan(line);
+        if (!s[0] || s[0] == ';' || s[0] == '#') continue;
+        if (s[0] == '[') {
+            inInput = !_stricmp(s, "[Input]");
+            if (inInput) sawInput = true;
+            continue;
+        }
+        if (!inInput) continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char *k = trimSpan(s);
+        char *v = trimSpan(eq + 1);
+        if (!_stricmp(k, "Devices")) {
+            strncpy(devLine, v, sizeof devLine - 1);
+        } else if (!_strnicmp(k, "Mapping.", 8) && mapCount < 32) {
+            const char *act = k + 8;
+            if (wheelLabelForAction(act)) {
+                strncpy(mapActions[mapCount], act, 63);
+                mapActions[mapCount][63] = 0;
+                strncpy(mapLines[mapCount], v, 4095);
+                mapLines[mapCount][4095] = 0;
+                mapCount++;
+            }
+        }
+    }
+    fclose(f);
+    if (!sawInput) return false;
+
+    if (!devId[0] && devLine[0]) {
+        // Fallback: identify Arcade2TV-XR main port GUIDs in INI [Input] Devices.
+        char *tok = strtok(devLine, ";");
+        while (tok) {
+            char *t = trimSpan(tok);
+            if (!_strnicmp(t, "SDLJoy_0300fa665e0400008e020000", 31) ||
+                !_strnicmp(t, "SDLJoy_0300fa675e0400008e020000", 31)) {
+                strncpy(devId, t, sizeof devId - 1);
+                devId[sizeof devId-1]=0;
+                break;
+            }
+            tok = strtok(NULL, ";");
+        }
+    }
+    if (!devId[0]) return false;
+
+    // Build signal list per control (defaults + optional learned .inputs overrides).
+    char sigs[CTRL_COUNT][64];
+    for (int i = 0; i < CTRL_COUNT; i++) {
+        strncpy(sigs[i], kDefaultPurpleSignals[i], 63);
+        sigs[i][63] = 0;
+    }
+    static wchar_t inputsPath[32768];
+    wchar_t wDevId[128];
+    if (MultiByteToWideChar(CP_UTF8, 0, devId, -1, wDevId, 128) > 0) {
+        wchar_t rel[256];
+        _snwprintf(rel, 256, L"10.9\\arcade2tv-xr-purple-v1-%ls.inputs", wDevId);
+        rel[255] = 0;
+        siblingFile(inputsPath, g_profilePath, rel);
+        FILE *ipf = _wfopen(inputsPath, L"r");
+        if (ipf) {
+            char iline[256];
+            while (fgets(iline, sizeof iline, ipf)) {
+                char *nl = strpbrk(iline, "\r\n");
+                if (nl) *nl = 0;
+                char *eq = strchr(iline, '=');
+                if (!eq) continue;
+                *eq = 0;
+                const char *val = (eq[1] == '@') ? eq + 2 : eq + 1;
+                for (int i = 0; i < CTRL_COUNT; i++) {
+                    if (!strcmp(iline, kControls[i].id)) {
+                        strncpy(sigs[i], val, 63);
+                        sigs[i][63] = 0;
+                        break;
+                    }
+                }
+            }
+            fclose(ipf);
+        }
+    }
+
+    for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
+    size_t devLen = strlen(devId);
+    for (int m = 0; m < mapCount; m++) {
+        const wchar_t *wLabel = wheelLabelForAction(mapActions[m]);
+        if (!wLabel) continue;
+        char copy[4096];
+        strncpy(copy, mapLines[m], sizeof copy - 1);
+        copy[sizeof copy - 1] = 0;
+        char *tok = strtok(copy, "|");
+        while (tok) {
+            char *t = trimSpan(tok);
+            if (!strchr(t, '&') && !_strnicmp(t, devId, devLen) && t[devLen] == ';') {
+                const char *iniSig = t + devLen + 1;
+                for (int i = 0; i < CTRL_COUNT; i++) {
+                    if (signalMatches(sigs[i], iniSig)) {
+                        appendWheelLabel(g_ctrlLabels[i], 64, wLabel);
+                    }
+                }
+            }
+            tok = strtok(NULL, "|");
+        }
+    }
+    return true;
+}
+
+static void reloadLabelsOnly(void) {
+    wchar_t prev[CTRL_COUNT][64];
+    memcpy(prev, g_ctrlLabels, sizeof prev);
+
+    for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
+
+    if (!resolveLabelsFromIni()) {
+        // Fallback to exported settings/wheel-labels.txt when INI/device is absent.
+        wchar_t lblFile[32768];
+        siblingFile(lblFile, g_profilePath, L"wheel-labels.txt");
+        FILE *lf = _wfopen(lblFile, L"rb");
+        if (lf) {
+            char line[256];
+            while (fgets(line, sizeof line, lf)) {
+                char *nl = strpbrk(line, "\r\n");
+                if (nl) *nl = 0;
+                if (line[0] == '#' || !line[0]) continue;
+                char *eq = strchr(line, '=');
+                if (!eq) continue;
+                *eq = 0;
+                for (int i = 0; i < CTRL_COUNT; i++) {
+                    if (!strcmp(line, kControls[i].id) && eq[1]) {
+                        MultiByteToWideChar(CP_UTF8, 0, eq + 1, -1, g_ctrlLabels[i], 64);
+                        g_ctrlLabels[i][63] = 0;
+                        break;
+                    }
+                }
+            }
+            fclose(lf);
+        }
+    }
+
+    if (memcmp(prev, g_ctrlLabels, sizeof prev) != 0) {
+        g_labelVersion++;
+        g_meshDirty = true;
+    }
+}
+
+void cabinetXrReloadConfig(void) {
+    CabinetSettings next = {0};
+    next.enabled = true;
+    g_genericCabinet = false;
+    for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
+
+    if (!g_profilePath[0]) {
+        g_settings = next;
+        g_labelVersion++;
+        g_meshDirty = true;
+        return;
+    }
+
+    wchar_t modeFile[32768];
+    siblingFile(modeFile, g_profilePath, L"cabinet-mode.txt");
+    FILE *mf = _wfopen(modeFile, L"r");
+    if (mf) {
+        char mode[64] = {0};
+        if (fscanf(mf, "%63s", mode) == 1 && !_stricmp(mode, "generic")) {
+            fclose(mf);
+            g_genericCabinet = true;
+            next.enabled=false;
+            g_settings = next;
+            g_labelVersion++;
+            g_meshDirty = true;
+            return;
+        }
+        fclose(mf);
+    }
+
+    wchar_t cfgFile[32768];
+    siblingFile(cfgFile, g_profilePath, L"wheel-cabinet.txt");
+    FILE *cf = _wfopen(cfgFile, L"r");
+    if (cf) {
+        int en = 0;
+        double tr = 0, tf = 0, tu = 0, ty = 0;
+        int n = fscanf(cf, "%d %lf %lf %lf %lf", &en, &tr, &tf, &tu, &ty);
+        fclose(cf);
+        if (n >= 1) next.enabled = (en == 1);
+        if (n >= 5 && fabs(tr) <= 0.5 && fabs(tf) <= 0.5 && fabs(tu) <= 0.5 && fabs(ty) <= 45.0) {
+            next.trimRight = tr;
+            next.trimForward = tf;
+            next.trimUp = tu;
+            next.trimYawDeg = ty;
+        }
+    }
+    wchar_t envVal[4] = {0};
+    if (GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET", envVal, 4) == 1) {
+        next.enabled = (envVal[0] == L'1');
+    }
+    g_settings = next;
+
+    reloadLabelsOnly();
+    g_labelVersion++;
+    g_meshDirty = true;
+}
+
+void cabinetXrSyncEnvFlag(void) {
+    if (g_genericCabinet) {
+        g_settings.enabled = false;
+        return;
+    }
+    wchar_t envVal[4] = {0};
+    if (GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET", envVal, 4) == 1) {
+        bool en = (envVal[0] == L'1');
+        if (en != g_settings.enabled) {
+            g_settings.enabled = en;
+            g_meshDirty = true;
+        }
+    }
+    if (g_settings.enabled && g_iniWatch != INVALID_HANDLE_VALUE &&
+        WaitForSingleObject(g_iniWatch, 0) == WAIT_OBJECT_0) {
+        // Rearm once. A busy directory must never trap the render thread here.
+        if(!FindNextChangeNotification(g_iniWatch)){FindCloseChangeNotification(g_iniWatch);g_iniWatch=INVALID_HANDLE_VALUE;}
+        reloadLabelsOnly();
+    }
+}
+
+bool cabinetXrIsEnabled(void) { return g_settings.enabled; }
+
+void cabinetXrSetAnchor(const CabinetAnchor *anchor) {
+    if (anchor && anchor->valid) g_anchor = *anchor;
+    else memset(&g_anchor, 0, sizeof g_anchor);
+    g_meshDirty = true;
+}
+
+void cabinetXrClearAnchor(void) {
+    memset(&g_anchor, 0, sizeof g_anchor);
+    g_meshDirty = true;
+}
+
+bool cabinetXrHasAnchor(void) { return g_anchor.valid; }
+
+const CabinetAnchor *cabinetXrGetAnchor(void) { return &g_anchor; }
+
+__declspec(dllexport) int cabinetXrQueryLabel(const char *id, wchar_t *out, int cap) {
+    if (out && cap > 0) out[0] = 0;
+    if (!id || !out || cap <= 0) return 0;
+    for (int i = 0; i < CTRL_COUNT; i++) {
+        if (!strcmp(id, kControls[i].id)) {
+            wcsncpy(out, g_ctrlLabels[i], (size_t)cap - 1);
+            out[cap - 1] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void cabinetXrUpdateViews(XrSpace space, XrTime displayTime, uint32_t viewCount,
+                          const XrView *views, bool viewsValid) {
+    g_viewSpace = space;
+    g_viewTime = displayTime;
+    g_viewCount = viewCount > 2 ? 2 : viewCount;
+    if (views && g_viewCount >= 2 && viewsValid) {
+        g_views[0] = views[0];
+        g_views[1] = views[1];
+        g_viewsValid = true;
+    } else {
+        g_viewsValid = false;
+    }
+}
+
+static void safeRelease(void *pp) {
+    IUnknown **unk = (IUnknown **)pp;
+    if (*unk) {
+        IUnknown_Release(*unk);
+        *unk = NULL;
+    }
+}
+
+static void releaseLabelAtlas(void) {
+    safeRelease(&g_atlasSrv);
+    safeRelease(&g_atlasTex);
+    g_atlasVersion = 0;
+}
+
+static void releaseSessionResources(void) {
+    for (uint32_t i = 0; i < MAX_SWAPCHAIN_IMAGES; i++) {
+        safeRelease(&g_rtvs[i][0]);
+        safeRelease(&g_rtvs[i][1]);
+    }
+    if (g_swapchain != XR_NULL_HANDLE && g_destroySwapchain) {
+        g_destroySwapchain(g_swapchain);
+    }
+    imagePending=false;
+    g_swapchain = XR_NULL_HANDLE;
+    g_imageCount = 0;
+    g_xrReady = false;
+
+    releaseLabelAtlas();
+    safeRelease(&g_dsv);
+    safeRelease(&g_depthTex);
+    safeRelease(&g_sampler);
+    safeRelease(&g_blend);
+    safeRelease(&g_dssNoWrite);
+    safeRelease(&g_dssWrite);
+    safeRelease(&g_rs);
+    safeRelease(&g_cb);
+    safeRelease(&g_vb);
+    safeRelease(&g_layout);
+    safeRelease(&g_psTex);
+    safeRelease(&g_psColor);
+    safeRelease(&g_vs);
+    safeRelease(&g_contextState);
+    safeRelease(&g_context1);
+    safeRelease(&g_context);
+    safeRelease(&g_device1);
+    safeRelease(&g_device);
+
+    g_d3dReady = false;
+    g_sessionInitTried = false;
+    safeRelease(&g_sessionD3d);
+    g_session = XR_NULL_HANDLE;
+    g_systemId = XR_NULL_SYSTEM_ID;
+    g_loggedInit = false;
+
+    g_viewsValid = false;
+    g_viewSpace = XR_NULL_HANDLE;
+    g_viewTime = 0;
+    cabinetXrClearAnchor();
+}
+
+void cabinetXrResetAll(void) {
+    releaseSessionResources();
+    if (g_iniWatch != INVALID_HANDLE_VALUE) {
+        FindCloseChangeNotification(g_iniWatch);
+        g_iniWatch = INVALID_HANDLE_VALUE;
+    }
+    g_iniWatchDir[0] = 0;
+    g_instance = XR_NULL_HANDLE;
+    g_nextProc = NULL;
+    g_acquireImage = NULL;
+    g_waitImage = NULL;
+    g_releaseImage = NULL;
+    g_destroySwapchain = NULL;
+    g_maxLayerCount = 0;
+    g_eyeWidth = 0;
+    g_eyeHeight = 0;
+    g_colorFormat = 0;
+}
+
+static void drawOutlinedText(HDC dc, const wchar_t *text, RECT rc, COLORREF fg) {
+    SetTextColor(dc, RGB(0, 0, 0));
+    const int offs[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
+    for (int i = 0; i < 4; i++) {
+        RECT r2 = rc;
+        OffsetRect(&r2, offs[i][0], offs[i][1]);
+        DrawTextW(dc, text, -1, &r2, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    SetTextColor(dc, fg);
+    DrawTextW(dc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+}
+
+static bool rebuildLabelAtlas(void) {
+    if (!g_device) return false;
+    releaseLabelAtlas();
+
+    BITMAPINFO bmi = {0};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = ATLAS_TEX_W;
+    bmi.bmiHeader.biHeight = -ATLAS_TEX_H;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void *bits = NULL;
+    HDC screenDc = GetDC(NULL);
+    HDC memDc = CreateCompatibleDC(screenDc);
+    HBITMAP dib = CreateDIBSection(memDc, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (screenDc) ReleaseDC(NULL, screenDc);
+    if (!memDc || !dib || !bits) {
+        if (dib) DeleteObject(dib);
+        if (memDc) DeleteDC(memDc);
+        return false;
+    }
+
+    HGDIOBJ oldBmp = SelectObject(memDc, dib);
+    uint32_t *px = (uint32_t *)bits;
+    memset(px, 0, (size_t)ATLAS_TEX_W * ATLAS_TEX_H * 4);
+
+    HFONT fontBig = CreateFontW(-30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS,
+                                ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    HFONT fontSmall = CreateFontW(-22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                  DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS,
+                                  ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    SetBkMode(memDc, TRANSPARENT);
+
+    // Slots 0..CTRL_COUNT-1: button/stick labels. Slot CTRL_COUNT (22): "10 cm" bar label.
+    for (int s = 0; s <= CTRL_COUNT; s++) {
+        int col = s % ATLAS_COLS;
+        int row = s / ATLAS_COLS;
+        int x0 = col * ATLAS_SLOT_W;
+        int y0 = row * ATLAS_SLOT_H;
+
+        bool isBar = (s == CTRL_COUNT);
+        bool active = isBar || (g_ctrlLabels[s][0] != 0);
+
+        uint8_t bgR = active ? 20 : 18, bgG = active ? 28 : 24, bgB = active ? 46 : 36;
+        uint8_t bdR = isBar ? 255 : active ? 130 : 62;
+        uint8_t bdG = isBar ? 210 : active ? 84  : 75;
+        uint8_t bdB = isBar ? 30  : active ? 215 : 98;
+        uint8_t alpha = active ? 240 : 175;
+
+        int padX = active ? 4 : 44;
+        int padY = active ? 4 : 16;
+        for (int y = padY; y < ATLAS_SLOT_H - padY; y++) {
+            for (int x = padX; x < ATLAS_SLOT_W - padX; x++) {
+                bool edge = (x < padX + 3 || x >= ATLAS_SLOT_W - padX - 3 ||
+                             y < padY + 3 || y >= ATLAS_SLOT_H - padY - 3);
+                uint8_t r = edge ? bdR : bgR;
+                uint8_t g = edge ? bdG : bgG;
+                uint8_t b = edge ? bdB : bgB;
+                px[(y0 + y) * ATLAS_TEX_W + (x0 + x)] =
+                    ((uint32_t)alpha << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+            }
+        }
+
+        if (isBar) {
+            SelectObject(memDc, fontBig);
+            RECT rc = {x0 + 8, y0 + 6, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 6};
+            drawOutlinedText(memDc, L"10 cm", rc, RGB(255, 226, 90));
+        } else if (!active) {
+            SelectObject(memDc, fontSmall);
+            RECT rc = {x0 + padX + 4, y0 + padY + 2, x0 + ATLAS_SLOT_W - padX - 4, y0 + ATLAS_SLOT_H - padY - 2};
+            drawOutlinedText(memDc, kControls[s].code, rc, RGB(150, 165, 190));
+        } else {
+            // Check for " / " shared-action split onto second line.
+            wchar_t line1[96], line2[64];
+            line2[0] = 0;
+            const wchar_t *slash = wcsstr(g_ctrlLabels[s], L" / ");
+            if (slash) {
+                size_t len1 = (size_t)(slash - g_ctrlLabels[s]);
+                if (len1 > 40) len1 = 40;
+                wchar_t part1[48];
+                wmemcpy(part1, g_ctrlLabels[s], len1);
+                part1[len1] = 0;
+                _snwprintf(line1, 96, L"%ls \x00B7 %ls", kControls[s].code, part1);
+                _snwprintf(line2, 64, L"%ls", slash + 3);
+            } else {
+                _snwprintf(line1, 96, L"%ls \x00B7 %ls", kControls[s].code, g_ctrlLabels[s]);
+            }
+            line1[95] = 0;
+            line2[63] = 0;
+
+            if (line2[0]) {
+                SelectObject(memDc, fontSmall);
+                RECT r1 = {x0 + 8, y0 + 8, x0 + ATLAS_SLOT_W - 8, y0 + 42};
+                RECT r2 = {x0 + 8, y0 + 40, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 8};
+                drawOutlinedText(memDc, line1, r1, RGB(255, 215, 70));
+                drawOutlinedText(memDc, line2, r2, RGB(240, 246, 255));
+            } else {
+                SelectObject(memDc, fontBig);
+                RECT rc = {x0 + 8, y0 + 6, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 6};
+                drawOutlinedText(memDc, line1, rc, RGB(248, 250, 255));
+            }
+        }
+    }
+
+    // Restore alpha for GDI-drawn pixels inside active/dimmed boxes while converting BGRA -> RGBA.
+    for (int s = 0; s <= CTRL_COUNT; s++) {
+        int col = s % ATLAS_COLS, row = s / ATLAS_COLS;
+        int x0 = col * ATLAS_SLOT_W, y0 = row * ATLAS_SLOT_H;
+        bool isBar = (s == CTRL_COUNT);
+        bool active = isBar || (g_ctrlLabels[s][0] != 0);
+        uint32_t alpha = (uint32_t)(active ? 240 : 175) << 24;
+        int padX = active ? 4 : 44, padY = active ? 4 : 16;
+        for (int y = padY; y < ATLAS_SLOT_H - padY; y++) {
+            for (int x = padX; x < ATLAS_SLOT_W - padX; x++) {
+                uint32_t v = px[(y0 + y) * ATLAS_TEX_W + (x0 + x)];
+                uint32_t r = (v >> 16) & 0xFFu, g = (v >> 8) & 0xFFu, b = v & 0xFFu;
+                px[(y0 + y) * ATLAS_TEX_W + (x0 + x)] = alpha | (b << 16) | (g << 8) | r;
+            }
+        }
+    }
+
+    D3D11_TEXTURE2D_DESC td = {0};
+    td.Width = ATLAS_TEX_W;
+    td.Height = ATLAS_TEX_H;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA initData = {0};
+    initData.pSysMem = px;
+    initData.SysMemPitch = ATLAS_TEX_W * 4;
+
+    HRESULT hr = ID3D11Device_CreateTexture2D(g_device, &td, &initData, &g_atlasTex);
+    if (SUCCEEDED(hr) && g_atlasTex) {
+        hr = ID3D11Device_CreateShaderResourceView(g_device, (ID3D11Resource *)g_atlasTex, NULL, &g_atlasSrv);
+    }
+
+    SelectObject(memDc, oldBmp);
+    DeleteObject(fontBig);
+    DeleteObject(fontSmall);
+    DeleteObject(dib);
+    DeleteDC(memDc);
+
+    if (FAILED(hr) || !g_atlasTex || !g_atlasSrv) {
+        releaseLabelAtlas();
+        return false;
+    }
+    g_atlasVersion = g_labelVersion;
+    return true;
+}
+
+static bool initD3D11Resources(ID3D11Device *device, uint32_t width, uint32_t height) {
+    if (!device || !width || !height) return false;
+
+    g_device = device;
+    ID3D11Device_AddRef(g_device);
+    if (FAILED(ID3D11Device_QueryInterface(g_device, &kIID_ID3D11Device1, (void **)&g_device1)))
+        return false;
+    ID3D11Device_GetImmediateContext(g_device, &g_context);
+    if (!g_context || FAILED(ID3D11DeviceContext_QueryInterface(g_context, &kIID_ID3D11DeviceContext1, (void **)&g_context1)))
+        return false;
+
+    D3D_FEATURE_LEVEL fl = ID3D11Device_GetFeatureLevel(g_device);
+    if (FAILED(ID3D11Device1_CreateDeviceContextState(g_device1, 0, &fl, 1, D3D11_SDK_VERSION,
+                                                      &kIID_ID3D11Device, NULL, &g_contextState)))
+        return false;
+
+    if (FAILED(ID3D11Device_CreateVertexShader(g_device, g_cabinet_vs, sizeof g_cabinet_vs, NULL, &g_vs)))
+        return false;
+    if (FAILED(ID3D11Device_CreatePixelShader(g_device, g_cabinet_ps_color, sizeof g_cabinet_ps_color, NULL, &g_psColor)))
+        return false;
+    if (FAILED(ID3D11Device_CreatePixelShader(g_device, g_cabinet_ps_tex, sizeof g_cabinet_ps_tex, NULL, &g_psTex)))
+        return false;
+
+    D3D11_INPUT_ELEMENT_DESC elems[3] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    if (FAILED(ID3D11Device_CreateInputLayout(g_device, elems, 3, g_cabinet_vs, sizeof g_cabinet_vs, &g_layout)))
+        return false;
+
+    D3D11_BUFFER_DESC vbd = {0};
+    vbd.ByteWidth = MAX_OVERLAY_VERTS * (UINT)sizeof(OverlayVertex);
+    vbd.Usage = D3D11_USAGE_DYNAMIC;
+    vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    vbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(ID3D11Device_CreateBuffer(g_device, &vbd, NULL, &g_vb)))
+        return false;
+
+    D3D11_BUFFER_DESC cbd = {0};
+    cbd.ByteWidth = sizeof(Mat4);
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(ID3D11Device_CreateBuffer(g_device, &cbd, NULL, &g_cb)))
+        return false;
+
+    D3D11_TEXTURE2D_DESC dtd = {0};
+    dtd.Width = width;
+    dtd.Height = height;
+    dtd.MipLevels = 1;
+    dtd.ArraySize = 1;
+    dtd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dtd.SampleDesc.Count = 1;
+    dtd.Usage = D3D11_USAGE_DEFAULT;
+    dtd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    if (FAILED(ID3D11Device_CreateTexture2D(g_device, &dtd, NULL, &g_depthTex)))
+        return false;
+    if (FAILED(ID3D11Device_CreateDepthStencilView(g_device, (ID3D11Resource *)g_depthTex, NULL, &g_dsv)))
+        return false;
+
+    D3D11_RASTERIZER_DESC rsd = {0};
+    rsd.FillMode = D3D11_FILL_SOLID;
+    rsd.CullMode = D3D11_CULL_NONE;
+    rsd.DepthClipEnable = TRUE;
+    if (FAILED(ID3D11Device_CreateRasterizerState(g_device, &rsd, &g_rs)))
+        return false;
+
+    D3D11_DEPTH_STENCIL_DESC dsd = {0};
+    dsd.DepthEnable = TRUE;
+    dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    dsd.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+    if (FAILED(ID3D11Device_CreateDepthStencilState(g_device, &dsd, &g_dssWrite)))
+        return false;
+    dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    if (FAILED(ID3D11Device_CreateDepthStencilState(g_device, &dsd, &g_dssNoWrite)))
+        return false;
+
+    D3D11_BLEND_DESC bld = {0};
+    bld.RenderTarget[0].BlendEnable = TRUE;
+    bld.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    bld.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    bld.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bld.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    bld.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    bld.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bld.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    if (FAILED(ID3D11Device_CreateBlendState(g_device, &bld, &g_blend)))
+        return false;
+
+    D3D11_SAMPLER_DESC smpd = {0};
+    smpd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    smpd.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    smpd.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    smpd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    smpd.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(ID3D11Device_CreateSamplerState(g_device, &smpd, &g_sampler)))
+        return false;
+
+    if (!rebuildLabelAtlas()) return false;
+
+    g_d3dReady = true;
+    return true;
+}
+
+static int64_t pickColorFormat(const int64_t *formats, uint32_t count) {
+    const int64_t preferred[4] = {
+        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_B8G8R8A8_UNORM,
+    };
+    for (int p = 0; p < 4; p++) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (formats[i] == preferred[p]) return preferred[p];
+        }
+    }
+    return 0;
+}
+
+static void ensureSessionResources(void) {
+    if (g_xrReady || g_sessionInitTried || !g_settings.enabled || !g_instance ||
+        !g_session || !g_sessionD3d || !g_nextProc) {
+        return;
+    }
+    g_sessionInitTried = true;
+
+    XrInstance instance = g_instance;
+    XrSystemId systemId = g_systemId;
+    XrSession session = g_session;
+    PFN_xrGetInstanceProcAddr nextProc = g_nextProc;
+    ID3D11Device *d3dDevice = g_sessionD3d;
+
+    PFN_xrGetSystemProperties getSysProps = NULL;
+    PFN_xrEnumerateViewConfigurationViews enumViews = NULL;
+    PFN_xrEnumerateSwapchainFormats enumFormats = NULL;
+    PFN_xrCreateSwapchain createSwapchain = NULL;
+    PFN_xrEnumerateSwapchainImages enumImages = NULL;
+    nextProc(instance, "xrGetSystemProperties", (PFN_xrVoidFunction *)&getSysProps);
+    nextProc(instance, "xrEnumerateViewConfigurationViews", (PFN_xrVoidFunction *)&enumViews);
+    nextProc(instance, "xrEnumerateSwapchainFormats", (PFN_xrVoidFunction *)&enumFormats);
+    nextProc(instance, "xrCreateSwapchain", (PFN_xrVoidFunction *)&createSwapchain);
+    nextProc(instance, "xrEnumerateSwapchainImages", (PFN_xrVoidFunction *)&enumImages);
+    nextProc(instance, "xrAcquireSwapchainImage", (PFN_xrVoidFunction *)&g_acquireImage);
+    nextProc(instance, "xrWaitSwapchainImage", (PFN_xrVoidFunction *)&g_waitImage);
+    nextProc(instance, "xrReleaseSwapchainImage", (PFN_xrVoidFunction *)&g_releaseImage);
+    nextProc(instance, "xrDestroySwapchain", (PFN_xrVoidFunction *)&g_destroySwapchain);
+    if (!getSysProps || !enumViews || !enumFormats || !createSwapchain || !enumImages ||
+        !g_acquireImage || !g_waitImage || !g_releaseImage || !g_destroySwapchain) {
+        cabLog("VR cabinet overlay inactive: required OpenXR swapchain functions missing.");
+        return;
+    }
+
+    XrSystemProperties sysProps = {XR_TYPE_SYSTEM_PROPERTIES};
+    if (getSysProps(instance, systemId, &sysProps) != XR_SUCCESS) return;
+    g_maxLayerCount = sysProps.graphicsProperties.maxLayerCount;
+    if (g_maxLayerCount < 3) {
+        cabLog("VR cabinet overlay inactive: OpenXR runtime maxLayerCount < 3.");
+        return;
+    }
+
+    uint32_t viewCount = 0;
+    XrViewConfigurationView viewConfigs[2] = {
+        {XR_TYPE_VIEW_CONFIGURATION_VIEW},
+        {XR_TYPE_VIEW_CONFIGURATION_VIEW},
+    };
+    if (enumViews(instance, systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &viewCount, viewConfigs) != XR_SUCCESS ||
+        viewCount < 2) {
+        cabLog("VR cabinet overlay inactive: stereo view configuration unavailable.");
+        return;
+    }
+    uint32_t w = viewConfigs[0].recommendedImageRectWidth;
+    uint32_t h = viewConfigs[0].recommendedImageRectHeight;
+    if (w > sysProps.graphicsProperties.maxSwapchainImageWidth) w = sysProps.graphicsProperties.maxSwapchainImageWidth;
+    if (h > sysProps.graphicsProperties.maxSwapchainImageHeight) h = sysProps.graphicsProperties.maxSwapchainImageHeight;
+    if (!w || !h) return;
+    g_eyeWidth = w;
+    g_eyeHeight = h;
+
+    uint32_t fmtCount = 0;
+    if (enumFormats(session, 0, &fmtCount, NULL) != XR_SUCCESS || !fmtCount) return;
+    int64_t formats[64];
+    if (fmtCount > 64) fmtCount = 64;
+    if (enumFormats(session, fmtCount, &fmtCount, formats) != XR_SUCCESS) return;
+    g_colorFormat = pickColorFormat(formats, fmtCount);
+    if (!g_colorFormat) {
+        cabLog("VR cabinet overlay inactive: no compatible RGBA/BGRA swapchain format.");
+        return;
+    }
+
+    if (!initD3D11Resources(d3dDevice, g_eyeWidth, g_eyeHeight)) {
+        cabLog("VR cabinet overlay inactive: D3D11 resource initialization failed.");
+        return;
+    }
+
+    XrSwapchainCreateInfo sci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    sci.format = g_colorFormat;
+    sci.sampleCount = 1;
+    sci.width = g_eyeWidth;
+    sci.height = g_eyeHeight;
+    sci.faceCount = 1;
+    sci.arraySize = 2;
+    sci.mipCount = 1;
+    if (createSwapchain(session, &sci, &g_swapchain) != XR_SUCCESS || g_swapchain == XR_NULL_HANDLE) {
+        cabLog("VR cabinet overlay inactive: xrCreateSwapchain failed.");
+        return;
+    }
+
+    if (enumImages(g_swapchain, 0, &g_imageCount, NULL) != XR_SUCCESS || !g_imageCount || g_imageCount > MAX_SWAPCHAIN_IMAGES) {
+        return;
+    }
+    for (uint32_t i = 0; i < g_imageCount; i++) {
+        g_images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR;
+        g_images[i].next = NULL;
+        g_images[i].texture = NULL;
+    }
+    if (enumImages(g_swapchain, g_imageCount, &g_imageCount, (XrSwapchainImageBaseHeader *)g_images) != XR_SUCCESS) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < g_imageCount; i++) {
+        for (uint32_t eye = 0; eye < 2; eye++) {
+            D3D11_RENDER_TARGET_VIEW_DESC rtvd = {0};
+            rtvd.Format = (DXGI_FORMAT)g_colorFormat;
+            rtvd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+            rtvd.Texture2DArray.MipSlice = 0;
+            rtvd.Texture2DArray.FirstArraySlice = eye;
+            rtvd.Texture2DArray.ArraySize = 1;
+            if (FAILED(ID3D11Device_CreateRenderTargetView(g_device, (ID3D11Resource *)g_images[i].texture, &rtvd, &g_rtvs[i][eye]))) {
+                return;
+            }
+        }
+    }
+
+    g_xrReady = true;
+    g_meshDirty = true;
+    if (!g_loggedInit) {
+        char buf[192];
+        snprintf(buf, sizeof buf, "VR cabinet overlay ready (%ux%u, fmt %lld, maxLayers %u).",
+                 g_eyeWidth, g_eyeHeight, (long long)g_colorFormat, g_maxLayerCount);
+        cabLog(buf);
+        g_loggedInit = true;
+    }
+}
+
+void cabinetXrOnCreateSession(XrInstance instance, XrSystemId systemId, XrSession session,
+                              const XrSessionCreateInfo *createInfo, PFN_xrGetInstanceProcAddr nextProc) {
+    releaseSessionResources();
+    g_instance = instance;
+    g_systemId = systemId;
+    g_session = session;
+    g_nextProc = nextProc;
+    if (!instance || !session || !createInfo || !nextProc) return;
+
+    ID3D11Device *d3dDevice = NULL;
+    const XrBaseInStructure *ext = (const XrBaseInStructure *)createInfo->next;
+    while (ext) {
+        if (ext->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR) {
+            d3dDevice = ((const XrGraphicsBindingD3D11KHR *)ext)->device;
+            break;
+        }
+        ext = ext->next;
+    }
+    if (!d3dDevice) {
+        cabLog("VR cabinet overlay inactive: session does not use D3D11.");
+        return;
+    }
+    g_sessionD3d = d3dDevice;
+    ID3D11Device_AddRef(g_sessionD3d);
+    // Allocate render targets only after a supported wheel has a valid anchor.
+}
+
+void cabinetXrOnDestroySession(XrSession session) {
+    if (session == g_session || session == XR_NULL_HANDLE) {
+        releaseSessionResources();
+    }
+}
+
+void cabinetXrOnDestroyInstance(XrInstance instance) {
+    if (instance == g_instance || instance == XR_NULL_HANDLE) {
+        cabinetXrResetAll();
+    }
+}
+
+static XrVector3f vAdd(XrVector3f a, XrVector3f b) { return (XrVector3f){a.x + b.x, a.y + b.y, a.z + b.z}; }
+static XrVector3f vScale(XrVector3f a, float s) { return (XrVector3f){a.x * s, a.y * s, a.z * s}; }
+
+static void trimmedBasis(XrVector3f *outOrigin, XrVector3f *outX, XrVector3f *outU, XrVector3f *outF) {
+    float yawRad = (float)(g_settings.trimYawDeg * 3.14159265358979323846 / 180.0);
+    float c = cosf(yawRad), s = sinf(yawRad);
+    *outX = vAdd(vScale(g_anchor.axisX, c), vScale(g_anchor.axisF, -s));
+    *outU = g_anchor.axisU;
+    *outF = vAdd(vScale(g_anchor.axisX, s), vScale(g_anchor.axisF, c));
+    XrVector3f o = g_anchor.midpoint;
+    o = vAdd(o, vScale(g_anchor.axisX, (float)g_settings.trimRight));
+    o = vAdd(o, vScale(g_anchor.axisU, (float)g_settings.trimUp));
+    o = vAdd(o, vScale(g_anchor.axisF, CAB_BASE_FWD_M + (float)g_settings.trimForward));
+    *outOrigin = o;
+}
+
+static XrVector3f localToWorld(float rightM, float upM, float fwdM) {
+    XrVector3f o, tx, tu, tf;
+    trimmedBasis(&o, &tx, &tu, &tf);
+    o = vAdd(o, vScale(tx, rightM));
+    o = vAdd(o, vScale(tu, upM));
+    o = vAdd(o, vScale(tf, fwdM));
+    return o;
+}
+
+static void deckPoint(float xM, float sSlopeM, float normalOffM, float *outX, float *outY, float *outZ) {
+    *outX = xM;
+    *outY = CAB_SHELF_Y - sSlopeM * CAB_SLOPE_SIN + normalOffM * CAB_SLOPE_COS;
+    *outZ = CAB_CREASE_Z - sSlopeM * CAB_SLOPE_COS - normalOffM * CAB_SLOPE_SIN;
+}
+
+typedef struct {
+    OverlayVertex *verts;
+    uint32_t count;
+} MeshBuilder;
+
+static void pushTri(MeshBuilder *mb, XrVector3f a, XrVector3f b, XrVector3f c,
+                    float r, float g, float bl, float al) {
+    if (mb->count + 3 > MAX_OVERLAY_VERTS) return;
+    OverlayVertex v[3] = {
+        {a.x, a.y, a.z, 0.f, 0.f, r, g, bl, al},
+        {b.x, b.y, b.z, 0.f, 0.f, r, g, bl, al},
+        {c.x, c.y, c.z, 0.f, 0.f, r, g, bl, al},
+    };
+    memcpy(&mb->verts[mb->count], v, sizeof v);
+    mb->count += 3;
+}
+
+static void pushQuadColor(MeshBuilder *mb, XrVector3f p0, XrVector3f p1, XrVector3f p2, XrVector3f p3,
+                          float r, float g, float b, float a) {
+    pushTri(mb, p0, p1, p2, r, g, b, a);
+    pushTri(mb, p0, p2, p3, r, g, b, a);
+}
+
+static void pushBoxWorld(MeshBuilder *mb, XrVector3f center, XrVector3f ax, XrVector3f ay, XrVector3f az,
+                         float hx, float hy, float hz, float r, float g, float b, float a) {
+    XrVector3f dx = vScale(ax, hx), dy = vScale(ay, hy), dz = vScale(az, hz);
+    XrVector3f p000 = vAdd(vAdd(vAdd(center, vScale(dx, -1)), vScale(dy, -1)), vScale(dz, -1));
+    XrVector3f p100 = vAdd(vAdd(vAdd(center, dx), vScale(dy, -1)), vScale(dz, -1));
+    XrVector3f p110 = vAdd(vAdd(vAdd(center, dx), dy), vScale(dz, -1));
+    XrVector3f p010 = vAdd(vAdd(vAdd(center, vScale(dx, -1)), dy), vScale(dz, -1));
+    XrVector3f p001 = vAdd(vAdd(vAdd(center, vScale(dx, -1)), vScale(dy, -1)), dz);
+    XrVector3f p101 = vAdd(vAdd(vAdd(center, dx), vScale(dy, -1)), dz);
+    XrVector3f p111 = vAdd(vAdd(vAdd(center, dx), dy), dz);
+    XrVector3f p011 = vAdd(vAdd(vAdd(center, vScale(dx, -1)), dy), dz);
+
+    pushQuadColor(mb, p001, p101, p111, p011, r, g, b, a);
+    pushQuadColor(mb, p100, p000, p010, p110, r, g, b, a);
+    pushQuadColor(mb, p000, p001, p011, p010, r, g, b, a);
+    pushQuadColor(mb, p101, p100, p110, p111, r, g, b, a);
+    pushQuadColor(mb, p011, p111, p110, p010, r, g, b, a);
+    pushQuadColor(mb, p000, p100, p101, p001, r, g, b, a);
+}
+
+static void pushBeamWorld(MeshBuilder *mb, XrVector3f p0, XrVector3f p1, float halfThick,
+                          float r, float g, float b, float a) {
+    XrVector3f d = {p1.x - p0.x, p1.y - p0.y, p1.z - p0.z};
+    float len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len < 1e-5f) return;
+    XrVector3f dir = {d.x / len, d.y / len, d.z / len};
+    XrVector3f up = fabsf(dir.y) > 0.9f ? (XrVector3f){1.f, 0.f, 0.f} : (XrVector3f){0.f, 1.f, 0.f};
+    XrVector3f side = {
+        dir.y * up.z - dir.z * up.y,
+        dir.z * up.x - dir.x * up.z,
+        dir.x * up.y - dir.y * up.x,
+    };
+    float sl = sqrtf(side.x * side.x + side.y * side.y + side.z * side.z);
+    side = (XrVector3f){side.x / sl, side.y / sl, side.z / sl};
+    XrVector3f perp = {
+        side.y * dir.z - side.z * dir.y,
+        side.z * dir.x - side.x * dir.z,
+        side.x * dir.y - side.y * dir.x,
+    };
+    XrVector3f mid = {0.5f * (p0.x + p1.x), 0.5f * (p0.y + p1.y), 0.5f * (p0.z + p1.z)};
+    pushBoxWorld(mb, mid, side, perp, dir, halfThick, halfThick, 0.5f * len, r, g, b, a);
+}
+
+static void pushBeamLocal(MeshBuilder *mb, float x0, float y0, float z0, float x1, float y1, float z1,
+                          float halfThick, float r, float g, float b, float a) {
+    pushBeamWorld(mb, localToWorld(x0, y0, z0), localToWorld(x1, y1, z1), halfThick, r, g, b, a);
+}
+
+static void pushCylinder(MeshBuilder *mb, XrVector3f baseCenter, XrVector3f axisDir,
+                         XrVector3f orthoU, XrVector3f orthoV, float radius, float height,
+                         int segs, float rTop, float gTop, float bTop, float rSide, float gSide, float bSide, float a) {
+    XrVector3f topCenter = vAdd(baseCenter, vScale(axisDir, height));
+    const float twoPi = 6.28318530718f;
+    for (int i = 0; i < segs; i++) {
+        float a0 = twoPi * i / segs;
+        float a1 = twoPi * (i + 1) / segs;
+        XrVector3f rad0 = vAdd(vScale(orthoU, cosf(a0) * radius), vScale(orthoV, sinf(a0) * radius));
+        XrVector3f rad1 = vAdd(vScale(orthoU, cosf(a1) * radius), vScale(orthoV, sinf(a1) * radius));
+        XrVector3f b0 = vAdd(baseCenter, rad0), b1 = vAdd(baseCenter, rad1);
+        XrVector3f t0 = vAdd(topCenter, rad0), t1 = vAdd(topCenter, rad1);
+        pushQuadColor(mb, b0, b1, t1, t0, rSide, gSide, bSide, a);
+        pushTri(mb, topCenter, t0, t1, rTop, gTop, bTop, a);
+    }
+}
+
+static void pushRingLocal(MeshBuilder *mb, float cx, float cy, float cz, float radius, int segs,
+                          float thick, float r, float g, float b, float a) {
+    const float twoPi = 6.28318530718f;
+    for (int i = 0; i < segs; i++) {
+        float a0 = twoPi * i / segs, a1 = twoPi * (i + 1) / segs;
+        pushBeamLocal(mb,
+                      cx + cosf(a0) * radius, cy, cz + sinf(a0) * radius,
+                      cx + cosf(a1) * radius, cy, cz + sinf(a1) * radius,
+                      thick, r, g, b, a);
+    }
+}
+
+static void pushSphere(MeshBuilder *mb, XrVector3f center, XrVector3f ax, XrVector3f ay, XrVector3f az,
+                       float radius, int slices, int stacks, float r, float g, float b, float a) {
+    const float pi = 3.14159265359f;
+    for (int st = 0; st < stacks; st++) {
+        float p0 = -0.5f * pi + pi * st / stacks;
+        float p1 = -0.5f * pi + pi * (st + 1) / stacks;
+        float cp0 = cosf(p0), sp0 = sinf(p0);
+        float cp1 = cosf(p1), sp1 = sinf(p1);
+        float shade = 0.72f + 0.28f * (0.5f + 0.5f * sp1);
+        for (int sl = 0; sl < slices; sl++) {
+            float t0 = 2.f * pi * sl / slices;
+            float t1 = 2.f * pi * (sl + 1) / slices;
+            XrVector3f v00 = vAdd(center, vScale(vAdd(vAdd(vScale(ax, cp0 * cosf(t0)), vScale(az, cp0 * sinf(t0))), vScale(ay, sp0)), radius));
+            XrVector3f v10 = vAdd(center, vScale(vAdd(vAdd(vScale(ax, cp0 * cosf(t1)), vScale(az, cp0 * sinf(t1))), vScale(ay, sp0)), radius));
+            XrVector3f v11 = vAdd(center, vScale(vAdd(vAdd(vScale(ax, cp1 * cosf(t1)), vScale(az, cp1 * sinf(t1))), vScale(ay, sp1)), radius));
+            XrVector3f v01 = vAdd(center, vScale(vAdd(vAdd(vScale(ax, cp1 * cosf(t0)), vScale(az, cp1 * sinf(t0))), vScale(ay, sp1)), radius));
+            pushQuadColor(mb, v00, v10, v11, v01, r * shade, g * shade, b * shade, a);
+        }
+    }
+}
+
+static void pushAtlasLabelQuad(MeshBuilder *mb, int slot, XrVector3f center, float halfW, float halfH) {
+    if (mb->count + 6 > MAX_OVERLAY_VERTS) return;
+    int col = slot % ATLAS_COLS, row = slot / ATLAS_COLS;
+    float u0 = (float)col / ATLAS_COLS;
+    float u1 = (float)(col + 1) / ATLAS_COLS;
+    float v0 = (float)row / ATLAS_ROWS;
+    float v1 = (float)(row + 1) / ATLAS_ROWS;
+
+    XrVector3f o, tx, tu, tf;
+    trimmedBasis(&o, &tx, &tu, &tf);
+    (void)o;
+
+    // Tilt 38 deg toward player so labels face downward-looking headset cleanly.
+    const float tiltUp = 0.788f, tiltBack = 0.616f;
+    XrVector3f rightVec = vScale(tx, halfW);
+    XrVector3f upVec = vAdd(vScale(tu, halfH * tiltUp), vScale(tf, halfH * tiltBack));
+
+    XrVector3f c0 = vAdd(vAdd(center, vScale(rightVec, -1.f)), vScale(upVec, -1.f));
+    XrVector3f c1 = vAdd(vAdd(center, rightVec), vScale(upVec, -1.f));
+    XrVector3f c2 = vAdd(vAdd(center, rightVec), upVec);
+    XrVector3f c3 = vAdd(vAdd(center, vScale(rightVec, -1.f)), upVec);
+
+    OverlayVertex q[6] = {
+        {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f},
+        {c1.x, c1.y, c1.z, u1, v1, 1.f, 1.f, 1.f, 1.f},
+        {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f},
+        {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f},
+        {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f},
+        {c3.x, c3.y, c3.z, u0, v0, 1.f, 1.f, 1.f, 1.f},
+    };
+    memcpy(&mb->verts[mb->count], q, sizeof q);
+    mb->count += 6;
+}
+
+static void rebuildGeometryCache(void) {
+    MeshBuilder mb = {g_cachedVerts, 0};
+
+    XrVector3f o, tx, tu, tf;
+    trimmedBasis(&o, &tx, &tu, &tf);
+    (void)o;
+
+    // Deck tangent & surface normal on the 14.1 deg sloped front panel.
+    XrVector3f deckTanX = tx;
+    XrVector3f deckTanF = vAdd(vScale(tf, CAB_SLOPE_COS), vScale(tu, CAB_SLOPE_SIN)); // up the slope
+    XrVector3f deckNorm = vAdd(vScale(tu, CAB_SLOPE_COS), vScale(tf, -CAB_SLOPE_SIN));
+
+    float fxC, fyC, fzC, fxS, fyS, fzS;
+    deckPoint(0.f, CAB_SLOPE_LEN, 0.f, &fxC, &fyC, &fzC);
+    deckPoint(0.f, CAB_SLOPE_SIDE, 0.f, &fxS, &fyS, &fzS);
+
+    // 1. Structural edge beams for 24" x 17" shell (rear shelf + sloped front deck + dark skirt).
+    const float edge = 0.0022f;
+    const float er = 0.72f, eg = 0.76f, eb = 0.84f;
+    // Rear shelf outline
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_SHELF_Y, CAB_REAR_Z,  CAB_HALF_W, CAB_SHELF_Y, CAB_REAR_Z, edge, er, eg, eb, 0.85f);
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, edge, 0.82f, 0.86f, 0.94f, 0.92f);
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_SHELF_Y, CAB_REAR_Z, -CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, edge, er, eg, eb, 0.85f);
+    pushBeamLocal(&mb,  CAB_HALF_W, CAB_SHELF_Y, CAB_REAR_Z,  CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, edge, er, eg, eb, 0.85f);
+    // Sloped front deck outline (left, right, angled front corners, front nose)
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, -CAB_HALF_W, fyS, fzS, edge, er, eg, eb, 0.90f);
+    pushBeamLocal(&mb,  CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z,  CAB_HALF_W, fyS, fzS, edge, er, eg, eb, 0.90f);
+    pushBeamLocal(&mb, -CAB_HALF_W, fyS, fzS, -0.220f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    pushBeamLocal(&mb, -0.220f,     fyC, fzC,  0.220f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    pushBeamLocal(&mb,  0.220f,     fyC, fzC,  CAB_HALF_W, fyS, fzS, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    // Lower skirt corners
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f,  CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f, edge, 0.28f, 0.36f, 0.55f, 0.70f);
+    pushBeamLocal(&mb, -CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f, -CAB_HALF_W, fyS, fzS, edge, 0.28f, 0.36f, 0.55f, 0.70f);
+    pushBeamLocal(&mb,  CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f,  CAB_HALF_W, fyS, fzS, edge, 0.28f, 0.36f, 0.55f, 0.70f);
+
+    // 2. Speaker grilles/rings & Quest dock pocket frames on rear shelf.
+    pushCylinder(&mb, localToWorld(-0.076f, CAB_SHELF_Y + 0.0005f, 0.005f), tu, tx, tf, 0.048f, 0.0016f, 16,
+                 0.06f, 0.07f, 0.09f, 0.05f, 0.06f, 0.08f, 0.92f);
+    pushCylinder(&mb, localToWorld( 0.076f, CAB_SHELF_Y + 0.0005f, 0.005f), tu, tx, tf, 0.048f, 0.0016f, 16,
+                 0.06f, 0.07f, 0.09f, 0.05f, 0.06f, 0.08f, 0.92f);
+    pushRingLocal(&mb, -0.076f, CAB_SHELF_Y + 0.002f, 0.005f, 0.052f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
+    pushRingLocal(&mb,  0.076f, CAB_SHELF_Y + 0.002f, 0.005f, 0.052f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
+    for (int side = -1; side <= 1; side += 2) {
+        float dx = side * 0.188f;
+        pushBeamLocal(&mb, dx - 0.042f, CAB_SHELF_Y + 0.001f, -0.054f, dx + 0.042f, CAB_SHELF_Y + 0.001f, -0.054f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx - 0.042f, CAB_SHELF_Y + 0.001f,  0.054f, dx + 0.042f, CAB_SHELF_Y + 0.001f,  0.054f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx - 0.042f, CAB_SHELF_Y + 0.001f, -0.054f, dx - 0.042f, CAB_SHELF_Y + 0.001f,  0.054f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx + 0.042f, CAB_SHELF_Y + 0.001f, -0.054f, dx + 0.042f, CAB_SHELF_Y + 0.001f,  0.054f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+    }
+
+    // 3. Purple status bezel around TL/TR + signature purple outer corner bezels.
+    {
+        float bx, by, bz;
+        deckPoint(0.f, 0.040f, 0.003f, &bx, &by, &bz);
+        pushBoxWorld(&mb, localToWorld(bx, by, bz), deckTanX, deckNorm, deckTanF,
+                     0.112f, 0.003f, 0.017f, 0.44f, 0.22f, 0.76f, 0.92f);
+
+        for (int side = -1; side <= 1; side += 2) {
+            float px, py, pz;
+            deckPoint(side * 0.260f, 0.106f, 0.002f, &px, &py, &pz);
+            pushBoxWorld(&mb, localToWorld(px, py, pz), deckTanX, deckNorm, deckTanF,
+                         0.025f, 0.0022f, 0.046f, 0.36f, 0.18f, 0.68f, 0.85f);
+        }
+    }
+
+    // 4. Subtle left & right sensor lock LED pips at raw captured grip poses.
+    pushBoxWorld(&mb, g_anchor.left,  g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.14f, 0.88f, 0.62f, 0.95f);
+    pushBoxWorld(&mb, g_anchor.right, g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.98f, 0.50f, 0.24f, 0.95f);
+
+    // 5. Trackball (center dome) + 2 Joysticks + Front-right plunger landmark.
+    {
+        float tx0, ty0, tz0;
+        deckPoint(0.f, 0.132f, 0.f, &tx0, &ty0, &tz0);
+        XrVector3f tbCenter = localToWorld(tx0, ty0, tz0);
+        pushCylinder(&mb, tbCenter, deckNorm, deckTanX, deckTanF, 0.042f, 0.003f, 14,
+                     0.10f, 0.12f, 0.16f, 0.15f, 0.18f, 0.24f, 1.0f);
+        pushSphere(&mb, vAdd(tbCenter, vScale(deckNorm, 0.002f)), deckTanX, deckNorm, deckTanF,
+                   0.035f, 12, 6, 0.90f, 0.92f, 0.96f, 1.0f);
+
+        const float stickXs[2] = {-0.260f, 0.138f};
+        const float stickSs[2] = {0.115f, 0.116f};
+        for (int i = 0; i < 2; i++) {
+            float sx, sy, sz;
+            deckPoint(stickXs[i], stickSs[i], 0.f, &sx, &sy, &sz);
+            XrVector3f base = localToWorld(sx, sy, sz);
+            // Dust washer on sloped surface
+            pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.024f, 0.002f, 10,
+                         0.08f, 0.09f, 0.11f, 0.06f, 0.07f, 0.09f, 1.0f);
+            // Vertical shaft + red ball top
+            pushCylinder(&mb, base, tu, tx, tf, 0.0045f, 0.046f, 8,
+                         0.75f, 0.78f, 0.84f, 0.65f, 0.68f, 0.74f, 1.0f);
+            pushSphere(&mb, vAdd(base, vScale(tu, 0.056f)), tx, tu, tf,
+                       0.0175f, 10, 6, 0.90f, 0.12f, 0.16f, 1.0f);
+        }
+
+        // Subtle front-right plunger landmark
+        XrVector3f plBase = localToWorld(0.200f, -0.112f, fzS + 0.010f);
+        pushCylinder(&mb, plBase, vScale(tf, -1.f), tx, tu, 0.006f, 0.036f, 8,
+                     0.75f, 0.78f, 0.84f, 0.62f, 0.65f, 0.70f, 0.95f);
+        pushCylinder(&mb, vAdd(plBase, vScale(tf, -0.036f)), vScale(tf, -1.f), tx, tu, 0.016f, 0.012f, 10,
+                     0.85f, 0.88f, 0.94f, 0.58f, 0.62f, 0.68f, 0.95f);
+    }
+
+    // 6. All 20 pushbuttons (SL, SR, TL, TR, L1..L8, R1..R8) + leader lines to label positions.
+    XrVector3f labelAnchors[CTRL_COUNT];
+    for (int i = 0; i < CTRL_COUNT; i++) {
+        const ControlDef *c = &kControls[i];
+        bool active = (g_ctrlLabels[i][0] != 0);
+        XrVector3f capPos = {0};
+
+        if (c->kind == KIND_TOP_BUTTON) {
+            float bx, by, bz;
+            deckPoint(c->x, c->sOrZ, 0.f, &bx, &by, &bz);
+            XrVector3f base = localToWorld(bx, by, bz);
+            bool menuBtn = (i == 2 || i == 3);
+            float rTop = menuBtn ? 0.14f : active ? 0.92f : 0.42f;
+            float gTop = menuBtn ? 0.16f : active ? 0.16f : 0.14f;
+            float bTop = menuBtn ? 0.20f : active ? 0.22f : 0.18f;
+            // Bezel + plunger cap
+            pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.0155f, 0.004f, 10,
+                         rTop * 0.7f, gTop * 0.7f, bTop * 0.7f, 0.12f, 0.12f, 0.16f, 1.0f);
+            pushCylinder(&mb, vAdd(base, vScale(deckNorm, 0.004f)), deckNorm, deckTanX, deckTanF,
+                         0.0120f, 0.005f, 10, rTop, gTop, bTop, rTop * 0.75f, gTop * 0.75f, bTop * 0.75f, 1.0f);
+            capPos = vAdd(base, vScale(deckNorm, 0.009f));
+        } else if (c->kind == KIND_SIDE_LEFT || c->kind == KIND_SIDE_RIGHT) {
+            float dirSign = (c->kind == KIND_SIDE_LEFT) ? -1.f : 1.f;
+            XrVector3f wallBase = localToWorld(c->x, c->ySide, c->sOrZ);
+            XrVector3f outAxis = vScale(tx, dirSign);
+            pushCylinder(&mb, wallBase, outAxis, tf, tu, 0.0165f, 0.008f, 10,
+                         active ? 0.96f : 0.62f, active ? 0.98f : 0.64f, active ? 1.00f : 0.68f,
+                         0.68f, 0.70f, 0.74f, 1.0f);
+            capPos = vAdd(wallBase, vScale(outAxis, 0.008f));
+        } else {
+            // Right-stick directional actions attach near the red ball top.
+            float sx, sy, sz;
+            deckPoint(c->x, c->sOrZ, 0.f, &sx, &sy, &sz);
+            capPos = vAdd(localToWorld(sx, sy, sz), vScale(tu, 0.068f));
+        }
+
+        XrVector3f lblPos = vAdd(capPos, vScale(tu, c->labelLift));
+        lblPos = vAdd(lblPos, vScale(tx, c->labelXOff));
+        lblPos = vAdd(lblPos, vScale(tf, c->labelZOff));
+        labelAnchors[i] = lblPos;
+
+        // Show leader stems only for controls bound on the VPX games wheel.
+        if (active) {
+            XrVector3f stemEnd = vAdd(lblPos, vScale(tu, -0.012f));
+            pushBeamWorld(&mb, capPos, stemEnd, 0.0011f, 0.78f, 0.68f, 0.98f, 0.92f);
+        }
+    }
+
+    g_cachedOpaque = mb.count;
+
+    // 7. Translucent white-silver matte deck surfaces + dark lower body panels.
+    // Rear flat shelf
+    pushQuadColor(&mb,
+                  localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+                  localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+                  localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_REAR_Z),
+                  localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_REAR_Z),
+                  0.16f, 0.19f, 0.24f, 0.42f);
+    // Sloped front deck (center + tapered outer corners)
+    pushQuadColor(&mb,
+                  localToWorld(-0.220f, fyC - 0.001f, fzC),
+                  localToWorld( 0.220f, fyC - 0.001f, fzC),
+                  localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+                  localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+                  0.19f, 0.22f, 0.28f, 0.44f);
+    pushTri(&mb,
+            localToWorld(-CAB_HALF_W, fyS - 0.001f, fzS),
+            localToWorld(-0.220f,     fyC - 0.001f, fzC),
+            localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+            0.19f, 0.22f, 0.28f, 0.44f);
+    pushTri(&mb,
+            localToWorld( 0.220f,     fyC - 0.001f, fzC),
+            localToWorld( CAB_HALF_W, fyS - 0.001f, fzS),
+            localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
+            0.19f, 0.22f, 0.28f, 0.44f);
+    // Front & side lower dark body panels
+    pushQuadColor(&mb,
+                  localToWorld(-CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f),
+                  localToWorld( CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f),
+                  localToWorld( CAB_HALF_W, fyS, fzS),
+                  localToWorld(-CAB_HALF_W, fyS, fzS),
+                  0.03f, 0.04f, 0.07f, 0.48f);
+    pushQuadColor(&mb,
+                  localToWorld(-CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f),
+                  localToWorld(-CAB_HALF_W, fyS, fzS),
+                  localToWorld(-CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z),
+                  localToWorld(-CAB_HALF_W, CAB_BODY_BOT_Y, CAB_CREASE_Z),
+                  0.03f, 0.04f, 0.07f, 0.45f);
+    pushQuadColor(&mb,
+                  localToWorld( CAB_HALF_W, CAB_BODY_BOT_Y, fzS + 0.02f),
+                  localToWorld( CAB_HALF_W, CAB_BODY_BOT_Y, CAB_CREASE_Z),
+                  localToWorld( CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z),
+                  localToWorld( CAB_HALF_W, fyS, fzS),
+                  0.03f, 0.04f, 0.07f, 0.45f);
+
+    g_cachedTrans = mb.count - g_cachedOpaque;
+
+    // 8. Stereo label quads from the single shared atlas (only controls active on the VPX wheel).
+    g_cachedAtlasOff = mb.count;
+    for (int i = 0; i < CTRL_COUNT; i++) {
+        if (!g_ctrlLabels[i][0]) continue;
+        pushAtlasLabelQuad(&mb, i, labelAnchors[i], 0.040f, 0.014f);
+    }
+
+    g_cachedAtlasCount = mb.count - g_cachedAtlasOff;
+    g_cachedTotal = mb.count;
+    g_meshDirty = false;
+}
+
+static Mat4 buildEyeMVP(const XrView *view) {
+    float qx = view->pose.orientation.x, qy = view->pose.orientation.y;
+    float qz = view->pose.orientation.z, qw = view->pose.orientation.w;
+    float rx[3] = {1.f - 2.f * (qy * qy + qz * qz), 2.f * (qx * qy + qz * qw), 2.f * (qx * qz - qy * qw)};
+    float ry[3] = {2.f * (qx * qy - qz * qw), 1.f - 2.f * (qx * qx + qz * qz), 2.f * (qy * qz + qx * qw)};
+    float rz[3] = {2.f * (qx * qz + qy * qw), 2.f * (qy * qz - qx * qw), 1.f - 2.f * (qx * qx + qy * qy)};
+    float px = view->pose.position.x, py = view->pose.position.y, pz = view->pose.position.z;
+
+    Mat4 V = {{
+        {rx[0], ry[0], rz[0], 0.f},
+        {rx[1], ry[1], rz[1], 0.f},
+        {rx[2], ry[2], rz[2], 0.f},
+        {-(px * rx[0] + py * rx[1] + pz * rx[2]),
+         -(px * ry[0] + py * ry[1] + pz * ry[2]),
+         -(px * rz[0] + py * rz[1] + pz * rz[2]), 1.f},
+    }};
+
+    float tanL = tanf(view->fov.angleLeft), tanR = tanf(view->fov.angleRight);
+    float tanD = tanf(view->fov.angleDown), tanU = tanf(view->fov.angleUp);
+    float w = tanR - tanL, h = tanU - tanD;
+    const float zNear = 0.05f, zFar = 10.0f;
+
+    Mat4 P = {{
+        {2.f / w, 0.f, 0.f, 0.f},
+        {0.f, 2.f / h, 0.f, 0.f},
+        {(tanR + tanL) / w, (tanU + tanD) / h, -zFar / (zFar - zNear), -1.f},
+        {0.f, 0.f, -(zFar * zNear) / (zFar - zNear), 0.f},
+    }};
+
+    Mat4 MVP = {0};
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 4; c++) {
+            MVP.m[r][c] = V.m[r][0] * P.m[0][c] + V.m[r][1] * P.m[1][c] +
+                          V.m[r][2] * P.m[2][c] + V.m[r][3] * P.m[3][c];
+        }
+    }
+    return MVP;
+}
+
+static bool renderEyeImage(uint32_t imageIndex) {
+    if (g_atlasVersion != g_labelVersion || !g_atlasSrv) {
+        if (!rebuildLabelAtlas()) return false;
+    }
+
+    ID3DDeviceContextState *prevState = NULL;
+    ID3D11DeviceContext1_SwapDeviceContextState(g_context1, g_contextState, &prevState);
+
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    if (g_meshDirty) {
+        rebuildGeometryCache();
+        if (!g_cachedTotal) {
+            ID3D11DeviceContext1_SwapDeviceContextState(g_context1, prevState, NULL);
+            safeRelease(&prevState);
+            return false;
+        }
+        if (SUCCEEDED(ID3D11DeviceContext_Map(g_context, (ID3D11Resource *)g_vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            memcpy(mapped.pData, g_cachedVerts, g_cachedTotal * sizeof(OverlayVertex));
+            ID3D11DeviceContext_Unmap(g_context, (ID3D11Resource *)g_vb, 0);
+        } else {
+            g_meshDirty=true;
+            ID3D11DeviceContext1_SwapDeviceContextState(g_context1, prevState, NULL);
+            safeRelease(&prevState);
+            return false;
+        }
+    }
+
+    D3D11_VIEWPORT vp = {0.f, 0.f, (float)g_eyeWidth, (float)g_eyeHeight, 0.f, 1.f};
+    UINT stride = (UINT)sizeof(OverlayVertex), offset = 0;
+    float blendFactor[4] = {0.f, 0.f, 0.f, 0.f};
+
+    ID3D11DeviceContext_RSSetViewports(g_context, 1, &vp);
+    ID3D11DeviceContext_RSSetState(g_context, g_rs);
+    ID3D11DeviceContext_OMSetBlendState(g_context, g_blend, blendFactor, 0xFFFFFFFFu);
+    ID3D11DeviceContext_IASetInputLayout(g_context, g_layout);
+    ID3D11DeviceContext_IASetVertexBuffers(g_context, 0, 1, &g_vb, &stride, &offset);
+    ID3D11DeviceContext_IASetPrimitiveTopology(g_context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(g_context, g_vs, NULL, 0);
+    ID3D11DeviceContext_VSSetConstantBuffers(g_context, 0, 1, &g_cb);
+    ID3D11DeviceContext_PSSetSamplers(g_context, 0, 1, &g_sampler);
+
+    const float clearColor[4] = {0.f, 0.f, 0.f, 0.f};
+    for (uint32_t eye = 0; eye < 2; eye++) {
+        ID3D11RenderTargetView *rtv = g_rtvs[imageIndex][eye];
+        ID3D11DeviceContext_ClearRenderTargetView(g_context, rtv, clearColor);
+        ID3D11DeviceContext_ClearDepthStencilView(g_context, g_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+        ID3D11DeviceContext_OMSetRenderTargets(g_context, 1, &rtv, g_dsv);
+
+        Mat4 mvp = buildEyeMVP(&g_views[eye]);
+        if (SUCCEEDED(ID3D11DeviceContext_Map(g_context, (ID3D11Resource *)g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            memcpy(mapped.pData, &mvp, sizeof mvp);
+            ID3D11DeviceContext_Unmap(g_context, (ID3D11Resource *)g_cb, 0);
+        } else {
+            ID3D11DeviceContext1_SwapDeviceContextState(g_context1,prevState,NULL);
+            safeRelease(&prevState);
+            return false;
+        }
+
+        ID3D11DeviceContext_PSSetShader(g_context, g_psColor, NULL, 0);
+        if (g_cachedOpaque) {
+            ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssWrite, 0);
+            ID3D11DeviceContext_Draw(g_context, g_cachedOpaque, 0);
+        }
+        if (g_cachedTrans) {
+            ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssNoWrite, 0);
+            ID3D11DeviceContext_Draw(g_context, g_cachedTrans, g_cachedOpaque);
+        }
+        if (g_atlasSrv && g_cachedAtlasCount) {
+            ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssNoWrite, 0);
+            ID3D11DeviceContext_PSSetShader(g_context, g_psTex, NULL, 0);
+            ID3D11DeviceContext_PSSetShaderResources(g_context, 0, 1, &g_atlasSrv);
+            ID3D11DeviceContext_Draw(g_context, g_cachedAtlasCount, g_cachedAtlasOff);
+        }
+    }
+
+    ID3D11DeviceContext1_SwapDeviceContextState(g_context1, prevState, NULL);
+    safeRelease(&prevState);
+    return true;
+}
+
+const XrFrameEndInfo *cabinetXrPrepareFrame(XrSession session,const XrFrameEndInfo *frameEndInfo,
+                           bool shouldRender,bool wheelActive,CabinetFrame *out) {
+    if (!frameEndInfo || !shouldRender || !wheelActive || !g_settings.enabled ||
+        session != g_session || !g_anchor.valid || !g_viewsValid || g_viewCount < 2 ||
+        g_viewSpace != g_anchor.space || frameEndInfo->displayTime != g_viewTime ||
+        !frameEndInfo->layers || !frameEndInfo->layerCount || frameEndInfo->layerCount >= MAX_LAYERS_OUT)
+        return frameEndInfo;
+    if (!g_xrReady && !g_sessionInitTried)ensureSessionResources();
+    if (!g_d3dReady || !g_xrReady || frameEndInfo->layerCount >= g_maxLayerCount)return frameEndInfo;
+
+    // A timed-out image is still acquired. Retry the same wait next frame.
+    // Never stall VPX waiting for this optional overlay.
+    if(!imagePending){
+        XrSwapchainImageAcquireInfo acq={XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        if(g_acquireImage(g_swapchain,&acq,&pendingImage)!=XR_SUCCESS)return frameEndInfo;
+        imagePending=true;
+    }
+    XrSwapchainImageWaitInfo wait={XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wait.timeout=0;
+    XrResult waited=g_waitImage(g_swapchain,&wait);
+    if(waited==XR_TIMEOUT_EXPIRED)return frameEndInfo;
+    if(waited!=XR_SUCCESS){
+        g_xrReady=false;
+        cabLog("VR cabinet paused until session restart. Swapchain wait failed.");
+        return frameEndInfo;
+    }
+    bool drawn=pendingImage<g_imageCount && renderEyeImage(pendingImage);
+    XrSwapchainImageReleaseInfo rel={XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    if(g_releaseImage(g_swapchain,&rel)!=XR_SUCCESS){
+        g_xrReady=false;
+        cabLog("VR cabinet paused until session restart. Swapchain release failed.");
+        return frameEndInfo;
+    }
+    imagePending=false;
+    if(!drawn)return frameEndInfo;
+
+    XrCompositionLayerProjectionView *projViews=out->views;
+    for (uint32_t i = 0; i < 2; i++) {
+        projViews[i] = (XrCompositionLayerProjectionView){XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
+        projViews[i].pose = g_views[i].pose;
+        projViews[i].fov = g_views[i].fov;
+        projViews[i].subImage.swapchain = g_swapchain;
+        projViews[i].subImage.imageRect.offset.x = 0;
+        projViews[i].subImage.imageRect.offset.y = 0;
+        projViews[i].subImage.imageRect.extent.width = (int32_t)g_eyeWidth;
+        projViews[i].subImage.imageRect.extent.height = (int32_t)g_eyeHeight;
+        projViews[i].subImage.imageArrayIndex = i;
+    }
+
+    XrCompositionLayerProjection overlayLayer = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    overlayLayer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    overlayLayer.space = g_viewSpace;
+    overlayLayer.viewCount = 2;
+    overlayLayer.views = projViews;
+
+    const XrCompositionLayerBaseHeader **layers=out->layers;
+    for (uint32_t i = 0; i < frameEndInfo->layerCount; i++) {
+        layers[i] = frameEndInfo->layers[i];
+    }
+    out->overlay=overlayLayer;
+    layers[frameEndInfo->layerCount] = (const XrCompositionLayerBaseHeader *)&out->overlay;
+
+    XrFrameEndInfo augmented = *frameEndInfo;
+    augmented.layerCount = frameEndInfo->layerCount + 1;
+    augmented.layers = layers;
+    out->info=augmented;
+    return &out->info;
+}

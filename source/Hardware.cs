@@ -169,4 +169,50 @@ sealed partial class DockAlign {
             }
         }
     }
+    static string WheelActionName(string action){
+        switch(action){
+            case "LeftFlipper":case "UILeft":case "UIUp":return "Prev";
+            case "RightFlipper":case "UIRight":case "UIDown":return "Next";
+            case "LeftMagna":return "Letter -";
+            case "RightMagna":return "Letter +";
+            case "Start":return "Actions";
+            case "LaunchBall":return "Play";
+            case "InGameUI":return "Settings";
+            case "ExitGame":return "Back / Quit";
+            case "VRControllerCalibration":return "DockAlign";
+            case "VRCenter":return "VR View";
+            default:return null;
+        }
+    }
+    static string WheelActionLabel(string[] actions){
+        var labels=actions.Select(WheelActionName).Where(s=>s!=null).Distinct().ToArray();
+        return String.Join(" / ",labels);
+    }
+    static string ActiveXrDeviceId(){
+        if(!Directory.Exists(InputData))return "";
+        // Preset contents identify the plunger, which can use a separate port.
+        string inputs=Directory.GetFiles(InputData,XR.Id+"-*.inputs").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        if(inputs==null)return "";
+        string name=Path.GetFileNameWithoutExtension(inputs);
+        return name.Length>XR.Id.Length+1?name.Substring(XR.Id.Length+1):"";
+    }
+    static void ExportWheelLabels(string iniText=null,string deviceId=null){
+        if(GenericMode)return;
+        string text=iniText??InitialSettings(ControlSource);
+        string id=String.IsNullOrEmpty(deviceId)?ActiveXrDeviceId():deviceId;
+        var rows=XR.Layout(false);
+        if(!String.IsNullOrEmpty(id) && !String.IsNullOrEmpty(text))
+            RestoreRows(XR,text,id,rows,false);
+        Directory.CreateDirectory(Data);
+        var lines=new List<string>{"# v1 "+XR.Id};
+        foreach(var r in rows){
+            string label=WheelActionLabel(r.Actions);
+            if(label==""){
+                var shared=r.Shared!=""?Array.Find(rows,x=>x.Signal==r.Shared):null;
+                if(shared!=null)label=WheelActionLabel(shared.Actions);
+            }
+            lines.Add(r.Id+"="+label);
+        }
+        Write(Path.Combine(Data,"wheel-labels.txt"),String.Join("\r\n",lines)+"\r\n");
+    }
 }

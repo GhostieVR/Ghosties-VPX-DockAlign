@@ -1,3 +1,4 @@
+#define DOCKALIGN_NO_CABINET_XR
 #include "align.c"
 #include <assert.h>
 static uint64_t simulated;

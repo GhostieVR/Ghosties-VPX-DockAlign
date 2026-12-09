@@ -1,6 +1,10 @@
+#define COBJMACROS
+#define XR_USE_GRAPHICS_API_D3D11
 #include <assert.h>
 #include <math.h>
+#include <d3d11.h>
 #include <openxr/openxr_loader_negotiation.h>
+#include <openxr/openxr_platform.h>
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -17,9 +21,18 @@
 typedef struct {
     XrVector3f p[2];
     int tracked, held;
+    int forceSkipRender,timeoutOnce,acquires,releases,checkPixels,lookDown;
+    int queueSpaceReset;
+    int lastLayerCount;
+    XrStructureType lastLayerType;
+    XrCompositionLayerFlags lastLayerFlags;
+    uint32_t lastLayerViewCount;
 } Input;
 #ifdef MOCK
 static Input input;
+static ID3D11Device *mockD3d = NULL;
+static ID3D11Texture2D *mockSwapTex[2] = {NULL, NULL};
+static uint32_t mockSwapW = 0, mockSwapH = 0;
 EXPORT Input *poses(void) { return &input; }
 static XrResult XRAPI_CALL extensions(const char *name, uint32_t cap, uint32_t *count,
                                       XrExtensionProperties *props) {
@@ -63,8 +76,186 @@ static XrResult XRAPI_CALL attach(XrSession s, const XrSessionActionSetsAttachIn
 }
 static XrResult XRAPI_CALL syncActions(XrSession s, const XrActionsSyncInfo *info) { return XR_SUCCESS; }
 static XrResult XRAPI_CALL session(XrInstance i, const XrSessionCreateInfo *ci, XrSession *s) {
+    (void)i;
+    mockD3d = NULL;
+    if (ci) {
+        const XrBaseInStructure *ext = (const XrBaseInStructure *)ci->next;
+        while (ext) {
+            if (ext->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR) {
+                mockD3d = ((const XrGraphicsBindingD3D11KHR *)ext)->device;
+                break;
+            }
+            ext = ext->next;
+        }
+    }
     *s = (XrSession)4;
     return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL getSysProps(XrInstance i, XrSystemId id, XrSystemProperties *p) {
+    (void)i; (void)id;
+    p->graphicsProperties.maxLayerCount = 16;
+    p->graphicsProperties.maxSwapchainImageWidth = 4096;
+    p->graphicsProperties.maxSwapchainImageHeight = 4096;
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL enumViewConfigs(XrInstance i, XrSystemId id, XrViewConfigurationType t,
+                                           uint32_t cap, uint32_t *cnt, XrViewConfigurationView *views) {
+    (void)i; (void)id; (void)t;
+    *cnt = 2;
+    if (cap >= 2 && views) {
+        for (int k = 0; k < 2; k++) {
+            views[k].recommendedImageRectWidth = 1024;
+            views[k].recommendedImageRectHeight = 1024;
+            views[k].maxImageRectWidth = 4096;
+            views[k].maxImageRectHeight = 4096;
+            views[k].recommendedSwapchainSampleCount = 1;
+            views[k].maxSwapchainSampleCount = 1;
+        }
+    }
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL enumSwapFmts(XrSession s, uint32_t cap, uint32_t *cnt, int64_t *fmts) {
+    (void)s;
+    *cnt = 2;
+    if (cap >= 2 && fmts) {
+        fmts[0] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        fmts[1] = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    }
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL createSwap(XrSession s, const XrSwapchainCreateInfo *ci, XrSwapchain *out) {
+    (void)s;
+    mockSwapW = ci->width;
+    mockSwapH = ci->height;
+    for (int k = 0; k < 2; k++) {
+        if (mockSwapTex[k]) { ID3D11Texture2D_Release(mockSwapTex[k]); mockSwapTex[k] = NULL; }
+        if (mockD3d) {
+            D3D11_TEXTURE2D_DESC td = {0};
+            td.Width = ci->width;
+            td.Height = ci->height;
+            td.MipLevels = 1;
+            td.ArraySize = ci->arraySize;
+            td.Format = (DXGI_FORMAT)ci->format;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            ID3D11Device_CreateTexture2D(mockD3d, &td, NULL, &mockSwapTex[k]);
+        }
+    }
+    *out = (XrSwapchain)99;
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL enumSwapImages(XrSwapchain sc, uint32_t cap, uint32_t *cnt, XrSwapchainImageBaseHeader *imgs) {
+    (void)sc;
+    *cnt = 2;
+    if (cap >= 2 && imgs) {
+        XrSwapchainImageD3D11KHR *d = (XrSwapchainImageD3D11KHR *)imgs;
+        d[0].texture = mockSwapTex[0];
+        d[1].texture = mockSwapTex[1];
+    }
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL acqSwap(XrSwapchain sc, const XrSwapchainImageAcquireInfo *ai, uint32_t *idx) {
+    (void)sc; (void)ai; input.acquires++; *idx = 0; return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL waitSwap(XrSwapchain sc, const XrSwapchainImageWaitInfo *wi) {
+    (void)sc; assert(wi->timeout==0); if(input.timeoutOnce){input.timeoutOnce=0;return XR_TIMEOUT_EXPIRED;} return XR_SUCCESS;
+}
+// Test-only readback verifies actual stereo output, including transparent
+// background and horizontal disparity. Submission metadata alone can pass
+// when a shader, view transform or render target is broken.
+static void verifyStereo(void){
+    ID3D11DeviceContext *ctx=NULL;
+    ID3D11Device_GetImmediateContext(mockD3d,&ctx);
+    D3D11_TEXTURE2D_DESC d;
+    ID3D11Texture2D_GetDesc(mockSwapTex[0],&d);
+    assert(d.ArraySize==2);
+    d.Usage=D3D11_USAGE_STAGING;d.BindFlags=0;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;d.MiscFlags=0;
+    ID3D11Texture2D *copy=NULL;
+    assert(SUCCEEDED(ID3D11Device_CreateTexture2D(mockD3d,&d,NULL,&copy)));
+    ID3D11DeviceContext_CopyResource(ctx,(ID3D11Resource*)copy,(ID3D11Resource*)mockSwapTex[0]);
+    double center[2];
+    for(UINT eye=0;eye<2;eye++){
+        D3D11_MAPPED_SUBRESOURCE map;
+        assert(SUCCEEDED(ID3D11DeviceContext_Map(ctx,(ID3D11Resource*)copy,eye,D3D11_MAP_READ,0,&map)));
+        double sum=0;unsigned count=0;
+        for(UINT y=0;y<d.Height;y++){
+            unsigned char *row=(unsigned char*)map.pData+y*map.RowPitch;
+            for(UINT x=0;x<d.Width;x++)if(row[x*4+3]){sum+=x;count++;}
+        }
+        assert(count>100 && count<d.Width*d.Height/2);
+        // Save the actual mock eye target for visual inspection. The test
+        // runtime exposes RGBA8, while a Windows bitmap stores BGRA8.
+        BITMAPFILEHEADER file={0};BITMAPINFOHEADER info={0};
+        file.bfType=0x4d42;file.bfOffBits=sizeof file+sizeof info;
+        file.bfSize=file.bfOffBits+4*d.Width*d.Height;
+        info.biSize=sizeof info;info.biWidth=d.Width;info.biHeight=-(LONG)d.Height;
+        info.biPlanes=1;info.biBitCount=32;info.biCompression=BI_RGB;
+        FILE *bmp=fopen(eye?"right-eye.bmp":"left-eye.bmp","wb");assert(bmp);
+        fwrite(&file,sizeof file,1,bmp);fwrite(&info,sizeof info,1,bmp);
+        for(UINT y=0;y<d.Height;y++){
+            const unsigned char *p=(const unsigned char*)map.pData+y*map.RowPitch;
+            for(UINT x=0;x<d.Width;x++,p+=4){
+                unsigned char pixel[4]={p[2],p[1],p[0],255};
+                fwrite(pixel,4,1,bmp);
+            }
+        }
+        assert(!fclose(bmp));
+        center[eye]=sum/count;
+        ID3D11DeviceContext_Unmap(ctx,(ID3D11Resource*)copy,eye);
+    }
+    assert(center[0]>center[1]+1);
+    printf("PASS stereo pixels, transparency and disparity %.2f px\n",center[0]-center[1]);
+    ID3D11Texture2D_Release(copy);ID3D11DeviceContext_Release(ctx);
+}
+static XrResult XRAPI_CALL relSwap(XrSwapchain sc, const XrSwapchainImageReleaseInfo *ri) {
+    (void)sc; (void)ri; input.releases++; if(input.checkPixels){verifyStereo();input.checkPixels=0;} return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL destSwap(XrSwapchain sc) {
+    (void)sc;
+    for (int k = 0; k < 2; k++) {
+        if (mockSwapTex[k]) { ID3D11Texture2D_Release(mockSwapTex[k]); mockSwapTex[k] = NULL; }
+    }
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL waitFrm(XrSession s, const XrFrameWaitInfo *wi, XrFrameState *fs) {
+    (void)s; (void)wi;
+    fs->shouldRender = input.forceSkipRender ? XR_FALSE : XR_TRUE;
+    fs->predictedDisplayTime = 2000000000LL;
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL beginFrm(XrSession s, const XrFrameBeginInfo *bi) {
+    (void)s; (void)bi; return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL endFrm(XrSession s, const XrFrameEndInfo *ei) {
+    (void)s;
+    input.lastLayerCount = (int)ei->layerCount;
+    input.lastLayerType = 0;
+    input.lastLayerFlags = 0;
+    input.lastLayerViewCount = 0;
+    if (ei->layerCount >= 2 && ei->layers && ei->layers[1]) {
+        input.lastLayerType = ei->layers[1]->type;
+        input.lastLayerFlags = ei->layers[1]->layerFlags;
+        if (ei->layers[1]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+            input.lastLayerViewCount = ((const XrCompositionLayerProjection *)ei->layers[1])->viewCount;
+        }
+    }
+    return XR_SUCCESS;
+}
+static XrResult XRAPI_CALL pollEv(XrInstance i, XrEventDataBuffer *ev) {
+    (void)i;
+    if (input.queueSpaceReset) {
+        input.queueSpaceReset = 0;
+        XrEventDataReferenceSpaceChangePending *p = (XrEventDataReferenceSpaceChangePending *)ev;
+        p->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
+        p->next = NULL;
+        p->session = (XrSession)4;
+        p->referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
+        p->changeTime = 2000000000LL;
+        p->poseValid = XR_FALSE;
+        return XR_SUCCESS;
+    }
+    return XR_EVENT_UNAVAILABLE;
 }
 static XrResult XRAPI_CALL actionSet(XrInstance i, const XrActionSetCreateInfo *ci, XrActionSet *s) {
     *s = (XrActionSet)7;
@@ -90,8 +281,18 @@ static XrResult XRAPI_CALL locate(XrSpace s, XrSpace b, XrTime t, XrSpaceLocatio
 }
 static XrResult XRAPI_CALL views(XrSession s, const XrViewLocateInfo *i, XrViewState *v, uint32_t n,
                                  uint32_t *c, XrView *out) {
+    (void)s; (void)i;
     *c = 2;
-    out[0].pose.position.y = 1.73f;
+    if (v) v->viewStateFlags = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    for (uint32_t k = 0; k < n && k < 2; k++) {
+        out[k].pose.orientation = (XrQuaternionf){0.f, 0.f, 0.f, 1.f};
+        out[k].pose.position = (XrVector3f){k ? 0.032f : -0.032f, 1.73f, 0.f};
+        out[k].fov = (XrFovf){-0.7f, 0.7f, 0.7f, -0.7f};
+        if(input.lookDown){
+            out[k].pose.orientation=(XrQuaternionf){-0.4617486f,0,0,0.8870108f};
+            out[k].fov=(XrFovf){-.54f,.54f,.54f,-.54f};
+        }
+    }
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL button(XrSession s, const XrActionStateGetInfo *i, XrActionStateBoolean *o) {
@@ -124,6 +325,19 @@ static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFuncti
     MAP(xrLocateSpace, locate)
     MAP(xrLocateViews, views)
     MAP(xrGetActionStateBoolean, button)
+    MAP(xrGetSystemProperties, getSysProps)
+    MAP(xrEnumerateViewConfigurationViews, enumViewConfigs)
+    MAP(xrEnumerateSwapchainFormats, enumSwapFmts)
+    MAP(xrCreateSwapchain, createSwap)
+    MAP(xrEnumerateSwapchainImages, enumSwapImages)
+    MAP(xrAcquireSwapchainImage, acqSwap)
+    MAP(xrWaitSwapchainImage, waitSwap)
+    MAP(xrReleaseSwapchainImage, relSwap)
+    MAP(xrDestroySwapchain, destSwap)
+    MAP(xrWaitFrame, waitFrm)
+    MAP(xrBeginFrame, beginFrm)
+    MAP(xrEndFrame, endFrm)
+    MAP(xrPollEvent, pollEv)
     *fn = NULL;
     return XR_ERROR_FUNCTION_UNSUPPORTED;
 }
@@ -185,26 +399,63 @@ static void checkPulse(void) {
 
 // Exercise the plugin's real game-start callback, including an editor reload.
 typedef void (*Event)(unsigned,void*,void*);
-static Event onStart;
+static Event onStart,onEnd;
+// Synthetic 7267 layout. Only the test plugin resolves this exported slot.
+__declspec(dllexport) void *testPlayer;
+static unsigned char playerBytes[0x520d0+sizeof(void*)],deviceBytes[0x38+16];
+static void closeAdjusted(float dx,float dy,float dz,float yaw){
+    assert(onEnd);
+    void *device=deviceBytes;
+    testPlayer=playerBytes;
+    memcpy(playerBytes+0x520d0,&device,sizeof device);
+    float room[]={yaw,-50*(output[0].x+output[1].x)+dx,
+        -50*(output[0].z+output[1].z)+5+dy,50*(output[0].y+output[1].y)-85+dz};
+    memcpy(deviceBytes+0x38,room,sizeof room);
+    onEnd(4,NULL,NULL);
+}
 static unsigned msgId(const char *group,const char *name){
     assert(!strcmp(group,"VPX"));
     int versioned=getenv("TEST_VERSIONED_MESSAGES")!=NULL;
     if(!strcmp(name,versioned?"OnGameStart:1":"OnGameStart"))return 1;
     if(!strcmp(name,versioned?"GetAPI:1":"GetAPI"))return 2;
+    if(!strcmp(name,"OnGameEnd:1"))return 4;
     return 3;
 }
-static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){assert(id==1 && !onStart);onStart=cb;}
-static void unsub(unsigned id,Event cb,void *ctx){assert(id==1 && cb==onStart);onStart=NULL;}
+static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){if(id==4){assert(!onEnd);onEnd=cb;return;}assert(id==1 && !onStart);onStart=cb;}
+static void unsub(unsigned id,Event cb,void *ctx){if(id==4){assert(cb==onEnd);onEnd=NULL;return;}assert(id==1 && cb==onStart);onStart=NULL;}
 static char tablePath[131072];
+typedef struct {const char *path;const char *prefPath;} MockVpxInfo;
 typedef struct {const char *path;float width,height;} MockInfo;
+static void vpxInfoFn(MockVpxInfo *vi){
+    static char prefBuf[32768];
+    const char *env=getenv("TEST_PREF_DIR");
+    if(env)strncpy(prefBuf,env,sizeof prefBuf-1);else prefBuf[0]=0;
+    vi->path=".\\";
+    vi->prefPath=prefBuf;
+}
 static void tableInfo(MockInfo *t){t->path=tablePath;}
-static struct {void *info;void (*table)(MockInfo*);} mockPlayer={NULL,tableInfo};
-static struct {int version; void *info;void (*table)(MockInfo*);} playerV1={1,NULL,tableInfo};
+static struct {void (*info)(MockVpxInfo*);void (*table)(MockInfo*);} mockPlayer={vpxInfoFn,tableInfo};
+static struct {int version; void (*info)(MockVpxInfo*);void (*table)(MockInfo*);} playerV1={1,vpxInfoFn,tableInfo};
 static void broadcast(unsigned endpoint,unsigned id,void *out){
     assert(id==2);
     *(void**)out=getenv("TEST_VERSIONED_MESSAGES")?(void*)&playerV1:(void*)&mockPlayer;
 }
 static void releaseId(unsigned id){}
+static void mockRegisterSetting(uint32_t ep, void *defPtr) {
+    (void)ep;
+    if (!defPtr) return;
+    struct {
+        const char *propId, *name, *desc;
+        int editable, type;
+        union {
+            struct { float a, b, c, d; void *g, *s; } f;
+            struct { int a, b, c; void *v, *g, *s; } i;
+            struct { int defVal; int (*Get)(void); void (*Set)(int); } b;
+        };
+    } *def = defPtr;
+    if (def->type == 2 && def->b.Set) def->b.Set(def->b.defVal);
+}
+static void mockSaveSetting(uint32_t ep, void *defPtr) { (void)ep; (void)defPtr; }
 static struct {
     void *endpoint,*info;
     unsigned (*id)(const char*,const char*);
@@ -213,7 +464,9 @@ static struct {
     void (*broadcast)(unsigned,unsigned,void*);
     void *send;
     void (*release)(unsigned);
-} messages={(void*)msgId,NULL,msgId,sub,unsub,broadcast,NULL,releaseId};
+    void (*registerSetting)(uint32_t,void*);
+    void (*saveSetting)(uint32_t,void*);
+} messages={(void*)msgId,NULL,msgId,sub,unsub,broadcast,NULL,releaseId,mockRegisterSetting,mockSaveSetting};
 static struct {int version; __typeof__(messages) functions;} messagesV1;
 static void *hostAPI(void){
     if(!getenv("TEST_VERSIONED_MESSAGES"))return &messages;
@@ -244,7 +497,7 @@ int main(int argc, char **argv) {
         assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",captured,32)==9 && !wcscmp(captured,L"first.vpx"));
         void (*unload)(void)=(void (*)(void))GetProcAddress(plugin,"DockAlignPluginUnload");
         unload();
-        assert(!onStart && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
+        assert(!onStart && !onEnd && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
         load(2,hostAPI());
         assert(WideCharToMultiByte(CP_UTF8,0,file,-1,tablePath,sizeof tablePath,NULL,NULL));
         assert(onStart);onStart(1,NULL,NULL);
@@ -288,6 +541,20 @@ int main(int argc, char **argv) {
     GET(xrCreateActionSet, actionSet);
     XrSessionCreateInfo sci = {XR_TYPE_SESSION_CREATE_INFO};
     sci.systemId = 1;
+    ID3D11Device *testD3d = NULL;
+    ID3D11DeviceContext *testCtx = NULL;
+    XrGraphicsBindingD3D11KHR d3dBind = {XR_TYPE_GRAPHICS_BINDING_D3D11_KHR};
+    if (getenv("TEST_CABINET_D3D11")) {
+        HMODULE d3dMod = LoadLibraryA("d3d11.dll");
+        assert(d3dMod);
+        PFN_D3D11_CREATE_DEVICE pCreate = (PFN_D3D11_CREATE_DEVICE)GetProcAddress(d3dMod, "D3D11CreateDevice");
+        assert(pCreate);
+        D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
+        HRESULT hr = pCreate(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, &fl, 1, D3D11_SDK_VERSION, &testD3d, NULL, &testCtx);
+        assert(SUCCEEDED(hr) && testD3d);
+        d3dBind.device = testD3d;
+        sci.next = &d3dBind;
+    }
     XrSession sess;
     OK(session(instance, &sci, &sess));
     XrActionSetCreateInfo aci = {XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -439,9 +706,44 @@ int main(int argc, char **argv) {
     assert(fabs(output[1].x - output[0].x - native) < .00001 && fabs(output[0].y - 1.02) < .00001);
     checkPulse();
     puts("PASS live profile reload and legacy width ignored and height adjustment retained.");
+    if(getenv("TEST_BACK_TO_BACK")){
+        static char first[sizeof tablePath];
+        strcpy(first,tablePath);
+        closeAdjusted(1,-2,3,0);
+        tablePath[0]=0;onStart(1,NULL,NULL);frame(0);onEnd(4,NULL,NULL);
+        wchar_t second[32768];
+        assert(GetEnvironmentVariableW(L"TEST_SECOND",second,32768));
+        assert(WideCharToMultiByte(CP_UTF8,0,second,-1,tablePath,sizeof tablePath,NULL,NULL));
+        onStart(1,NULL,NULL);
+        for(int k=0;k<40;k++)frame(0);
+        assert(frame(1));checkPulse();
+        closeAdjusted(-4,1,-2,0);
+        tablePath[0]=0;onStart(1,NULL,NULL);frame(0);onEnd(4,NULL,NULL);
+        strcpy(tablePath,first);onStart(1,NULL,NULL);
+        for(int k=0;k<40;k++)frame(0);
+        assert(frame(1));checkPulse();
+        if(!strcmp(getenv("TEST_BACK_TO_BACK"),"table"))
+            assert(fabs(output[0].y-1.05f)<.0001);
+        // No movement should create no backup. Replay the same file directly.
+        closeAdjusted(0,0,0,0);
+        onStart(1,NULL,NULL);
+        for(int k=0;k<40;k++)frame(0);
+        assert(frame(1));checkPulse();
+        // Reject an unrelated room rotation on replay, retaining both prior saves.
+        closeAdjusted(5,5,5,22);
+        tablePath[0]=0;onStart(1,NULL,NULL);frame(0);
+        puts("PASS game/end/wheel/second game/wheel/replay in one process");
+        OK(destroy(instance));return 0;
+    }
     if(getenv("TEST_WHEEL")){
         tablePath[0]=0;
         onStart(1,NULL,NULL);
+        if(getenv("TEST_CABINET_D3D11")){
+            input->lookDown=1;
+            input->p[0]=(XrVector3f){-.19f,1.f,-.61f};
+            input->p[1]=(XrVector3f){ .19f,1.f,-.61f};
+            input->checkPixels=1;
+        }
         const char *setting=getenv("TEST_WHEEL_LIFT");
         wchar_t before[32],after[32];
         assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",before,32));
@@ -474,7 +776,151 @@ int main(int argc, char **argv) {
         }
         assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",after,32) && !wcscmp(before,after));
     }
+    if (getenv("TEST_CABINET_D3D11")) {
+        PFN_xrWaitFrame pWait; PFN_xrBeginFrame pBegin; PFN_xrEndFrame pEnd; PFN_xrPollEvent pPoll;
+        GET(xrWaitFrame, pWait); GET(xrBeginFrame, pBegin); GET(xrEndFrame, pEnd); GET(xrPollEvent, pPoll);
+        XrCompositionLayerProjection baseLayer = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        const XrCompositionLayerBaseHeader *baseLayers[1] = {(const XrCompositionLayerBaseHeader *)&baseLayer};
+        XrFrameWaitInfo wi = {XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState fs = {XR_TYPE_FRAME_STATE};
+        XrFrameBeginInfo bi = {XR_TYPE_FRAME_BEGIN_INFO};
+        XrFrameEndInfo ei = {XR_TYPE_FRAME_END_INFO};
+        ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        ei.layerCount = 1;
+        ei.layers = baseLayers;
+        XrViewLocateInfo vli = {XR_TYPE_VIEW_LOCATE_INFO};
+        vli.space = (XrSpace)5;
+        XrViewState vs = {XR_TYPE_VIEW_STATE};
+        XrView vv[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        uint32_t vc = 0;
+
+        // 1. After wheel sync, overlay projection layer is submitted on wheel frames.
+        OK(pWait(sess, &wi, &fs));
+        OK(pBegin(sess, &bi));
+        vli.displayTime = fs.predictedDisplayTime;
+        OK(views(sess, &vli, &vs, 2, &vc, vv));
+        ei.displayTime = fs.predictedDisplayTime;
+        input->timeoutOnce=1;
+        OK(pEnd(sess,&ei));
+        assert(input->lastLayerCount==1 && input->acquires==1 && input->releases==0);
+        OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+        vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+        OK(views(sess,&vli,&vs,2,&vc,vv));
+        OK(pEnd(sess, &ei));
+        assert(input->acquires==1 && input->releases==1 && !input->checkPixels);
+        puts("PASS timeout forwards VPX, retries same image and releases only after success");
+        assert(input->lastLayerCount == 2);
+        assert(input->lastLayerType == XR_TYPE_COMPOSITION_LAYER_PROJECTION);
+        assert(input->lastLayerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+        assert(input->lastLayerViewCount == 2);
+
+        // 1b. Live INI label resolution via DOCKALIGN_PREF_PATH + OS directory watcher rebind + fallback.
+        const char *prefDir = getenv("TEST_PREF_DIR");
+        if (prefDir && prefDir[0]) {
+            typedef int (*PFN_QueryLabel)(const char *id, wchar_t *out, int cap);
+            HMODULE daMod = GetModuleHandleA("DockAlign.dll");
+            assert(daMod);
+            PFN_QueryLabel queryLabel = (PFN_QueryLabel)GetProcAddress(daMod, "cabinetXrQueryLabel");
+            assert(queryLabel);
+            wchar_t lbl[64] = {0}, prefCheck[32768] = {0};
+            assert(GetEnvironmentVariableW(L"DOCKALIGN_PREF_PATH", prefCheck, 32768) > 0);
+            assert(queryLabel("start", lbl, 64) && !wcscmp(lbl, L"Actions"));
+            assert(queryLabel("r31", lbl, 64) && !wcscmp(lbl, L"Play"));
+            assert(queryLabel("l12", lbl, 64) && !lbl[0]);
+            assert(queryLabel("coin", lbl, 64) && !lbl[0]);
+
+            char iniFile[32768];
+            snprintf(iniFile, sizeof iniFile, "%sVPinballX.ini", prefDir);
+            FILE *wf = fopen(iniFile, "w");
+            assert(wf);
+            fputs("[Input]\n"
+                  "Devices = SDLJoy_0300fa665e0400008e02000000000000_1\n"
+                  "Mapping.Start = SDLJoy_0300fa665e0400008e02000000000000_1;7\n"
+                  "Mapping.LaunchBall = SDLJoy_0300fa665e0400008e02000000000000_1;3\n"
+                  "Mapping.ExitGame = SDLJoy_0300fa665e0400008e02000000000000_1;256\n", wf);
+            fclose(wf);
+            for (int tries = 0; tries < 20; tries++) {
+                OK(views(sess, &vli, &vs, 2, &vc, vv));
+                if (queryLabel("l12", lbl, 64) && !wcscmp(lbl, L"Play")) break;
+                Sleep(15);
+            }
+            assert(queryLabel("l12", lbl, 64) && !wcscmp(lbl, L"Play"));
+            assert(queryLabel("r31", lbl, 64) && !wcscmp(lbl, L"Back / Quit"));
+            assert(queryLabel("start", lbl, 64) && !wcscmp(lbl, L"Actions"));
+
+            wf = fopen(iniFile, "w");
+            assert(wf);
+            fputs("[PlayerVR]\nOrientation = 0\n", wf);
+            fclose(wf);
+            for (int tries = 0; tries < 20; tries++) {
+                OK(views(sess, &vli, &vs, 2, &vc, vv));
+                if (queryLabel("coin", lbl, 64) && !wcscmp(lbl, L"FallbackCoin")) break;
+                Sleep(15);
+            }
+            assert(queryLabel("coin", lbl, 64) && !wcscmp(lbl, L"FallbackCoin"));
+            assert(queryLabel("r31", lbl, 64) && !lbl[0]);
+            puts("PASS live INI wheel label resolution, OS watcher rebind, unmapped blank and fallback");
+        }
+
+        // Exercise the same live flag that the VPX plugin setting changes.
+        for(int enabled=0;enabled<=1;enabled++){
+            SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET",enabled?L"1":L"0");
+            OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+            vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            OK(pEnd(sess,&ei));assert(input->lastLayerCount==1+enabled);
+        }
+        puts("PASS cabinet off and on preserves wheel anchor");
+        // 2. Non-rendering frame skips overlay.
+        input->forceSkipRender = 1;
+        OK(pWait(sess, &wi, &fs));
+        OK(pBegin(sess, &bi));
+        ei.displayTime = fs.predictedDisplayTime;
+        OK(pEnd(sess, &ei));
+        assert(input->lastLayerCount == 1);
+        input->forceSkipRender = 0;
+
+        // 3. Leaving wheel for a table hides the cabinet immediately.
+        strcpy(tablePath, "first.vpx");
+        onStart(1, NULL, NULL);
+        OK(pWait(sess, &wi, &fs));
+        OK(pBegin(sess, &bi));
+        vli.displayTime = fs.predictedDisplayTime;
+        OK(views(sess, &vli, &vs, 2, &vc, vv));
+        ei.displayTime = fs.predictedDisplayTime;
+        OK(pEnd(sess, &ei));
+        assert(input->lastLayerCount == 1);
+
+        // 4. Returning to wheel in-place restores the same anchor without re-sync.
+        tablePath[0] = 0;
+        onStart(1, NULL, NULL);
+        OK(pWait(sess, &wi, &fs));
+        OK(pBegin(sess, &bi));
+        vli.displayTime = fs.predictedDisplayTime;
+        OK(views(sess, &vli, &vs, 2, &vc, vv));
+        ei.displayTime = fs.predictedDisplayTime;
+        OK(pEnd(sess, &ei));
+        assert(input->lastLayerCount == 2);
+
+        // 5. Reference space reset invalidates the anchor until a fresh sync.
+        input->queueSpaceReset = 1;
+        XrEventDataBuffer ev = {XR_TYPE_EVENT_DATA_BUFFER};
+        OK(pPoll(instance, &ev));
+        OK(pWait(sess, &wi, &fs));
+        OK(pBegin(sess, &bi));
+        vli.displayTime = fs.predictedDisplayTime;
+        OK(views(sess, &vli, &vs, 2, &vc, vv));
+        ei.displayTime = fs.predictedDisplayTime;
+        OK(pEnd(sess, &ei));
+        assert(input->lastLayerCount == 1);
+        puts("PASS stereo cabinet D3D11 projection overlay, non-render skip, wheel/table/wheel lifecycle and reset invalidation");
+        PFN_xrDestroySession pDestSess;
+        GET(xrDestroySession, pDestSess);
+        OK(pDestSess(sess));
+    }
     OK(destroy(instance));
+    if (testCtx) ID3D11DeviceContext_Release(testCtx);
+    if (testD3d) ID3D11Device_Release(testD3d);
     if(getenv("TEST_WHEEL")){
         OK(create(&ci,&instance));
         OK(destroy(instance));

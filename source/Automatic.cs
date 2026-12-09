@@ -234,19 +234,21 @@ sealed partial class DockAlign {
     void Automatic(){Automatic(this);}
     void Automatic(IWin32Window owner) {
         using(var dialog=new Form {Text=Brand+"   /   Automatic alignment",Font=Font,
-            ClientSize=new System.Drawing.Size(640,300),StartPosition=FormStartPosition.CenterParent,
+            ClientSize=new System.Drawing.Size(640,344),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}) {
             string folder=Root;
             var title=new Label{Text="Checking VPX...",Left=20,Top=18,Width=600,Height=30};
             var path=new TextBox{ReadOnly=true,Left=20,Top=54,Width=487,Text=Path.Combine(folder,"VPinballX_BGFX64.exe")};
             var choose=new Button{Text="Browse...",Left=516,Top=51,Width=104,Height=33};
-            var info=new Label{Left=20,Top=101,Width=600,Height=51};
-            var explanation=new Label{Left=20,Top=145,Width=600,Height=86,Text=
+            var info=new Label{Left=20,Top=101,Width=600,Height=42};
+            var cabinet=new CheckBox{Name="AutoWheelCabinet",Text="Show my cabinet in the VR games list (VPX 10.9 XR preview)",
+                Left=20,Top=146,Width=600,Height=28,Checked=ReadWheelCabinet(folder)};
+            var explanation=new Label{Left=20,Top=182,Width=600,Height=90,Text=
                 "Install or refresh lets you align tables opened from VPX or a frontend. It also selects this VPX folder for DockAlign. Close VPX before making changes.\n\nDisable turns off automatic alignment across the shared VPX profile."};
-            var install=new Button{Text="Install or refresh",Left=20,Top=242,Width=180,Height=38,DialogResult=DialogResult.Yes};
-            var disable=new Button{Text="Disable",Left=213,Top=242,Width=115,Height=38,Enabled=false,DialogResult=DialogResult.No};
-            var cancel=new Button{Text="Cancel",Left=505,Top=242,Width=115,Height=38,DialogResult=DialogResult.Cancel};
-            var review=new Button{Text="Compatibility settings",Left=341,Top=242,Width=151,Height=38};
+            var install=new Button{Text="Install or refresh",Left=20,Top=286,Width=180,Height=38,DialogResult=DialogResult.Yes};
+            var disable=new Button{Text="Disable",Left=213,Top=286,Width=115,Height=38,Enabled=false,DialogResult=DialogResult.No};
+            var cancel=new Button{Text="Cancel",Left=505,Top=286,Width=115,Height=38,DialogResult=DialogResult.Cancel};
+            var review=new Button{Text="Compatibility settings",Left=341,Top=286,Width=151,Height=38};
             string instructions=explanation.Text;
             Action describe=()=> {
                 int state=Compatibility(path.Text,0);
@@ -257,6 +259,8 @@ sealed partial class DockAlign {
                 }
                 bool newer=Is109(folder);
                 if(newer && version=="0.0.0.0")version="10.9.0.7267";
+                cabinet.Enabled=newer && !GenericMode && state==1;
+                cabinet.Checked=cabinet.Enabled && ReadWheelCabinet(folder);
                 disable.Enabled=state!=0 && EnabledForNormal(GlobalProfile(newer));
                 title.Text="VPX BGFX  "+version+"     /     "+BuildLabel(state)+"     /     "+PermissionLabel(state);
                 review.Visible=state>=2 && state<=4;
@@ -273,13 +277,16 @@ sealed partial class DockAlign {
             choose.Click+=(s,e)=>{using(var pick=new OpenFileDialog{InitialDirectory=folder,Filter="VPX BGFX|VPinballX_BGFX64.exe"}){
                 if(pick.ShowDialog(dialog)==DialogResult.OK){folder=Path.GetDirectoryName(pick.FileName);path.Text=pick.FileName;describe();}
             }};
-            dialog.Controls.AddRange(new Control[]{title,path,choose,info,explanation,review,install,disable,cancel});
+            dialog.Controls.AddRange(new Control[]{title,path,choose,info,cabinet,explanation,review,install,disable,cancel});
             dialog.CancelButton=cancel;describe();
             var answer=dialog.ShowDialog(owner);
             if(answer!=DialogResult.Yes && answer!=DialogResult.No)return;
             bool on=answer==DialogResult.Yes;
-            if(on)SaveProfile();
+            if(on){
+                SaveProfile();
+            }
             string result=InstallNormal(on,folder);
+            if(on && cabinet.Enabled)SetWheelCabinet(cabinet.Checked,folder);
             Say(on?"Automatic alignment enabled in "+folder:"Automatic alignment disabled. Cabinet bindings retained.");
             MessageBox.Show(owner,result,Brand);
         }

@@ -166,13 +166,30 @@ sealed partial class DockAlign {
             if(File.Exists(Backup))throw new InvalidOperationException("Already saved. Recenter before making more adjustments.");
             if(!Values(PositionFile(Table)).SequenceEqual(Start))throw new InvalidOperationException("Measurements changed since alignment. Recenter to start again.");
         }
+        // A matching game-end snapshot remains authoritative after VPX exits.
+        // The wheel or a later game can change the process-wide room INI.
+        public string FinalRoom(){
+            string path=Path.Combine(Data,"wheel-room.bin");
+            if(!newer || !File.Exists(path))return null;
+            using(var r=new BinaryReader(new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))){
+                if(r.ReadInt64()!=Token || r.ReadInt32()!=Pid)return null;
+                if(r.BaseStream.Length!=28)throw new InvalidDataException("Incomplete game-end room.");
+                string text="[PlayerVR]\n";
+                foreach(string key in new[]{"RoomYaw","RoomOffsetX","RoomOffsetY","RoomOffsetZ"})
+                    text+=key+"="+r.ReadSingle().ToString("R",Inv)+"\n";
+                return text;
+            }
+        }
         public void ReadResult(){
             Check();
-            if(Running)throw new InvalidOperationException("Exit VPX to read the final position.");
             if(Source!="private" && Source!="normal")throw new InvalidOperationException("Custom VPX settings require manual entry.");
-            string ini=ResultIni;
-            if(!File.Exists(ini)||File.GetLastWriteTimeUtc(ini)<=Time)throw new IOException("No newer VPX position was saved.");
-            string text=File.ReadAllText(ini,Bytes);
+            string text=FinalRoom();
+            if(text==null){
+                if(Running)throw new InvalidOperationException("Exit VPX to read the final position.");
+                string ini=ResultIni;
+                if(!File.Exists(ini)||File.GetLastWriteTimeUtc(ini)<=Time)throw new IOException("No newer VPX position was saved.");
+                text=File.ReadAllText(ini,Bytes);
+            }
             bool room=UsesRoom(text);
             Func<string,decimal> get=k=>{
                 string value=Read(text,"PlayerVR",k);
@@ -241,6 +258,24 @@ sealed partial class DockAlign {
                 Write(Receipt,(automatic?"Automatically saved":"Saved")+" for "+destination+note+"\n"+Summary(previous,values));
                 Write(h.Backup+".receipt",File.ReadAllText(Receipt));
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
+        }
+    }
+    static int FinishTable(string token,string pid){
+        try{
+            var h=Alignment.Load();
+            if(h.Token.ToString(Inv)!=token || h.Pid.ToString(Inv)!=pid || h.FinalRoom()==null)
+                throw new InvalidOperationException("Game-end snapshot does not match the active alignment.");
+            if(!h.AutoAllowed() || File.Exists(h.Backup))return 0;
+            h.ReadResult();
+            if(!h.Complete)throw new InvalidOperationException(h.Detail);
+            if(h.Next.SequenceEqual(h.Start))return 0;
+            Commit(h,true,false);
+            if(!File.Exists(h.Backup+".receipt"))throw new IOException("No completed save receipt.");
+            File.AppendAllText(Log,"Game-end position saved for "+Path.GetFileName(h.Table)+Environment.NewLine);
+            return 0;
+        }catch(Exception e){
+            try{File.AppendAllText(Log,"Game-end save skipped. "+e.Message+Environment.NewLine);}catch{}
+            return 1;
         }
     }
     // The OpenXR layer starts this short-lived, windowless mode only on opt-in.
@@ -314,14 +349,14 @@ sealed partial class DockAlign {
     void SetupCapture(ToolTip tips){
         displayed=Fields();
         positionNote.UseMnemonic=false;positionNote.AutoEllipsis=true;
-        Add(new Label(),"Auto-save position on VPX exit",24,439,273,26);
+        Add(new Label(),"Auto-save position",24,439,273,26);
         autoSave.SetBounds(302,435,262,30);
-        autoSave.AccessibleName="Auto-save position on VPX exit";
+        autoSave.AccessibleName="Auto-save position";
         autoSave.Items.AddRange(Modes);autoSave.SelectedIndex=AutoMode();Controls.Add(autoSave);
-        tips.SetToolTip(autoSave,"Applies after your next alignment. Off lets you review changes. Current table only saves changes for the table running in VPX. All tables updates cabinet defaults. Existing table overrides still take priority. Scale stays shared.");
+        tips.SetToolTip(autoSave,"Standalone 10.9 build 7267 saves at table close. Other builds save on VPX exit. Applies after your next alignment. Off lets you review changes. Current table only saves changes for the table running in VPX. All tables updates cabinet defaults. Existing table overrides still take priority. Scale stays shared.");
         autoSave.SelectionChangeCommitted+=(s,e)=>{
             Try(()=>{SetMode(autoSave.SelectedIndex);
-                Say(new[]{"Review position changes here after exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority."}[autoSave.SelectedIndex]);});
+                Say(new[]{"Review changes here after closing the table. Other builds require exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority."}[autoSave.SelectedIndex]);});
             autoSave.SelectedIndex=AutoMode();
             ReviewPosition();
         };
@@ -347,7 +382,7 @@ sealed partial class DockAlign {
     void ReviewPosition(){
         waiting=false;offered=null;keepPosition.Visible=keepScope.Visible=false;
         positionNote.Width=keepPosition.Right-positionNote.Left;
-        string guide="Align once. Adjust X, Y or Z in VPX Virtual Reality Settings, or use your height buttons. Exit VPX without recentering again.";
+        string guide="Align once and adjust X, Y or Z. Close the table without recentering. Standalone 10.9 build 7267 can save between games. Otherwise exit VPX.";
         try{
             Sync();RefreshTable();
             if(!File.Exists(LockPath)){positionNote.Text=guide;return;}
@@ -357,11 +392,11 @@ sealed partial class DockAlign {
                     "Position already saved. Align again before adjusting.";
                 return;
             }
-            if(h.Running){
+            if(h.Running && h.FinalRoom()==null){
                 waiting=true;
                 positionNote.Text=Path.GetFileName(h.Table)+"   /   "+(PositionFile(h.Table)==Profile?"Cabinet position":"Table position")+"\n"+
-                    (h.AutoAllowed()?"Auto-save on exit   /   "+Modes[AutoMode()]:"Review the changes here after exiting.")+
-                    "\nAdjust position and exit VPX without aligning again.";
+                    (h.AutoAllowed()?"Auto-save   /   "+Modes[AutoMode()]:"Review here before starting another game.")+
+                    "\nAdjust without aligning again. Close the table or exit VPX.";
                 return;
             }
             h.ReadResult();

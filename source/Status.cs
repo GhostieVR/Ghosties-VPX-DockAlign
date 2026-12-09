@@ -254,7 +254,7 @@ sealed partial class DockAlign {
             add("VPX profile",Normal);
             add("Compatibility",BuildLabel(state)+"   /   "+PermissionLabel(state));
             if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
-            add("Auto-save position on VPX exit",Modes[AutoMode()]);
+            add("Auto-save position",Modes[AutoMode()]);
             if(!File.Exists(Profile))add("Setup","Save cabinet alignment before playing.");
             if(!File.Exists(Path.Combine(Home,"layer","DockAlign.dll")) || !File.Exists(Path.Combine(Home,"layer","DockAlign.json")))
                 add("Alignment layer","Missing files. Reinstall the release package.");

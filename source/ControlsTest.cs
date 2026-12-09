@@ -110,7 +110,9 @@ class ControlsTest {
                 Check(p.WaitForExit(8000),"silent helper timed out");return p.ExitCode;
             }
         };
+        Func<bool> canReturn=()=>app.GetMethod("ReturnBlocker",Static).Invoke(null,null)==null;
         mark();pose(1.25m,0,0);
+        Check(canReturn(),"unchanged capture permits frontend return");
         using(var home=(Form)Activator.CreateInstance(app,Private,null,new object[]{null},null)){
             Action review=()=>app.GetMethod("ReviewPosition",Private).Invoke(home,null);
             var keep=(Button)app.GetField("keepPosition",Private).GetValue(home);
@@ -120,6 +122,7 @@ class ControlsTest {
             Check(auto.SelectedIndex==0 && !keep.Visible,"default review and zero drift");
             pose(-.75m,3,-5);review();
             Check(keep.Visible,"combined offer");
+            Check(!canReturn(),"pending manual adjustment keeps the frontend closed");
             Render(home,Path.Combine(dir,"capture.png"));
             Check(finish()==0 && File.ReadAllText(profile)==original,"default never saves");
             File.SetLastWriteTimeUtc(ini,DateTime.FromFileTimeUtc(token-1));review();
@@ -130,6 +133,7 @@ class ControlsTest {
             pose(-.75m,3,-5);review();pose(2.25m,-2,1);keep.PerformClick();
             Check(File.ReadAllText(profile)==original,"stale preview");
             pose(-.75m,3,-5);review();keep.PerformClick();
+            Check(canReturn(),"completed receipt permits frontend return");
             Check(fields.Select(f=>f.Value).SequenceEqual(new decimal[]{65,2.5m,-22,2}),"three displayed axes and preserved legacy width");
             var percent=(NumericUpDown)app.GetField("scalePercent",Private).GetValue(home);
             Check(percent.Value==100,"legacy 65 cm profile starts at 100 percent");
