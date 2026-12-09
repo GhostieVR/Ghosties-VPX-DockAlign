@@ -53,7 +53,9 @@ static bool alignmentWidth(double *width,double *span) {
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
     if(!n || n>=32768 || !nativeWidth(table,width))return false;
 
-    n=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.8\\VPinballX.ini",global,32768);
+    n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",global,32768);
+    if(n>=32768)return false;
+    if(!n)n=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.8\\VPinballX.ini",global,32768);
     if(!n || n>32768)return false;
     wcscpy(side,table);
     wchar_t *ext=wcsrchr(side,L'.');
@@ -78,6 +80,8 @@ static bool alignmentWidth(double *width,double *span) {
     LocalFree(argv);
     if(!valid)return false;
     if(GetEnvironmentVariableW(L"DOCKALIGN_PRIVATE_CAPTURE",NULL,0)){*span=*width;return true;}
+    // 10.9 measures controller span directly and ignores the legacy multiplier.
+    if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)){*span=*width;return true;}
     double multiplier=1.;
     if(!readMultiplier(global,&multiplier) || !readMultiplier(side,&multiplier))return false;
     *span=*width/multiplier;

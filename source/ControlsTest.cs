@@ -193,6 +193,14 @@ class ControlsTest {
             Check(finish()!=0 && File.ReadAllText(profile)==original,"actual room angle mismatch rejected");
             File.WriteAllText(ini,room.Replace("15.393324","17.393324"));
             Check(finish()==0 && File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 0.05","room height delta only");
+            // The selected player can change after the original alignment.
+            File.WriteAllText(profile,original);
+            token++;
+            string newer=Path.Combine(data,"10.9");
+            Directory.CreateDirectory(newer);
+            File.WriteAllText(marker,capture.Replace("v4 "+(token-1)+" ","v4 "+token+" ").Replace(" private "," private109 "));
+            File.WriteAllText(Path.Combine(newer,"VPinballX.ini"),room.Replace("15.393324","16.393324"));
+            Check(finish()==0 && File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 0.04","10.9 capture uses originating private profile");
             token++;
             mark();
             File.WriteAllText(profile,original);
@@ -474,13 +482,24 @@ class ControlsTest {
             }
             var limits=(NumericUpDown[])editorType.GetField("limit",Private).GetValue(dialog);
             limits[0].Value=.5m;
-            Check(tips.GetToolTip(limits[0]).Contains("57.5%") && tips.GetToolTip(limits[0]).Contains("4.903") &&
-                tips.GetToolTip(limits[1]).Contains("87.25%"),"live per-axis example");
+            Check(tips.GetToolTip(limits[0]).Contains("60%") && tips.GetToolTip(limits[0]).Contains("4.903") &&
+                tips.GetToolTip(limits[1]).Contains("88%"),"live per-axis example");
             limits[0].Value=.85m;
             Console.WriteLine("PASS nudge help, spinner coverage and per-axis calculations.");
             var result=editorType.GetMethod("Result").Invoke(dialog,null);
             string restored=(string)applyTune.Invoke(result,new object[]{direct,id});
-            foreach(string key in new[]{"Mapping.Nudge0.Type","Mapping.Nudge0.AccX","Mapping.Nudge0.AccY","Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
+            var preset=tune.GetMethod("Load").Invoke(null,new object[]{restored,id});
+            Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{20,20}) &&
+                ((decimal[])tune.GetField("Scale").GetValue(preset)).SequenceEqual(new decimal[]{9.80665m,-9.80665m}) &&
+                ((decimal[])tune.GetField("Limit").GetValue(preset)).SequenceEqual(new decimal[]{.85m,.85m}),"playtested nudge axes");
+            var applyMotion=editorType.GetMethod("ApplyMotion");
+            var motionType=applyMotion.GetParameters()[0].ParameterType;
+            var presetFilters=Activator.CreateInstance(motionType,true);
+            motionType.GetField("Release").SetValue(presetFilters,83);
+            applyMotion.Invoke(dialog,new[]{presetFilters});
+            Check(new[]{"Smooth","Suppression","Recovery","Release"}.Select(k=>(int)motionType.GetField(k).GetValue(presetFilters))
+                .SequenceEqual(new[]{30,70,180,83}),"playtested filters preserve plunger release");
+            foreach(string key in new[]{"Mapping.Nudge0.Type","Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
                 Check(Read(restored,key)==Read(text,key),"intent editor "+key);
             tune.GetField("Strength").SetValue(result,85m);
             ((decimal[])tune.GetField("Dead").GetValue(result))[1]=7m;

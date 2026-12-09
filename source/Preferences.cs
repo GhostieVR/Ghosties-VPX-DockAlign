@@ -23,7 +23,7 @@ sealed partial class DockAlign {
                 k=="tablex" || k=="tabley" || k=="tablez" || k=="orientation" ||
                 k=="scaletofixedwidth" || k=="scaleabsolute" || k=="scalerelative" || k=="asktoturnon" || k=="controllerlockbarscale" || k=="controllercabyoffset"));
     }
-    static Dictionary<string,string> PreferenceValues(string text) {
+    static Dictionary<string,string> PreferenceValues(string text,bool syncInputs=false) {
         var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         string section="";
         foreach(string raw in Body(text).Split('\n')) {
@@ -32,7 +32,9 @@ sealed partial class DockAlign {
             int eq=line.IndexOf('=');
             if(section=="" || eq<=0 || line.StartsWith(";") || line.StartsWith("#"))continue;
             string key=line.Substring(0,eq).Trim(), value=line.Substring(eq+1).Trim();
-            if(!Managed(section,key))result[section+Sep+key]=value;
+            bool input=syncInputs && section.Equals("Input",StringComparison.OrdinalIgnoreCase) &&
+                InputName.IsMatch(key) && !key.Equals("Mapping.VRControllerCalibration",StringComparison.OrdinalIgnoreCase);
+            if(input || !Managed(section,key))result[section+Sep+key]=value;
         }
         return result;
     }
@@ -69,8 +71,10 @@ sealed partial class DockAlign {
             for(int i=rows.Count-1;i>=0;i--)if(!list.Items[i].Checked)rows.RemoveAt(i);
         }
     }
-    static string MergePreferences(string name,string previous,string local,string source,Action<string,List<Difference>> choose) {
-        var old=PreferenceValues(previous??""); var mine=PreferenceValues(local); var incoming=PreferenceValues(source);
+    static string MergePreferences(string name,string previous,string local,string source,Action<string,List<Difference>> choose,bool syncInputs=false) {
+        var old=PreferenceValues(previous??"",syncInputs);
+        var mine=PreferenceValues(local,syncInputs);
+        var incoming=PreferenceValues(source,syncInputs);
         var apply=new List<Difference>();
         var ask=new List<Difference>();
         foreach(string key in incoming.Keys.Union(old.Keys,StringComparer.OrdinalIgnoreCase).Union(mine.Keys,StringComparer.OrdinalIgnoreCase)) {
@@ -102,7 +106,7 @@ sealed partial class DockAlign {
             string text=original??source??"";
             if(original!=null && source!=null)
                 text=MergePreferences(global?"Global settings":Path.GetFileName(upstream),old,original,source,
-                    Review);
+                    Review,global && Is109(Root) && OwnsNormal());
             next=Prepare(text,width,global);
         }
         public void Check() {

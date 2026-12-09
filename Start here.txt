@@ -1,6 +1,66 @@
 ﻿Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-Table profiles in 1.7.0
+VPX 10.9.0 beta support in DockAlign 1.8.0
+
+The official Windows BGFX x64 standalone build 7267 is verified for alignment.
+Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
+browse to that copy of VPinballX_BGFX64.exe and select Install or refresh.
+The Windows editor edition still requires a trial under Compatibility settings.
+Refresh each VPX installation you use after updating DockAlign.
+
+The 10.9 installation uses its own roaming profile. Refresh preserves its sensor
+tuning and table folders. It enables custom lockbar width, zeros the controller
+width and Y offsets, and adds the left stick alignment binding. Save controls
+explicitly after installation if you want to apply cabinet mappings. Save buttons
+only preserves analog calibration. Close VPX before saving.
+
+Compare the graphs
+
+Use DockAlign to check raw axes, direction, resting noise and filter response.
+In a VR game, open VPX settings with F12. Check nudge acceleration and cabinet
+travel, then plunger position and hit velocity. DockAlign filters run before VPX
+processes those SDL events. A filtered signal can already appear in VPX input
+graphs. Change one gain or filter at a time. Extra strength or smoothing in both
+places can amplify a tap or soften a fast release. Check table overrides too.
+
+When automatic alignment is linked, reopen Controls after saving tuning in VPX.
+The next private launch can also pick up changed input mappings. Review conflicts
+if you edited both copies. Private 10.9 profiles and device presets live under
+settings\10.9. Cabinet measurements, DockAlign motion filters and per-table
+adjustments are shared. Keep a backup before tuning across versions.
+
+Choosing a VPX installation
+
+Use Add VPX to remember a BGFX executable. The list also finds nearby
+installations already linked to this DockAlign folder. Select a player to
+switch versions. The selection persists and applies to Controls, Automatic
+alignment and both launch buttons. Install or refresh once for each copy.
+
+Launch VPX opens the selected executable with its normal settings and no
+table argument. The 10.9 standalone player opens its games list. Save and
+play in VR still uses the selected table and private settings. Save cabinet
+edits separately before using Launch VPX. Finish one session before starting
+another so VPX can write the final position.
+
+Using the built-in VPX 10.9 games list
+
+Connect the headset and open standalone VPX without a table. If the wheel is
+on the desktop, select the goggles at the top center to enter VR. With VPX
+focused, face the cabinet and tap Align VR view (normally Numpad 5). On the
+wheel this centers the menu. During play with menus closed it moves the room.
+
+The automatic plugin leaves controller poses and buttons to VPX when VPX
+reports no table filename, including the wheel. Launch a table before docking
+and aligning. A black desktop mirror alone cannot tell you whether the menu
+is visible in the headset.
+
+To keep a position adjustment, return to the wheel and quit VPX normally
+before starting another game. DockAlign waits for VPX to save its final room
+position. Starting another game clears the pending adjustment because the
+room coordinates are shared. Previously saved profiles remain available.
+The exact position saved after a wheel transition still needs verification.
+
+Table profiles
 
 Set up your cabinet once. If Corvette needs a different height or a softer plunger, save just those changes for Corvette.
 
@@ -79,7 +139,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.7.0
+Updating to 1.8.0
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
@@ -89,7 +149,7 @@ If you use automatic alignment
 
 Before launching a table, reopen DockAlign and select Automatic alignment → Install or refresh. This updates the plugin inside VPX.
 
-If you use the plugin in several VPX folders, repeat this step for each one. Refresh your usual VPX folder last so DockAlign launches tables from it.
+If you use the plugin in several VPX folders, repeat this step for each one. Then select your usual player at the top of the main window.
 
 On your first table after updating, wait until the table is visible in VR. Wake and dock both controllers, then press alignment immediately.
 
@@ -107,10 +167,10 @@ Automatic alignment for normal VPX launches
 For a new installation, save the cabinet measurements, set up controls if
 desired, close VPX, then choose Automatic alignment in DockAlign. Keep this
 folder in place. Browse to the exact VPinballX_BGFX64.exe you run, then
-choose Install or refresh. The most recently installed or refreshed folder
-also supplies the executable for Save and play in VR. Tables may stay in a
+choose Install or refresh. The main player selector chooses the executable
+for both launch buttons. Tables may stay in a
 different folder. If Coin 1 works on the map but fails on PinMAME tables,
-check that this installation has the matching 10.8.1 scripts. Older copies
+check that this installation has the matching VPX scripts. Older copies
 of VPMKeys.vbs can use fixed keys instead of the VPX Credit1 action.
 Keep older scripts with their matching VPX version. If a VPX update
 removes the plugin, install it again. The 10.8 folder refers to the shared
@@ -172,7 +232,7 @@ interface, a DockAlign update may still be needed.
 
 No startup task, global OpenXR registration or replacement VPX executable
 is needed. Background gamepad input stays enabled in that VPX process.
-Normal launches use the standard 10.8 INI. Enabling merges the selected
+For 10.8.1, normal launches use the 10.8 INI. Enabling merges the selected
 cabinet bindings, sensors and alignment settings and enables the plugin.
 Other builds sharing that INI can see those settings. Custom INIs and table
 overrides can bypass them. Applying controls again updates both profiles
@@ -181,7 +241,7 @@ to copy the latest preset again if needed.
 
 To disable, close VPX, choose Automatic alignment and select Disable. This keeps
 the controls. For full rollback, close VPX and restore the first matching
-settings/before-normal-*.ini to %APPDATA%\VPinballX\10.8\VPinballX.ini.
+settings/before-normal-*.ini to the matching 10.8 or 10.9 VPinballX.ini.
 Restoring the whole file also rolls back later changes. The dedicated
 plugins/DockAlign folder can be removed with VPX closed.
 
@@ -320,8 +380,9 @@ Intent Sensor looks for deliberate pushes and suppresses smaller rebounds.
 It can miss a rapid second push. Cabinet Sensor uses direct motion and
 cabinet weight. Choose Save nudge to apply any changes.
 
-Ghostie’s defaults use Intent Sensor, 60% strength, 15% dead zones,
-0.85 limits on both axes and
+Ghostie’s defaults load 30 ms smoothing, 70% rebound suppression and
+180 ms recovery. Choose Save nudge to apply. The preset uses Intent
+Sensor, 60% strength, 20% dead zones, 0.85 limits on both axes and
 a nominal 1 g scale (9.80665 m/s²), X normal and Y reversed. These settings were tested on the original XR. Test with the plunger released
 and the stick centered. The shared X/Y peaks show raw input before VPX
 filters it. Change one setting at a time.
@@ -476,7 +537,7 @@ Save and play in VR launches VPX with private global and table INIs. On each lau
 - On the first upgrade there is no history. DockAlign imports new keys, keeps private-only values and asks about differing existing values and private plugin overrides. Some numbers may simply use different decimal formatting.
 - Cabinet controls, alignment position and scale, DockAlign activation, editor preferences and recent history stay separate. Direct VPX launches continue to use their usual settings.
 
-The launcher reads the standard 10.8 global INI (falling back to the selected installation) and the table's matching INI (falling back to the folder INI). It cannot discover arbitrary custom profiles passed by other frontends. If a whole source file is missing, the private copy stays available. Removing a key inside an available file can clear an inherited override.
+The launcher reads the selected version’s global INI (falling back to the selected installation) and the table's matching INI (falling back to the folder INI). It cannot discover arbitrary custom profiles passed by other frontends. If a whole source file is missing, the private copy stays available. Removing a key inside an available file can clear an inherited override.
 
 DockAlign stores comparison copies beside its private INIs with the suffix .upstream. Keep these files private along with your settings. Before migration or a merge that changes an existing profile, DockAlign saves the prior INI under settings/profile-backups. To undo, close both programs, restore the matching private INI and its saved comparison copy if present. To review an older profile again, move its .upstream file aside. Your cabinet measurements live separately in cabinet.txt.
 

@@ -195,6 +195,9 @@ static void recordLock(void) {
             if((*cmd==L'-'||*cmd==L'/') && (!_wcsnicmp(cmd+1,L"ini",3)||!_wcsnicmp(cmd+1,L"prefpath",8)))
                 source="custom";
     }
+    // Persist the originating family even if DockAlign switches players before exit.
+    if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0))
+        source=!strcmp(source,"private")?"private109":!strcmp(source,"normal")?"normal109":"custom109";
     FILETIME ft;
     GetSystemTimePreciseAsFileTime(&ft);
     ULARGE_INTEGER token;
@@ -234,7 +237,14 @@ static void recordLock(void) {
         }
         fprintf(out,"%ls=%ls\n",keys[i],value);
     }
-    if(!fclose(out))lastToken=token.QuadPart;
+    if(!fclose(out)){
+        lastToken=token.QuadPart;
+        if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)){
+            wchar_t id[32];
+            swprintf(id,32,L"%llu",lastToken);
+            SetEnvironmentVariableW(L"DOCKALIGN_PENDING",id);
+        }
+    }
 }
 
 static bool readProfile(void) {
@@ -364,6 +374,9 @@ static const char lostMessage[]="Tracking lost. Alignment cancelled. Wake and do
 static bool expired(XrTime time) { return time<start || time-start>8000000000LL; }
 
 #include "Motion.h"
+static bool nativeMenu(void){
+    return GetEnvironmentVariableW(L"DOCKALIGN_MENU",NULL,0)!=0;
+}
 static bool motionPending;
 
 static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *info, XrViewState *state,
@@ -385,8 +398,9 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
         stopMotion();
         rememberTable();
         motionPending=false;
-        startMotion();
+        if(!nativeMenu())startMotion();
     }
+    if(nativeMenu())return views(session,info,state,capacity,viewCount,output);
     tickMotion();
     XrResult rc = views(session, info, state, capacity, viewCount, output);
     if (rc == XR_SUCCESS && capacity) {
@@ -455,7 +469,7 @@ static void finish(const char *message) {
 }
 
 static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, XrSpaceLocation *out) {
-    if (!leftSpace || !rightSpace || !stick || (space != leftSpace && space != rightSpace))
+    if (nativeMenu() || !leftSpace || !rightSpace || !stick || (space != leftSpace && space != rightSpace))
         return locate(space, base, time, out);
     AcquireSRWLockExclusive(&lock);
     queried = true;
@@ -522,7 +536,7 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
 static XrResult XRAPI_CALL onButton(XrSession session, const XrActionStateGetInfo *info,
                                     XrActionStateBoolean *state) {
     XrResult rc = button(session, info, state);
-    if (rc != XR_SUCCESS || info->action != stick)
+    if (rc != XR_SUCCESS || info->action != stick || nativeMenu())
         return rc;
     AcquireSRWLockExclusive(&lock);
     if (releaseButton) {
@@ -582,9 +596,17 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_LOG",logPath,32768);
     bool logging=n && n<32768;
     n=GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",profilePath,32768);
+    bool family109=GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)!=0;
     bool compatible=!strcmp(info->applicationInfo.applicationName,"Visual Pinball X") &&
-        (info->applicationInfo.applicationVersion==0x1081 || (opted && info->applicationInfo.applicationVersion>0x1081));
-    bool configured=n && n<32768 && readProfile();
+        (info->applicationInfo.applicationVersion==0x1081 ||
+         (family109 && info->applicationInfo.applicationVersion==0x1090) ||
+         (opted && info->applicationInfo.applicationVersion>0x1081));
+    // The 10.9 headset monitor acquires an exclusive probe before the game.
+    // It sends version zero and requests no extensions. Only the game needs poses.
+    bool probe=!info->applicationInfo.applicationVersion && !info->enabledExtensionCount &&
+        !strcmp(info->applicationInfo.applicationName,"Visual Pinball X") &&
+        family109;
+    bool configured=!probe && n && n<32768 && readProfile();
     passthrough=true;announced=false;waitingFrames=0;
     pendingCue=CUE_OFF;
     XrApiLayerCreateInfo next = *chain;
@@ -593,6 +615,10 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     XrResult rc = chain->nextInfo->nextCreateApiLayerInstance(info, &next, instance);
     if (rc != XR_SUCCESS)
         return rc;
+    if(probe){
+        if(logging)report("VPX headset detection. Waiting for a VR game session.");
+        return XR_SUCCESS;
+    }
     if(!logging || !compatible || !configured){
         if(logging)report(!compatible?"Alignment skipped. Unrecognized OpenXR application or version. Native tracking continues.":
             "Alignment skipped. Missing or invalid cabinet profile. Save alignment again.");
@@ -608,7 +634,10 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     LOAD(xrLocateViews, views);
     LOAD(xrGetActionStateBoolean, button);
     siblingPath(capturePath,profilePath,L"height-lock.txt");
-    lastToken=0;DeleteFileW(capturePath);
+    lastToken=0;
+    // A replacement XR instance can precede the next VPX game-start event.
+    // Keep the baseline until VPX identifies the menu or another real game.
+    if(!GetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL,0))DeleteFileW(capturePath);
     siblingPath(soundSettings,profilePath,L"alignment-sounds.txt");
     findSoundFiles();
     motionPending=true;

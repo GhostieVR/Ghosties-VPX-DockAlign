@@ -104,12 +104,15 @@ sealed partial class DockAlign {
             return new Alignment{
                 gripHeight=modern?Num(v[12]):0,span=modern?Num(v[13]):0,width=modern?Num(v[14]):0,
                 host=modern?lines[2]:null,roomSettings=modern?"[Room]\n"+String.Join("\n",lines.Skip(3)):null,
-                CapturedScale=v.Length>=12?Num(v[11]):0m,Token=long.Parse(v[1]),Pid=int.Parse(v[2]),Source=v[3],Table=lines[1],
+                CapturedScale=v.Length>=12?Num(v[11]):0m,Token=long.Parse(v[1]),Pid=int.Parse(v[2]),newer=v[3]=="private109" || v[3]=="normal109" || v[3]=="custom109",
+                Source=v[3]=="private109"?"private":v[3]=="normal109"?"normal":v[3]=="custom109"?"custom":v[3],Table=lines[1],
                 Yaw=Num(v[5]),X=Num(v[6]),Y=Num(v[7]),
                 Start=new[]{100*Num(v[8]),100*Num(v[9]),100*Num(v[10]),-100*Num(v[4])}};
         }
+        bool newer;
+        public string ResultIni {get{return Source=="private"?Path.Combine(PlayerData(Data,newer),"VPinballX.ini"):GlobalProfile(newer);}}
         string LocalIni(){
-            if(Source=="private")return Path.Combine(Data,Hash(System.Text.Encoding.UTF8.GetBytes(Table.ToUpperInvariant())).Substring(0,20)+".ini");
+            if(Source=="private")return Path.Combine(PlayerData(Data,newer),Hash(System.Text.Encoding.UTF8.GetBytes(Table.ToUpperInvariant())).Substring(0,20)+".ini");
             string side=Path.ChangeExtension(Table,".ini");
             if(File.Exists(side))return side;
             var dir=new DirectoryInfo(Path.GetDirectoryName(Table));
@@ -129,6 +132,7 @@ sealed partial class DockAlign {
             return Y+setting("ControllerCabYOffset",0)+5*Math.Max(.1m,Math.Min(2m,scale));
         }
         public bool UsesRoom(string global){
+            if(newer)return true;
             // Upgrades and downgrades can leave both generations of settings in the INI.
             if(!String.IsNullOrEmpty(host) && File.Exists(host)){
                 var v=FileVersionInfo.GetVersionInfo(host);
@@ -166,7 +170,7 @@ sealed partial class DockAlign {
             Check();
             if(Running)throw new InvalidOperationException("Exit VPX to read the final position.");
             if(Source!="private" && Source!="normal")throw new InvalidOperationException("Custom VPX settings require manual entry.");
-            string ini=Source=="private"?Path.Combine(Data,"VPinballX.ini"):Normal;
+            string ini=ResultIni;
             if(!File.Exists(ini)||File.GetLastWriteTimeUtc(ini)<=Time)throw new IOException("No newer VPX position was saved.");
             string text=File.ReadAllText(ini,Bytes);
             bool room=UsesRoom(text);
@@ -388,7 +392,7 @@ sealed partial class DockAlign {
         if(!Fields().SequenceEqual(displayed))throw new InvalidOperationException("Finish your edits before entering offsets.");
         decimal? y=null;
         decimal z=0;
-        string global=InitialSettings(h.Source=="private"?PrivateIni:Normal);
+        string global=File.Exists(h.ResultIni)?Raw(h.ResultIni):"";
         bool room=h.UsesRoom(global);
         if(room){
             var baseline=h.RoomOrigin();

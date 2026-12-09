@@ -1,3 +1,30 @@
+1.8.0, December 8, 2026
+
+Version 1.8.0 adds the player selector, native startup and the revised nudge
+button. Test-Tables accepts optional 10.9 and 10.8 folders to check selection,
+profile routing and launch arguments. ControlsTest checks the preset through
+the editor and verifies that nudge changes preserve plunger release timing.
+
+Both official Windows BGFX x64 executables from v10.9.0-7267-6a54969e2
+loaded the plugin and reported game start with the bundled nudge calibration
+table in isolated desktop runs. The automated desktop runs had no headset.
+A subsequent user playtest of the standalone edition went well. The cabinet log
+recorded a 32-sample lock with both input filters connected. Only the exact
+standalone executable bypasses the trial for 10.9. The editor edition remains
+opt-in. The desktop wheel launched two calibration tables and returned after each.
+The plugin recognized the unnamed menu in the real standalone desktop wheel.
+Test-Auto.ps1 -Standalone109 checks native grip passthrough on the wheel and
+capture retention across XR recreation. Add -NextGame to check invalidation
+when another game starts. Physical VR menu visibility and final position
+after a complete headset round trip remain unverified.
+
+With the roaming root redirected in a test copy, both packages passed selection
+from 10.8, install, repeat refresh, private launch configuration and disable.
+The 10.8 fixture stayed intact. The 10.9 SDL library passed MotionTest with a
+virtual joystick. Preference tests cover refresh, competing bindings and input
+merge conflicts. ControlsTest covers the originating private profile at exit.
+Earlier verification follows.
+
 v1.7.0 table profiles
 
 Run Test-Tables.ps1 -TestDirectory <scratch> alongside the five PowerShell

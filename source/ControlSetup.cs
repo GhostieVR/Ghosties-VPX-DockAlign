@@ -200,7 +200,8 @@ sealed partial class DockAlign {
         readonly Label percent = new Label();
         readonly Label feedback = new Label();
         readonly Timer poll = new Timer { Interval = 28 };
-        readonly string ini = Path.Combine(Data, "VPinballX.ini");
+        readonly string ini = PrivateIni;
+        string loadedControls;
         IntPtr handle;
         bool started;
         short[] rest;
@@ -291,6 +292,7 @@ sealed partial class DockAlign {
             tune.Click+=(s,e)=>TryTune();
             Place(nudgeReadout,"Tap cabinet or move left stick",353,617,257,27);
             Place(new Label(),
+                  Is109(Root) && OwnsNormal() ? "Reading VPX 10.9 controls. Close VPX before saving. Save buttons only preserves sensor tuning. Compare the preview with VPX nudge and plunger graphs during play." :
                   OwnsNormal() ? "Close VPX before saving. Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all." :
                   "Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all. Changes apply to DockAlign launches.",
                   18, 645, 590, 46);
@@ -430,8 +432,9 @@ sealed partial class DockAlign {
             if(model==Generic)showAxes.Checked=true;
             bool split = model.SplitTriggers(rest);
             rows = model.Layout(split);
-            string current = InitialSettings(ini);
-            bool saved = File.Exists(Path.Combine(Data, Selected.Id + ".preset"));
+            string current = InitialSettings(ControlSource);
+            loadedControls=current;
+            bool saved = File.Exists(Path.Combine(InputData, Selected.Id + ".preset"));
             foreach (Pad device in devices.Items) {
                 IntPtr h = device == Selected ? handle : SDL.SDL_OpenJoystick(device.Number);
                 if (h == IntPtr.Zero)
@@ -452,7 +455,7 @@ sealed partial class DockAlign {
             }
             reverse.Checked = false;
             if (saved) {
-                string previous = File.ReadAllText(Path.Combine(Data, Selected.Id + ".preset")).Trim();
+                string previous = File.ReadAllText(Path.Combine(InputData, Selected.Id + ".preset")).Trim();
                 for (int i = 0; i < 100; i++) {
                     string value = Read(current, "Input", "Mapping.Plunger" + i + ".Position");
                     if (!Uses(value, previous))
@@ -623,7 +626,7 @@ sealed partial class DockAlign {
                         grid.Items[other].SubItems[2].Text = Describe(rows[other].Signal);
                     }
                     if(model==Generic && oldSignal=="" && rows[learning].Actions.Length==0){
-                        string current=InitialSettings(ini);
+                        string current=InitialSettings(ControlSource);
                         string binding=Selected.Id+";"+signal;
                         rows[learning].Actions=Actions.Keys.Where(a=>Read(current,"Input","Mapping."+a)
                             .Split('|').Any(part=>part.Trim()==binding)).ToArray();
@@ -814,8 +817,11 @@ sealed partial class DockAlign {
                 }
                 Add(new Label{ForeColor=Muted},"Last 3 seconds. Tap the cabinet and watch the return motion. The estimate includes axis settings and strength. VPX also applies its sensor mode and table physics.",583,514,354,90);
                 var start=Add(new Button(),"Ghostie's defaults",20,617,175,34);
-                start.Click+=(s,e)=>{ShowTune(new NudgeTune());SetMotion(new MotionSettings());};
-                Help("Loads Intent mode, 60% strength, 15% dead zones, nominal 1 g scale, 0.85 limits and reversed Y. Turns off smoothing and rebound suppression. Choose Save nudge to apply.",start);
+                start.Click+=(s,e)=>{
+                    ShowTune(new NudgeTune{Dead=new decimal[]{20,20}});
+                    SetMotion(new MotionSettings{Smooth=30,Suppression=70,Recovery=180});
+                };
+                Help("Loads Intent mode, 60% strength, 20% dead zones, nominal 1 g scale, 0.85 limits and reversed Y. Uses 30 ms smoothing, 70% rebound suppression and 180 ms recovery. Choose Save nudge to apply.",start);
                 Add(new Label(),"Close VPX before saving.",218,623,270,27);
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
                 AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",808,617,129,34);
@@ -845,7 +851,7 @@ sealed partial class DockAlign {
         void TryTune(){
             try{
                 if(Selected==null || handle==IntPtr.Zero)throw new Exception("Select the main cabinet port first.");
-                string id=Selected.Id,current=InitialSettings(ini);
+                string id=Selected.Id,current=InitialSettings(ControlSource);
                 using(var f=new NudgeEditor(NudgeTune.Load(current,id))){
                     EventHandler live=(s,e)=>f.peaks.Text=nudgeReadout.Text;
                     f.peaks.Text=nudgeReadout.Text;nudgeReadout.TextChanged+=live;
@@ -857,7 +863,9 @@ sealed partial class DockAlign {
                     using(Guard()){
                         var motion=MotionSettings.Load();
                         f.ApplyMotion(motion);
+                        CheckControlSnapshot(current);
                         SaveTune(id,f.Result(),current,motion);
+                        loadedControls=InitialSettings(ControlSource);
                     }
                     MessageBox.Show(this,OwnsNormal()?"Saved to DockAlign and direct VPX launches. Reopen your table.":"Saved to the DockAlign profile. Reopen your table.","Nudge settings");
                 }
@@ -928,15 +936,20 @@ sealed partial class DockAlign {
         void SaveProfileChanges(bool all){
             using(Guard())WriteProfileChanges(all);
         }
+        void CheckControlSnapshot(string current){
+            if(Is109(Root) && loadedControls!=current)
+                throw new IOException("VPX settings changed. Reopen Controls to load the latest calibration.");
+        }
         void WriteProfileChanges(bool all){
+            RequireInputTarget();
             CheckReady();
             string id=Selected.Id;
             if(all && (Pull==null || SDL.SDL_JoystickConnected(Pull.Handle)==0))
                 throw new Exception("Select a connected plunger axis, or use Save buttons only to leave analog controls alone.");
             bool sync=OwnsNormal();
-            if(sync)RequireClosed();
-            Directory.CreateDirectory(Data);
-            string marker=Path.Combine(Data,id+".preset");
+            if(sync || Is109(Root))RequireClosed();
+            Directory.CreateDirectory(InputData);
+            string marker=Path.Combine(InputData,id+".preset");
             string previous=File.Exists(marker)?File.ReadAllText(marker).Trim():id;
             Func<string,string> update=text=>{
                 if(!all)return MapButtons(text,id,rows,before,model.Name);
@@ -950,6 +963,7 @@ sealed partial class DockAlign {
             string stamp=DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
             string old=InitialSettings(ini),next=update(old);
             string normal=sync?File.ReadAllText(Normal,Bytes):null;
+            CheckControlSnapshot(sync?normal:old);
             string merged=sync?update(normal):null;
             var changes=new Dictionary<string,string>();
             if(all && motionEdited){

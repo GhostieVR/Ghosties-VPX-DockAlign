@@ -30,7 +30,7 @@ sealed partial class DockAlign {
     static readonly Regex PresetName=new Regex(@"\A(?:SDLJoy_[a-f0-9]{32}_\d+\.preset|(?:arcade2tv-xr-purple-v1|generic)-SDLJoy_[a-f0-9]{32}_\d+\.inputs)\z",RegexOptions.IgnoreCase);
     static readonly Regex InputName=new Regex(@"\A(?:Mapping\.[a-z0-9_.-]+|Devices|PlungerSensorCount|NudgeSensorCount|Device\.[a-z0-9_.-]+\.(?:Type|NoAutoLayout))\z",RegexOptions.IgnoreCase);
     static readonly string[] PlayerControls={"PlungerRetract","SimulatedPlumb"};
-    static string PrivateIni {get{return Path.Combine(Data,"VPinballX.ini");}}
+    static string PrivateIni {get{return Path.Combine(InputData,"VPinballX.ini");}}
 
     static Dictionary<string,string> ControlValues(string ini){
         var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -77,6 +77,9 @@ sealed partial class DockAlign {
         if(Directory.Exists(Data))foreach(string path in Directory.GetFiles(Data)){
             string name=Path.GetFileName(path);
             if(TableSettingName.IsMatch(name))b.Tables.Add(name,File.ReadAllText(path));
+        }
+        if(Directory.Exists(InputData))foreach(string path in Directory.GetFiles(InputData)){
+            string name=Path.GetFileName(path);
             if(PresetName.IsMatch(name))b.Presets.Add(name,File.ReadAllText(path));
         }
         ValidateBackup(b);
@@ -160,6 +163,7 @@ sealed partial class DockAlign {
     static byte[] Existing(string path){return File.Exists(path)?File.ReadAllBytes(path):null;}
     static string RestoreBackup(CabinetBackup b,bool controls,string directPath,bool tables=false){
         ValidateBackup(b);
+        if(controls)RequireInputTarget();
         RequireClosed();
         using(Guard()){
             string folder=Path.Combine(Data,"import-backups",DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+"-"+Guid.NewGuid().ToString("N"));
@@ -180,7 +184,8 @@ sealed partial class DockAlign {
             if(controls){
                 if(b.Filters!=null)pending[FilterFile]=Utf8.GetBytes(b.Filters);
                 if(b.CabinetMode!=null)pending[SetupFile]=Utf8.GetBytes(b.CabinetMode);
-                foreach(var item in b.Presets)pending[Path.Combine(Data,item.Key)]=Utf8.GetBytes(item.Value);
+                Directory.CreateDirectory(InputData);
+                foreach(var item in b.Presets)pending[Path.Combine(InputData,item.Key)]=Utf8.GetBytes(item.Value);
                 pending[PrivateIni]=Existing(PrivateIni);
                 if(directPath!=null)pending[directPath]=Existing(directPath);
             }
@@ -244,7 +249,9 @@ sealed partial class DockAlign {
         try{
             int state=Compatibility(exe,0);
             string version=File.Exists(exe)?FileVersionInfo.GetVersionInfo(exe).FileVersion:"Executable missing";
+            if(Is109(Root) && String.IsNullOrEmpty(version))version="10.9.0.7267";
             add("VPX BGFX",version);
+            add("VPX profile",Normal);
             add("Compatibility",BuildLabel(state)+"   /   "+PermissionLabel(state));
             if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
             add("Auto-save position on VPX exit",Modes[AutoMode()]);

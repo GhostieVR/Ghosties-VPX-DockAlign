@@ -25,6 +25,111 @@ sealed partial class DockAlign : Form {
         return @"C:\vPinball\VisualPinball";
     }
     static string Root = PlayerFolder(AutoFile,FolderFile);
+    const string PlayerExe="VPinballX_BGFX64.exe";
+    static string PlayersFile {get{return Path.Combine(Data,"players.txt");}}
+    static string[] KnownPlayers(){
+        var folders=new System.Collections.Generic.List<string>{Root};
+        foreach(string file in new[]{PlayersFile,AutoFile,FolderFile})
+            if(File.Exists(file))folders.AddRange(File.ReadAllLines(file));
+        // Recover existing links beside a portable DockAlign installation.
+        // Only offer executables whose plugin already points to this copy.
+        var parent=Directory.GetParent(Home);
+        if(parent!=null && parent.Parent!=null){
+            try{
+                foreach(string dir in Directory.EnumerateDirectories(parent.FullName)){
+                    if(!File.Exists(Path.Combine(dir,PlayerExe)))continue;
+                    string link=Path.Combine(dir,"plugins","DockAlign","home.bin");
+                    try{
+                        if(File.Exists(link) && String.Equals(Encoding.Unicode.GetString(File.ReadAllBytes(link)),Home,StringComparison.OrdinalIgnoreCase))
+                            folders.Add(dir);
+                    }catch(IOException){}catch(UnauthorizedAccessException){}
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        return folders.Select(x=>x.Trim()).Where(x=>x.Length>0 && Path.IsPathRooted(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    static event Action PlayerChanged;
+    static void RememberPlayer(string folder){
+        Directory.CreateDirectory(Data);
+        var paths=new[]{folder}.Concat(KnownPlayers()).Distinct(StringComparer.OrdinalIgnoreCase);
+        Write(PlayersFile,String.Join(Environment.NewLine,paths));
+        Write(LaunchFile,folder);
+        Root=folder;
+        if(PlayerChanged!=null)PlayerChanged();
+    }
+    static string PlayerLabel(string folder){
+        string exe=Path.Combine(folder,PlayerExe);
+        if(!File.Exists(exe))return "Missing   /   "+folder;
+        var v=FileVersionInfo.GetVersionInfo(exe);
+        string version=v.FileMajorPart==0?(Is109(folder)?"10.9 standalone":"BGFX"):v.FileVersion;
+        return "VPX "+version+"   /   "+Path.GetFileName(folder);
+    }
+    static ProcessStartInfo NativeStart(string folder){
+        string exe=Path.Combine(folder,PlayerExe);
+        if(Compatibility(exe,0)==0)throw new IOException("Choose a supported VPX BGFX executable with Add VPX.");
+        // No table, private INI, forced VR mode or injected layer. VPX owns startup.
+        return new ProcessStartInfo(exe){WorkingDirectory=folder,UseShellExecute=false};
+    }
+    Button AddPlayerPicker(ToolTip tips,Action showState){
+        var picker=new ComboBox{Name="PlayerPicker",AccessibleName="VPX installation",
+            DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=540};
+        picker.SetBounds(24,104,301,30);
+        Controls.Add(picker);
+        var add=new Button();
+        Add(add,"Add VPX...",335,98,99,38);
+        var launch=new Button{Font=new Font(Font,FontStyle.Bold)};
+        Add(launch,"Launch VPX",444,98,120,38);
+        tips.SetToolTip(add,"Remember another VPX installation. Use Automatic alignment to link its plugin.");
+        tips.SetToolTip(launch,"Open the selected VPX with its normal settings. VPX 10.9 standalone opens its games list.");
+        string[] paths=null;
+        bool updating=false;
+        Action refresh=()=>{
+            updating=true;
+            try{
+                var next=KnownPlayers().Where(x=>x==Root || File.Exists(Path.Combine(x,PlayerExe)))
+                    .OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).ToArray();
+                if(paths==null || !paths.SequenceEqual(next)){
+                    paths=next;
+                    picker.Items.Clear();
+                    foreach(string dir in paths){
+                        bool duplicate=paths.Count(x=>String.Equals(Path.GetFileName(x),Path.GetFileName(dir),StringComparison.OrdinalIgnoreCase))>1;
+                        picker.Items.Add(PlayerLabel(dir)+(duplicate?"   /   "+dir:""));
+                    }
+                }
+                picker.SelectedIndex=Array.IndexOf(paths,Root);
+                tips.SetToolTip(picker,Root);
+                showState();
+            }finally{updating=false;}
+        };
+        Action changed=()=>{
+            Say(SelectedLinked()?"Selected "+Root:"Selected "+Root+". Open Automatic alignment to link this installation.");
+        };
+        picker.SelectedIndexChanged+=(s,e)=>{
+            if(updating || picker.SelectedIndex<0)return;
+            Try(()=>{SelectPlayerFolder(paths[picker.SelectedIndex]);changed();});
+            if(picker.SelectedIndex!=Array.IndexOf(paths,Root))refresh();
+        };
+        add.Click+=(s,e)=>Try(()=>{
+            using(var dialog=new OpenFileDialog{Title="Choose VPX",Filter="VPX BGFX|"+PlayerExe,
+                InitialDirectory=Directory.Exists(Root)?Root:Home}){
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                if(!String.Equals(Path.GetFileName(dialog.FileName),PlayerExe,StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Choose "+PlayerExe+".");
+                SelectPlayerFolder(Path.GetDirectoryName(dialog.FileName));
+                changed();
+            }
+        });
+        launch.Click+=(s,e)=>Try(()=>{
+            CheckLaunch();
+            using(var player=Process.Start(NativeStart(Root)))Say("Opened "+PlayerLabel(Root)+" with its normal VPX settings.");
+        });
+        browse.EnabledChanged+=(s,e)=>picker.Enabled=add.Enabled=launch.Enabled=browse.Enabled;
+        PlayerChanged+=refresh;
+        Disposed+=(s,e)=>PlayerChanged-=refresh;
+        refresh();
+        return launch;
+    }
     static readonly string Profile = Path.Combine(Data, "cabinet.txt");
     static readonly string Log = Path.Combine(Data, "alignment.log");
     static readonly string Last = Path.Combine(Data, "last-table.txt");
@@ -107,8 +212,7 @@ sealed partial class DockAlign : Form {
             text = text.Substring(bom.Length);
         if(!global)text = Put(text, "Player", "LockbarWidth", width);
         text = Put(text, "PlayerVR", "AskToTurnOn", "0");
-        text = Put(text, "PlayerVR", "ControllerLockbarScale", "1");
-        text = Put(text, "PlayerVR", "ControllerCabYOffset", "0");
+        text=AlignmentSettings(text,Is109(Root));
         const string key = "Mapping.VRControllerCalibration";
         string binding = Read(text, "Input", key);
         if (global || binding.Length > 0) {
@@ -116,15 +220,19 @@ sealed partial class DockAlign : Form {
                 binding = "OpenXR;12" + (binding.Length == 0 ? "" : " | " + binding);
             text = Put(text, "Input", key, binding);
         }
+        CheckAlignmentBinding(text);
+        return marked ? bom + text : text;
+    }
+
+    static void CheckAlignmentBinding(string text) {
         foreach (string line in text.Split('\n')) {
             if (Regex.IsMatch(line, @"^\s*Mapping\.", RegexOptions.IgnoreCase) &&
-                !line.TrimStart().StartsWith(key + " ", StringComparison.OrdinalIgnoreCase) &&
+                !line.Split('=')[0].Trim().Equals("Mapping.VRControllerCalibration", StringComparison.OrdinalIgnoreCase) &&
                 Regex.IsMatch(line, @"OpenXR;12(?!\d)", RegexOptions.IgnoreCase))
                 throw new Exception(
                     "The left stick click is also assigned to " + line.Split('=')[0] +
-                    ". Reserve it for controller alignment in the DockAlign settings copy.");
+                    ". Reserve it for controller alignment in VPX.");
         }
-        return marked ? bom + text : text;
     }
 
     static ProcessStartInfo Configure(string path, string data, string width) {
@@ -136,10 +244,11 @@ sealed partial class DockAlign : Form {
         foreach (string file in new[] { "DockAlign.json", "DockAlign.dll" })
             if (!File.Exists(Path.Combine(layers, file)))
                 throw new Exception("Missing layer file " + file + ". Keep the DockAlign folder together.");
-        Directory.CreateDirectory(data);
-        string ini = Path.Combine(data, "VPinballX.ini");
+        string playerData=PlayerData(data,Is109(Root));
+        Directory.CreateDirectory(playerData);
+        string ini = Path.Combine(playerData, "VPinballX.ini");
         string local = Path.Combine(
-            data, Hash(Encoding.UTF8.GetBytes(path.ToUpperInvariant())).Substring(0, 20) + ".ini");
+            playerData, Hash(Encoding.UTF8.GetBytes(path.ToUpperInvariant())).Substring(0, 20) + ".ini");
         string side = Path.ChangeExtension(path, ".ini");
         var folder = new DirectoryInfo(Path.GetDirectoryName(path));
         if (!File.Exists(side))
@@ -162,6 +271,7 @@ sealed partial class DockAlign : Form {
         env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1";
         env["XR_API_LAYER_PATH"] = layers + (env.ContainsKey("XR_API_LAYER_PATH") ? ";" + env["XR_API_LAYER_PATH"] : "");
         env["XR_ENABLE_API_LAYERS"] = Layer + (env.ContainsKey("XR_ENABLE_API_LAYERS") ? ";" + env["XR_ENABLE_API_LAYERS"] : "");
+        if(Is109(Root))env["DOCKALIGN_VPX109"]="1";else env.Remove("DOCKALIGN_VPX109");
         env["DOCKALIGN_INPUT_INI"]=ini;
         env["DOCKALIGN_PRIVATE_CAPTURE"]="1";
         env["DOCKALIGN_TABLE"]=Path.GetFullPath(path);
@@ -195,7 +305,14 @@ sealed partial class DockAlign : Form {
         table.Text = Path.GetFileName(path);
         RefreshTable();
     }
+    static void CheckLaunch(){
+        var running=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(PlayerExe));
+        foreach(var process in running)process.Dispose();
+        if(running.Length!=0)
+            throw new IOException("VPX is already open. Exit it before starting another session so it can save the current position.");
+    }
     void Launch() {
+        CheckLaunch();
         if (!FindPlayer()) return;
         if (!File.Exists(selected))
             Pick();
@@ -248,7 +365,7 @@ sealed partial class DockAlign : Form {
         Text=Brand;
         Font=new Font("Segoe UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-        ClientSize=new Size(590,Math.Min(850,Screen.FromControl(this).WorkingArea.Height-70));
+        ClientSize=new Size(590,Math.Min(900,Screen.FromControl(this).WorkingArea.Height-70));
         AutoScroll=true;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
         AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    VPX BGFX",84,178));
@@ -377,7 +494,10 @@ sealed partial class DockAlign : Form {
         status.Padding=new Padding(12,8,12,5);status.AutoEllipsis=true;
         Add(status,SelectedLinked()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
             :"To align tables launched outside DockAlign, open Automatic alignment.",24,766,540,64);
-        Style(this,controls,save,keepPosition);
+        // Reserve one row under the banner, including on short scrollable windows.
+        foreach(Control item in Controls)if(item.Top>=84)item.Top+=50;
+        var launchPlayer=AddPlayerPicker(tips,showState);
+        Style(this,controls,save,keepPosition,launchPlayer);
         ReviewPosition();
         if (File.Exists(path))
             SelectTable(Path.GetFullPath(path));

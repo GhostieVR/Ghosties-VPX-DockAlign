@@ -439,7 +439,24 @@ int main(int argc, char **argv) {
     assert(fabs(output[1].x - output[0].x - native) < .00001 && fabs(output[0].y - 1.02) < .00001);
     checkPulse();
     puts("PASS live profile reload and legacy width ignored and height adjustment retained.");
+    if(getenv("TEST_WHEEL")){
+        tablePath[0]=0;
+        onStart(1,NULL,NULL);
+        assert(frame(1));
+        assert(fabs(output[0].y-input->p[0].y)<.00001);
+        assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL,0));
+        puts("PASS native wheel grip poses");
+    }
     OK(destroy(instance));
+    if(getenv("TEST_WHEEL")){
+        OK(create(&ci,&instance));
+        OK(destroy(instance));
+        if(getenv("TEST_NEXT_GAME")){
+            strcpy(tablePath,"another.vpx");
+            onStart(1,NULL,NULL);
+            assert(!GetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL,0));
+        }
+    }
     // Model VPX flushing the final position after the layer shuts down.
     if(getenv("TEST_FINAL_Y")){
         Sleep(550);

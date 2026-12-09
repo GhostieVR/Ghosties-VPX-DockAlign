@@ -32,7 +32,7 @@ sealed partial class DockAlign {
         public int MinAxes,MinButtons,MinHats,PullAxis;
         public Func<short[],bool> SplitTriggers;
         public Func<bool,Binding[]> Layout;
-        public string SignalFile(string device){return Path.Combine(Data,Id+"-"+device+".inputs");}
+        public string SignalFile(string device){return Path.Combine(InputData,Id+"-"+device+".inputs");}
     }
     // Add another verified model here with its own identity, input capabilities and positions.
     // Similar Xbox controller names alone cannot identify an edition.

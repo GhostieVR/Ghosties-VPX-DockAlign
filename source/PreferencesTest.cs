@@ -143,6 +143,22 @@ sealed partial class DockAlign {
     }
     public static class PreferenceTests {
         public static void Main(string[] args) {
+            const string sensor="[Input]\r\nMapping.Nudge0.Strength = 0.6\r\n";
+            string tuned=sensor.Replace("0.6","0.8");
+            string installed=NormalText(tuned+"[Frontend]\r\nTableFolders = C:\\VR Tables\r\n",true,null);
+            Expect(Read(installed,"Input","Mapping.Nudge0.Strength")=="0.8" &&
+                Read(installed,"Frontend","TableFolders")==@"C:\VR Tables" &&
+                Read(installed,"PlayerVR","OverrideLockbarWidth")=="1","10.9 install retains native tuning and library");
+            Expect(NormalText(installed,true,null)==installed,"repeat 10.9 refresh is stable");
+            bool bindingBlocked=false;
+            try{NormalText(sensor+"Mapping.Start = OpenXR;12\r\n",true,null);}
+            catch(Exception e){bindingBlocked=e.Message.Contains("Mapping.Start");}
+            Expect(bindingBlocked,"10.9 detects a competing alignment button");
+            Expect(MergePreferences("",sensor,sensor,tuned,Unexpected,true).Contains("0.8"),"linked native tuning reaches private launch");
+            Expect(MergePreferences("",sensor,sensor,tuned,Unexpected)==sensor,"legacy inputs remain private");
+            string custom=sensor.Replace("0.6","0.4");
+            Expect(MergePreferences("",sensor,custom,tuned,(n,r)=>r.Clear(),true)==custom,"review can retain divergent private tuning");
+            Expect(PlayerData("settings",false)=="settings" && PlayerData("settings",true)==Path.Combine("settings","10.9"),"separate private profiles");
             const string flex="[Plugin.FlexDMD]\r\nEnable = 1\r\n";
             const string off="[Plugin.FlexDMD]\r\nEnable = 0\r\n";
             const string pup="[Plugin.PUP]\r\nEnable = 1\r\nPUPFolder = C:\\Pin Up\\System\r\n";

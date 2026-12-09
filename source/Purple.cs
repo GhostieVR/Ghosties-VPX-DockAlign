@@ -14,8 +14,7 @@ sealed partial class DockAlign {
         if(Compatibility(Path.Combine(path,"VPinballX_BGFX64.exe"),0)==0)
             throw new IOException("Choose the folder containing a supported VPinballX_BGFX64.exe (10.8.1 build 5436 or later).");
         Directory.CreateDirectory(Data);
-        Write(LaunchFile,path);
-        Root=path;
+        RememberPlayer(path);
     }
     bool BrowsePlayer(IWin32Window owner){
         using(var picker=new FolderBrowserDialog{Description="Select the folder containing VPinballX_BGFX64.exe",
@@ -30,8 +29,7 @@ sealed partial class DockAlign {
     }
 
     static string InitialSettings(string ini) {
-        string roaming = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                                      @"VPinballX\10.8\VPinballX.ini");
+        string roaming = Normal;
         string path = new[] { ini, roaming, Path.Combine(Root, "VPinballX.ini") }.FirstOrDefault(File.Exists);
         return path == null ? "" : Bytes.GetString(File.ReadAllBytes(path));
     }
@@ -152,11 +150,14 @@ sealed partial class DockAlign {
         }
     }
     static void SaveTune(string id,NudgeTune tune,string expected,MotionSettings motion){
+        RequireInputTarget();
         RequireClosed();
-        string ini=Path.Combine(Data,"VPinballX.ini"),old=InitialSettings(ini);
-        if(old!=expected)throw new IOException("Settings changed. Reopen Tune nudge.");
+        string ini=PrivateIni,old=InitialSettings(ini);
+
         bool sync=OwnsNormal();
         string normal=sync?File.ReadAllText(Normal,Bytes):null;
+        if((sync && Is109(Root)?normal:old)!=expected)throw new IOException("Settings changed. Reopen Tune nudge.");
+        Directory.CreateDirectory(InputData);
         string next=tune.Apply(old,id),direct=sync?tune.Apply(normal,id):null;
         string stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
         Directory.CreateDirectory(Data);

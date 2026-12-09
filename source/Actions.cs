@@ -12,7 +12,7 @@ sealed partial class DockAlign {
         {"LeftFlipper","Left flipper"},{"RightFlipper","Right flipper"},{"LeftMagna","L MagnaSave"},{"RightMagna","R MagnaSave"},
         {"LaunchBall","Launch ball"},{"Start","Start game"},{"Credit1","Coin 1"},{"Credit2","Coin 2"},{"Credit3","Coin 3"},{"Credit4","Coin 4"},
         {"ExtraBall","Extra ball"},{"Lockbar","Lockbar"},{"Pause","Pause"},{"ExitGame","Exit game"},{"InGameUI","Tweak menu"},
-        {"VRControllerCalibration","DockAlign"},{"VRCenter","Headset center"},{"VRUp","Table up"},{"VRDown","Table down"},{"VRFront","VR front"},{"VRBack","VR back"},
+        {"VRControllerCalibration","DockAlign"},{"VRCenter","Align VR view"},{"VRUp","Table up"},{"VRDown","Table down"},{"VRFront","VR front"},{"VRBack","VR back"},
         {"VolumeUp","VPX volume +"},{"VolumeDown","VPX volume −"},{"ShowRules","Show rules"},{"PerfOverlay","Performance"},{"ToggleStereo","Stereo mode"},
         {"LeftNudge","Nudge left"},{"RightNudge","Nudge right"},{"CenterNudge","Nudge front"},{"Tilt","Tilt"},{"SlamTilt","Slam tilt"},
         {"CoinDoor","Coin door"},{"Reset","Reset"},{"Service1","Service 1"},{"Service2","Coin door down (ROM volume −)"},{"Service3","Coin door up (ROM volume +)"},{"Service4","Service 4"},

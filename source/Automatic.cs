@@ -16,10 +16,12 @@ sealed partial class DockAlign {
     [DllImport("kernel32.dll")]static extern bool FreeLibrary(IntPtr module);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl,CharSet=CharSet.Unicode)]
     delegate int CheckBuild(string exe,string root,int ask);
+    // Standalone has no version resource. Use the same fingerprints as the plugin.
+    const int QueryProfileFamily=-1;
     static int Compatibility(string exe,int ask){
         exe=Path.GetFullPath(exe);
         if(!File.Exists(exe))return 0;
-        if(ask!=0)Directory.CreateDirectory(Data);
+        if(ask>0)Directory.CreateDirectory(Data);
         IntPtr dll=LoadLibraryW(Path.Combine(Home,"plugin","DockAlignPlugin.dll"));
         if(dll==IntPtr.Zero)throw new IOException("Keep the supplied plugin folder beside DockAlign.exe.");
         try{
@@ -38,7 +40,7 @@ sealed partial class DockAlign {
     static int RequireBuild(string exe){
         int state=Compatibility(exe,0);
         if(state==2)state=Compatibility(exe,1);
-        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, version 10.8.1.5436 or newer with VPX BGFX version information. You can still launch VPX directly.");
+        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, a supported 10.8.1 build or the official 10.9.0 build 7267. You can still launch VPX directly.");
         if(state!=1 && state!=3)throw new Exception("Alignment is off for this build. Open VPX directly to play, or select this executable under Automatic alignment and choose Compatibility settings.");
         return state;
     }
@@ -47,12 +49,44 @@ sealed partial class DockAlign {
         string supplied=Path.Combine(Home,"plugin","DockAlignPlugin.dll");
         return File.Exists(installed)&&File.Exists(supplied)&&Hash(File.ReadAllBytes(installed))==Hash(File.ReadAllBytes(supplied));
     }
-    static string Normal { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"VPinballX\10.8\VPinballX.ini"); } }
+    static string cachedExe;
+    static DateTime cachedWrite;
+    static long cachedLength;
+    static bool cached109;
+    static bool Is109(string folder){
+        var file=new FileInfo(Path.Combine(folder,"VPinballX_BGFX64.exe"));
+        if(!file.Exists)return false;
+        if(file.FullName!=cachedExe || file.LastWriteTimeUtc!=cachedWrite || file.Length!=cachedLength){
+            var v=FileVersionInfo.GetVersionInfo(file.FullName);
+            cached109=v.FileMajorPart==10 && v.FileMinorPart==9;
+            if(v.FileMajorPart==0)cached109=Compatibility(file.FullName,QueryProfileFamily)==109;
+            cachedExe=file.FullName;
+            cachedWrite=file.LastWriteTimeUtc;
+            cachedLength=file.Length;
+        }
+        return cached109;
+    }
+    // A replacement standalone executable may have no Windows version resource.
+    // Never interpret an unidentified replacement as permission to edit 10.8.
+    static void RequireInputTarget(){
+        string exe=Path.Combine(Root,"VPinballX_BGFX64.exe");
+        if(File.Exists(exe) && FileVersionInfo.GetVersionInfo(exe).FileMajorPart==0 && !Is109(Root))
+            throw new IOException("Cannot identify the VPX settings folder for this executable. Select a supported build before saving controls.");
+        if(!File.Exists(exe) && Directory.Exists(Path.Combine(Root,"plugins","DockAlign")))
+            throw new IOException("The selected VPX executable is missing. Select the player before saving controls.");
+    }
+    static string GlobalProfile(bool newer){
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "VPinballX",newer?"10.9":"10.8","VPinballX.ini");
+    }
+    static string Normal {get{return GlobalProfile(Is109(Root));}}
+    static string PlayerData(string data,bool newer){return newer?Path.Combine(data,"10.9"):data;}
+    static string InputData {get{return PlayerData(Data,Is109(Root));}}
+    static string ControlSource {get{return Is109(Root) && OwnsNormal()?Normal:PrivateIni;}}
     static string AutoFile { get { return Path.Combine(Data,"automatic-folder.txt"); } }
     static string AutoRoot { get { return File.Exists(AutoFile)?File.ReadAllText(AutoFile).Trim():Root; } }
-    static string Installed { get { return Path.Combine(AutoRoot,"plugins","DockAlign"); } }
-    static bool EnabledForNormal() {
-        return File.Exists(Normal) && Read(File.ReadAllText(Normal,Bytes),"Plugin.DockAlign","Enable")=="1";
+    static bool EnabledForNormal(string file) {
+        return File.Exists(file) && Read(File.ReadAllText(file,Bytes),"Plugin.DockAlign","Enable")=="1";
     }
     static readonly Color WarningAmber=Color.FromArgb(255,200,95);
     const string PluginUpdate="Plugin update available. Close VPX and select Install or refresh.";
@@ -65,20 +99,21 @@ sealed partial class DockAlign {
             default:return "Alignment unavailable";
         }
     }
-    static bool SelectedLinked(){return LinkedTo(Path.Combine(Root,"plugins","DockAlign"));}
-    static bool OwnsNormal(){return SelectedLinked() || LinkedTo(Installed);}
-    static bool LinkedTo(string target){
+    static bool SelectedLinked(){return LinkedTo(Root);}
+    static bool OwnsNormal(){return SelectedLinked() || (Is109(Root)==Is109(AutoRoot) && LinkedTo(AutoRoot));}
+    static bool LinkedTo(string folder){
+        string target=Path.Combine(folder,"plugins","DockAlign");
         string file=Path.Combine(target,"home.bin");
         return File.Exists(Path.Combine(target,"plugin.cfg")) && File.Exists(Path.Combine(target,"DockAlignPlugin.dll")) &&
             File.Exists(file) && String.Equals(Encoding.Unicode.GetString(File.ReadAllBytes(file)),Home,
-            StringComparison.OrdinalIgnoreCase) && EnabledForNormal();
+            StringComparison.OrdinalIgnoreCase) && EnabledForNormal(GlobalProfile(Is109(folder)));
     }
     static string PluginStatus(string folder,int state){
         if(state==0)return "Choose VPinballX_BGFX64.exe from VPX BGFX for Windows x64, version 10.8.1 build 5436 or later.";
         if(state!=1 && state!=3)return "Open Compatibility settings to allow alignment for this unverified build.";
         string target=Path.Combine(folder,"plugins","DockAlign");
         if(File.Exists(Path.Combine(target,"DockAlignPlugin.dll")) && !PluginCurrent(folder))return PluginUpdate;
-        if(!LinkedTo(target))return "Automatic alignment is off. Close VPX and select Install or refresh to enable it.";
+        if(!LinkedTo(folder))return "Automatic alignment is off. Close VPX and select Install or refresh to enable it.";
         return PluginReady;
     }
     static void RequireClosed() {
@@ -139,7 +174,14 @@ sealed partial class DockAlign {
         return current;
     }
     static bool UsesAny(string value,string id){return value.Split('|').Any(x=>Uses(x,id));}
-    static string NormalText(string old,string width,string marker) {
+    static string AlignmentSettings(string text,bool newer){
+        if(newer){
+            text=Put(text,"PlayerVR","OverrideLockbarWidth","1");
+            text=Put(text,"PlayerVR","ControllerCabWidthOffset","0");
+        }else text=Put(text,"PlayerVR","ControllerLockbarScale","1");
+        return Put(text,"PlayerVR","ControllerCabYOffset","0");
+    }
+    static string NormalText(string old,bool newer,string marker) {
         string bom=Bytes.GetString(Encoding.UTF8.GetPreamble());
         bool marked=old.StartsWith(bom,StringComparison.Ordinal);
         string text=marked?old.Substring(bom.Length):old;
@@ -147,29 +189,36 @@ sealed partial class DockAlign {
             Path.GetFileNameWithoutExtension(marker),File.ReadAllText(marker).Trim());
         // Keep normal VR detection, graphics, audio and table paths.
         string action=Read(text,"Input","Mapping.VRControllerCalibration");
+        if(newer)CheckAlignmentBinding(text);
         if(!action.Split('|').Any(x=>x.Trim()=="OpenXR;12"))
             text=Put(text,"Input","Mapping.VRControllerCalibration","OpenXR;12"+(action.Length==0?"":" | "+action));
-        text=Put(text,"PlayerVR","ControllerLockbarScale","1");
-        text=Put(text,"PlayerVR","ControllerCabYOffset","0");
+        text=AlignmentSettings(text,newer);
         // Direct launches calculate width at alignment. Never impose a shared cabinet width.
         return (marked?bom:"")+Put(text,"Plugin.DockAlign","Enable","1");
     }
-    static string CommitNormal(string old,string next) {
+    static string CommitNormal(string file,string old,string next) {
         if(next==old)return "Settings already match.";
-        string backup=Path.Combine(Data,"before-normal-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+".ini");
-        if(File.ReadAllText(Normal,Bytes)!=old)throw new Exception("VPX settings changed. Retry with VPX closed.");
-        File.Copy(Normal,backup);
-        Write(Normal,next,Bytes);
+        string family=Path.GetFileName(Path.GetDirectoryName(file));
+        string backup=Path.Combine(Data,"before-normal-"+family+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+".ini");
+        if(File.ReadAllText(file,Bytes)!=old)throw new Exception("VPX settings changed. Retry with VPX closed.");
+        File.Copy(file,backup);
+        Write(file,next,Bytes);
         return "Backup saved to "+backup;
     }
-    static string ProfileWidth(){return (100m*decimal.Parse(File.ReadAllText(Profile).Trim().Split(' ')[0],Inv)).ToString(Inv);}
     static string InstallNormal(bool enable,string folder) {
         RequireClosed();
-        string old=File.ReadAllText(Normal,Bytes);
-        if(!enable)return CommitNormal(old,Put(old,"Plugin.DockAlign","Enable","0"));
+        bool newer=Is109(folder);
+        string file=GlobalProfile(newer);
+        if(Compatibility(Path.Combine(folder,"VPinballX_BGFX64.exe"),0)==0)
+            throw new IOException("Choose a recognized VPX build before changing its profile.");
+        if(!File.Exists(file))throw new IOException("Run VPX once to create "+file);
+        string old=File.ReadAllText(file,Bytes);
+        if(!enable)return CommitNormal(file,old,Put(old,"Plugin.DockAlign","Enable","0"));
         RequireBuild(Path.Combine(folder,"VPinballX_BGFX64.exe"));
-        string marker=Directory.GetFiles(Data,"*.preset").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        string next=NormalText(old,ProfileWidth(),marker);
+        // Preserve native 10.9 tuning on install and refresh. Controls are applied explicitly.
+        string marker=newer?null:Directory.GetFiles(Data,"*.preset").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        string next=NormalText(old,newer,marker);
+        if(!File.Exists(Profile))throw new IOException("Save your cabinet measurements first.");
         string target=Path.Combine(folder,"plugins","DockAlign");
         if(Directory.Exists(target) && !File.Exists(Path.Combine(target,"home.bin")))
             throw new Exception("An unrelated DockAlign plugin folder already exists.");
@@ -177,10 +226,9 @@ sealed partial class DockAlign {
         File.WriteAllBytes(Path.Combine(target,"home.bin"),Encoding.Unicode.GetBytes(Home));
         foreach(string name in new[]{"DockAlignPlugin.dll","plugin.cfg"})
             File.Copy(Path.Combine(Home,"plugin",name),Path.Combine(target,name),true);
-        string result=CommitNormal(old,next);
-        Write(LaunchFile,folder);
+        string result=CommitNormal(file,old,next);
+        RememberPlayer(folder);
         Write(AutoFile,folder);
-        Root=folder;
         return result;
     }
     void Automatic(){Automatic(this);}
@@ -196,7 +244,7 @@ sealed partial class DockAlign {
             var explanation=new Label{Left=20,Top=145,Width=600,Height=86,Text=
                 "Install or refresh lets you align tables opened from VPX or a frontend. It also selects this VPX folder for DockAlign. Close VPX before making changes.\n\nDisable turns off automatic alignment across the shared VPX profile."};
             var install=new Button{Text="Install or refresh",Left=20,Top=242,Width=180,Height=38,DialogResult=DialogResult.Yes};
-            var disable=new Button{Text="Disable",Left=213,Top=242,Width=115,Height=38,Enabled=EnabledForNormal(),DialogResult=DialogResult.No};
+            var disable=new Button{Text="Disable",Left=213,Top=242,Width=115,Height=38,Enabled=false,DialogResult=DialogResult.No};
             var cancel=new Button{Text="Cancel",Left=505,Top=242,Width=115,Height=38,DialogResult=DialogResult.Cancel};
             var review=new Button{Text="Compatibility settings",Left=341,Top=242,Width=151,Height=38};
             string instructions=explanation.Text;
@@ -207,6 +255,9 @@ sealed partial class DockAlign {
                     var v=FileVersionInfo.GetVersionInfo(path.Text);
                     version=String.Format("{0}.{1}.{2}.{3}",v.FileMajorPart,v.FileMinorPart,v.FileBuildPart,v.FilePrivatePart);
                 }
+                bool newer=Is109(folder);
+                if(newer && version=="0.0.0.0")version="10.9.0.7267";
+                disable.Enabled=state!=0 && EnabledForNormal(GlobalProfile(newer));
                 title.Text="VPX BGFX  "+version+"     /     "+BuildLabel(state)+"     /     "+PermissionLabel(state);
                 review.Visible=state>=2 && state<=4;
                 install.Enabled=state==1 || state==3;
@@ -214,7 +265,7 @@ sealed partial class DockAlign {
                 explanation.Text=state==0
                     ? (File.Exists(path.Text)?"DockAlign could not verify this file as a supported Windows x64 VPX BGFX executable.":"DockAlign could not find the file shown above.")+
                       " Click Browse to choose another copy. You can still play directly in VPX without alignment."
-                    : instructions;
+                    : newer?"Uses the 10.9 profile. Install sets controller width and depth offsets to zero for alignment. Existing sensor tuning stays in VPX. Use Controls to apply cabinet mappings. Close VPX before saving.":instructions;
                 info.Text=PluginStatus(folder,state);
                 info.ForeColor=state==0 || info.Text==PluginUpdate?WarningAmber:info.Text==PluginReady?Teal:Light;
             };

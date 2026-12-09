@@ -10,6 +10,9 @@
 #ifndef HOST_HASH
 #define HOST_HASH "0FADE422A9F6A0AEEFA743220B3C13CB631BF73826DC8D39BC6A015B0469634D"
 #endif
+#ifndef STANDALONE_7267_HASH
+#define STANDALONE_7267_HASH "6C80F993D207C48B817F23D52637EA7DC6894AAA9E0715B6D02B2F4C6C3D31A4"
+#endif
 #define N 32768
 static wchar_t path[N], home[N], old[N], value[N], profile[N], logFile[N];
 // One decision path for the settings window, private launch and automatic plugin.
@@ -78,8 +81,15 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     bool verified=!strcmp(hex,HOST_HASH) ||
         !strcmp(hex,"11CE7185CADC2048940E5FE1AB0E5FAEF3D86ED1E29A7E9598D066A8F7BAEDD4");
     DWORD ms=0,ls=0;
-    if(verified)return 1;
-    if(!candidate(exe,&ms,&ls))return 0;
+    // Both official 7267 packages. Standalone lacks Windows version resources.
+    bool standalone=!strcmp(hex,STANDALONE_7267_HASH);
+    if(standalone ||
+       !strcmp(hex,"A7D39992FBE8230CAFE84C4F841547973CA5F5730220A3755FAB3B2BB9916309")){
+        ms=MAKELONG(9,10);
+        ls=MAKELONG(7267,0);
+    }else if(!verified && !candidate(exe,&ms,&ls))return 0;
+    if(ask==-1)return ms==MAKELONG(9,10)?109:108;
+    if(verified || standalone)return 1;
     wchar_t file[N],message[768];
     if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings\\compat-%hs.txt",root,hex)))return 0;
     FILE *f=_wfopen(file,L"rb");
@@ -140,6 +150,29 @@ static const PlayerAPI *queryPlayer(void){
     const PlayerV1 *api=raw;
     return api->version==1 ? &api->functions : NULL;
 }
+// VPX has one final room pose per process. A later playable session makes
+// the old baseline ambiguous, even if it opens the same file again.
+static void nextGame(void){
+    wchar_t token[32];
+    if(!GetEnvironmentVariableW(L"DOCKALIGN_PENDING",token,32))return;
+    SetEnvironmentVariableW(L"DOCKALIGN_PENDING",NULL);
+    static wchar_t file[N];
+    if(FAILED(StringCchCopyW(file,N,logFile)))return;
+    wchar_t *tail=wcsrchr(file,L'\\');
+    if(!tail || FAILED(StringCchCopyW(tail,N-(tail-file),L"\\height-lock.txt")))return;
+    FILE *f=_wfopen(file,L"rb");
+    if(!f)return;
+    unsigned long long id=0;
+    unsigned long pid=0;
+    int fields=fscanf(f,"v4 %llu %lu",&id,&pid);
+    fclose(f);
+    if(fields==2 && pid==GetCurrentProcessId() && id==_wcstoui64(token,NULL,10)){
+        BOOL removed=DeleteFileW(file);
+        f=_wfopen(logFile,L"a");
+        if(f){fputs(removed?"Another game started before VPX exited. Align again to save this game.\n":
+            "Could not clear previous capture. Ignore that position and align again.\n",f);fclose(f);}
+    }
+}
 static void started(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
     SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
@@ -147,6 +180,17 @@ static void started(unsigned id,void *ctx,void *data){
     if(!player || !player->table)return;
     TableInfo info={0};player->table(&info);
     static wchar_t table[N];
+    if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)){
+        // The standalone frontend reports an empty filename through GetTableInfo.
+        bool menu=info.path && !*info.path;
+        SetEnvironmentVariableW(L"DOCKALIGN_MENU",menu?L"1":NULL);
+        if(menu){
+            FILE *log=_wfopen(logFile,L"a");
+            if(log){fputs("VPX menu or unnamed session. Native VR controls active. Face forward and use Align VR view to center the menu.\n",log);fclose(log);}
+            return;
+        }
+        nextGame();
+    }
     if(info.path && (MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,info.path,-1,table,N) ||
                      MultiByteToWideChar(CP_ACP,0,info.path,-1,table,N)))
         if(SetEnvironmentVariableW(L"DOCKALIGN_TABLE",table)){
@@ -176,7 +220,10 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
     (void)session; (void)api;
     if(GetEnvironmentVariableW(L"DOCKALIGN_PROFILE",value,N)){
         // VPX can unload and reload plugins between games in one editor process.
-        if(GetEnvironmentVariableW(L"DOCKALIGN_NATIVE",value,N))watchTable(session,api);
+        if(GetEnvironmentVariableW(L"DOCKALIGN_NATIVE",value,N)){
+            GetEnvironmentVariableW(L"DOCKALIGN_LOG",logFile,N);
+            watchTable(session,api);
+        }
         return;
     }
     DWORD len=GetModuleFileNameW(NULL,value,N);
@@ -205,6 +252,11 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
         if(f){fprintf(f,"Alignment skipped. %s See Automatic alignment in Ghostie's DockAlign.\n",
             state==0?"Expected a Windows x64 VPX BGFX build from 10.8.1.5436 onward.":"Alignment is disabled for this executable.");fclose(f);}
         return;
+    }
+    if(DockAlignCheckBuild(value,home,-1)==109){
+        DWORD size=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.9\\VPinballX.ini",old,N);
+        if(!size || size>N || !SetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",old) ||
+           !SetEnvironmentVariableW(L"DOCKALIGN_VPX109",L"1"))return;
     }
     *wcsrchr(path,L'\\')=0;
     if(!SetEnvironmentVariableW(L"DOCKALIGN_TRIAL",state==3?L"1":NULL))return;

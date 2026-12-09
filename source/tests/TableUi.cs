@@ -40,6 +40,11 @@ class TableUi {
         Directory.CreateDirectory("settings");
         File.WriteAllText("settings/cabinet.txt","0.65 0 -0.25 0.088");
         File.WriteAllText("settings/input-filters.txt","30 80 0 100 0 180");
+        string[] players=Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if(players.Length==2){
+            File.WriteAllText("settings/launch-folder.txt",players[0]);
+            File.WriteAllLines("settings/players.txt",players);
+        }
         string a=Path.GetFullPath("Corvette (Midway 1994).vpx"),b=Path.GetFullPath("Twilight Zone (Bally 1993).vpx");
         foreach(string path in new[]{a,b}){
             File.WriteAllText(path,"");
@@ -48,6 +53,19 @@ class TableUi {
         }
         using(home=(Form)Activator.CreateInstance(app,Private,null,new object[]{null},null)){
             home.StartPosition=FormStartPosition.Manual;home.Location=new Point(-18000,-18000);home.ShowInTaskbar=false;home.Show();
+            if(players.Length==2){
+                var picker=(ComboBox)home.Controls["PlayerPicker"];
+                Check(Button(home,"Launch VPX").Enabled && Button(home,"Launch VPX").BackColor!=Button(home,"Add VPX...").BackColor,"accented native launch without a table");
+                var flags=BindingFlags.Static|BindingFlags.NonPublic;
+                foreach(string folder in players.Reverse()){
+                    picker.SelectedIndex=picker.Items.IndexOf(app.GetMethod("PlayerLabel",flags).Invoke(null,new object[]{folder}));
+                    Check(File.ReadAllText("settings/launch-folder.txt")==folder && File.ReadAllLines("settings/players.txt").Contains(players[0]) &&
+                        File.ReadAllLines("settings/players.txt").Contains(players[1]),"switch and retain both installations");
+                    var start=(System.Diagnostics.ProcessStartInfo)app.GetMethod("NativeStart",flags).Invoke(null,new object[]{folder});
+                    Check(start.FileName==Path.Combine(folder,"VPinballX_BGFX64.exe") && start.WorkingDirectory==folder && start.Arguments=="","native startup with normal settings");
+                    Check(((string)app.GetProperty("Normal",flags).GetValue(null,null)).Contains(folder==players[0]?"10.9":"10.8"),"selected settings family");
+                }
+            }
             Select(a);Button(home,"Add favorite").PerformClick();
             var mode=(ComboBox)app.GetField("autoSave",Private).GetValue(home);
             Check(mode.AccessibleName=="Auto-save position on VPX exit" &&
