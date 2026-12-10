@@ -50,7 +50,25 @@ int wmain(int argc,wchar_t **argv){
     assert(DockAlignNudge(&x,-.3,90,0,60,180)==-.3);
     DockAlignNudge(&x,.8,1,30,60,180);
     DockAlignNudge(&x,-.5,5,30,60,180);
-    assert(DockAlignNudge(&x,-.75,10,30,60,180)==-.75);
+    assert(fabs(DockAlignNudge(&x,-.75,10,30,60,180))<.5);
+    for(int sign=-1;sign<=1;sign+=2){
+        NudgeState slap={0};
+        assert(DockAlignNudge(&slap,sign,1,60,85,400)==sign);
+        DockAlignNudge(&slap,0,20,60,85,400);
+        DockAlignNudge(&slap,-.9*sign,40,60,85,400);
+        double back=DockAlignNudge(&slap,.95*sign,40,60,85,400);
+        assert(fabs(back+.9*sign*(1-.85*.75)*(1-exp(-40./60)))<1e-8 && slap.returning && slap.age==100);
+        assert(fabs(DockAlignNudge(&slap,-sign,35,60,85,400))<.25);
+        DockAlignNudge(&slap,0,10,60,85,400);
+        assert(DockAlignNudge(&slap,-.7*sign,50,60,85,400)==-.7*sign);
+        assert(DockAlignNudge(&slap,sign,400,60,85,400)==sign);
+        NudgeState quick={0};
+        assert(DockAlignNudge(&quick,sign,1,0,85,400)==sign);
+        DockAlignNudge(&quick,0,10,0,85,400);
+        assert(fabs(DockAlignNudge(&quick,-sign,49,0,85,400))<.3);
+        assert(DockAlignNudge(&quick,sign,1,0,0,400)==sign);
+    }
+    puts("PASS full-scale alternating rebounds, both directions, quiet rearm, expiry and bypass");
     HMODULE lib=LoadLibraryW(argv[1]);
     assert(lib);
     bool (*init)(uint32_t)=(void*)GetProcAddress(lib,"SDL_Init");

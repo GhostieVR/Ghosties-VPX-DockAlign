@@ -180,6 +180,8 @@ sealed partial class DockAlign {
             case "InGameUI":return "Settings";
             case "ExitGame":return "Back / Quit";
             case "VRControllerCalibration":return "DockAlign";
+            case "VRUp":return "Height +";
+            case "VRDown":return "Height -";
             case "VRCenter":return "VR View";
             default:return null;
         }

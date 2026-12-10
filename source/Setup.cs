@@ -76,19 +76,72 @@ sealed partial class DockAlign {
         refresh();
         Style(f,automatic);
     }
+    static RadioButton[] PositionSaveStep(Form f){
+        PlaceSetup(f,new Label(),"After you align a table and adjust its position, should DockAlign save those changes automatically?",22,90,496,48);
+        var choices=new[]{"Off","Current table only","All tables (cabinet defaults)"};
+        var details=new[]{"Review changes and decide whether to keep them yourself.",
+            "Save a separate position for each table you adjust.",
+            "Update the shared position. Tables with their own saved positions keep them."};
+        var buttons=new RadioButton[3];
+        int current=AutoMode();
+        for(int i=0;i<3;i++){
+            int y=147+67*i;
+            buttons[i]=PlaceSetup(f,new RadioButton{Checked=current==i,ForeColor=WizardAccent,
+                AccessibleDescription=details[i],Font=new Font(f.Font,FontStyle.Bold)},choices[i],22,y,496,26);
+            var detail=PlaceSetup(f,new Label{Cursor=Cursors.Hand},details[i],43,y+27,466,40);
+            var button=buttons[i];
+            detail.Click+=(s,e)=>{button.Checked=true;button.Focus();};
+        }
+        PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 7267 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,361,496,64);
+        PlaceSetup(f,new Label{ForeColor=Teal},"Next saves your choice. Change it later under Auto-save position.",22,432,496,44);
+        return buttons;
+    }
+    void ApplyPositionSaveStep(RadioButton[] buttons){
+        int selected=Array.FindIndex(buttons,b=>b.Checked);
+        if(selected<0)throw new InvalidOperationException("Choose a position saving option.");
+        if(selected!=AutoMode())SetMode(selected);
+        autoSave.SelectedIndex=AutoMode();
+        ReviewPosition();
+    }
+    sealed class WizardController {
+        public string Id,Label;
+        public override string ToString(){return Label;}
+    }
+    static string[] WizardXrDevices(){
+        if(!Directory.Exists(InputData))return new string[0];
+        return Directory.GetFiles(InputData,XR.Id+"-*.inputs")
+            .Select(path=>Path.GetFileNameWithoutExtension(path).Substring(XR.Id.Length+1))
+            .Where(id=>System.Text.RegularExpressions.Regex.IsMatch(id,@"^SDLJoy_[0-9a-f]{32}_[1-9]\d*$"))
+            .OrderBy(id=>id).ToArray();
+    }
+    static void ApplyWizardNudge(string id){
+        if(id==null || !WizardXrDevices().Contains(id))
+            throw new IOException("Save your X-Arcade buttons in Open controls, then select the main controller here.");
+        using(Guard()){
+            string current=InitialSettings(ControlSource);
+            NudgeTune.Load(current,id); // Respect the editor's custom-axis checks.
+            var motion=GhostieFilters(MotionSettings.Load());
+            if(File.Exists(FilterFile))File.Copy(FilterFile,FilterFile+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv)+".bak");
+            SaveTune(id,GhostieAxes(),current,motion);
+        }
+    }
     void SetupWizard(){
         int step=0;
         bool generic=GenericMode;
-        string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Setup complete"};
+        string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Auto-save table position?","Setup complete"};
         while(true){
             bool xrSetup=step==2 && !generic;
-            int height=step==1?524:xrSetup?460:step==3?430:375;
-            using(var f=SetupDialog(xrSetup?"Set up your Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of 4"+(step==2 && generic?"    /    Optional":""),height)){
+            int height=step==1?524:xrSetup?560:step==3?535:step==4?430:375;
+            using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
                 back.Enabled=step>0;
                 f.CancelButton=PlaceSetup(f,new Button{DialogResult=DialogResult.Cancel},"Close",276,height-59,110,36);
-                var next=PlaceSetup(f,new Button(),step==3?"Finish":"Next",398,height-59,120,36);
+                var next=PlaceSetup(f,new Button(),step==4?"Finish":"Next",398,height-59,120,36);
                 Button primary=next;
+                RadioButton[] saveChoices=null;
+                CheckBox preset=null;
+                ComboBox device=null;
+                Action refreshDevices=null;
                 switch(step){
                     case 0:
                         PlaceSetup(f,new Label(),"Choose Arcade2TV-XR for the purple-mode button layout. Choose Generic cabinet to assign your own controller buttons.",22,96,496,60);
@@ -103,23 +156,61 @@ sealed partial class DockAlign {
                         break;
                     case 2:
                         if(xrSetup){
-                            PlaceSetup(f,new Label{Font=new Font(f.Font,FontStyle.Bold)},"First time using DockAlign?",22,92,496,26);
-                            PlaceSetup(f,new Label(),"Click Open controls and select your main cabinet controller. DockAlign fills in the default button assignments. Save them to apply the preset.",22,125,496,64);
-                            PlaceSetup(f,new Label(),"Choose “Save all” for buttons and plunger. To set up nudging too, leave “Include nudge in Save all” checked.",22,192,496,45);
-                            PlaceSetup(f,new Label(),"Choose “Save buttons only” to keep your existing plunger and nudge settings. After saving, return here and click Next.",22,247,496,47);
-                            PlaceSetup(f,new Label{ForeColor=Teal},"Already set up your controls? Click Next to keep them.",22,359,496,34);
+                            PlaceSetup(f,new Label(),"Open controls to choose your main controller and save its buttons. If your controls already work, keep them and continue below.",22,92,496,56);
+                            preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
+                                "Apply Ghostie's nudge defaults when I click Next",22,215,496,30);
+                            PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
+                            var deviceLabel=PlaceSetup(f,new Label(),"Main X-Arcade controller",43,328,472,23);
+                            device=PlaceSetup(f,new ComboBox{Name="WizardNudgeDevice",DropDownStyle=ComboBoxStyle.DropDownList,
+                                AccessibleName="Main X-Arcade controller"},"",43,354,472,31);
+                            var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,90);
+                            Action updatePreset=()=>{
+                                device.Enabled=deviceLabel.Enabled=preset.Checked;
+                                next.Enabled=!preset.Checked || device.SelectedIndex>=0;
+                                note.Text=!preset.Checked?"Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge.":
+                                    device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":
+                                    device.SelectedIndex<0?"Choose the main X-Arcade controller above before continuing.":
+                                    "Close VPX first. Next replaces cabinet nudge tuning and shared filters, including linked VPX settings. Buttons, plunger and table overrides stay unchanged.";
+                            };
+                            device.SelectedIndexChanged+=(s,e)=>updatePreset();
+                            refreshDevices=()=>{
+                                var previous=device.SelectedItem as WizardController;
+                                var ids=WizardXrDevices();
+                                string ini=ids.Length>1?InitialSettings(ControlSource):"";
+                                device.Items.Clear();
+                                int selected=ids.Length==1?0:-1;
+                                for(int i=0;i<ids.Length;i++){
+                                    string label="X-Arcade2TV-XR";
+                                    if(ids.Length>1){
+                                        string name=Read(ini,"Input","Device."+ids[i]+".Name");
+                                        label+="  /  Profile "+(i+1);
+                                        if(name.Length>0 && !name.StartsWith("SDLJoy_",StringComparison.OrdinalIgnoreCase))
+                                            label+="  /  "+name;
+                                    }
+                                    device.Items.Add(new WizardController{Id=ids[i],Label=label});
+                                    if(previous!=null && previous.Id==ids[i])selected=i;
+                                }
+                                device.SelectedIndex=selected;
+                                updatePreset();
+                            };
+                            preset.CheckedChanged+=(s,e)=>updatePreset();
+                            refreshDevices();
                         }else{
                             PlaceSetup(f,new Label{ForeColor=Teal},"If your controls already work in VPX, click Next to keep them.",22,95,496,46);
                             PlaceSetup(f,new Label(),"To assign buttons, click Open controls and select your controller. Select a row, click Learn selected input and press a cabinet button. Use Change actions to choose what it does in VPX.",22,140,496,78);
                             PlaceSetup(f,new Label(),"You can also set up a physical plunger and adjust nudging. Save any changes in the controls window before clicking Next.",22,218,496,45);
                         }
-                        var controlsButton=PlaceSetup(f,new Button(),"Open controls...",22,xrSetup?304:265,192,34);
+                        var controlsButton=PlaceSetup(f,new Button(),"Open controls...",22,xrSetup?155:265,192,34);
                         if(xrSetup)primary=controlsButton;
                         controlsButton.Click+=(s,e)=>Try(()=>{
                             if(FindPlayer())using(var editor=new ControlSetup())editor.ShowDialog(f);
+                            if(refreshDevices!=null)refreshDevices();
                         });
                         break;
                     case 3:
+                        saveChoices=PositionSaveStep(f);
+                        break;
+                    case 4:
                         PlaceSetup(f,new Label(),"Click Finish to return to DockAlign.",22,95,496,30);
                         PlaceSetup(f,new Label(),"1.  Launch a table as usual and wait until you can see it in VR.",22,141,496,44);
                         PlaceSetup(f,new Label(),"2.  Wake both controllers and place them in their holders.",22,188,496,44);
@@ -132,6 +223,11 @@ sealed partial class DockAlign {
                         Directory.CreateDirectory(Data);
                         Write(SetupFile,generic?"generic":"xr");
                     }
+                    if(step==2 && xrSetup && preset.Checked){
+                        var selected=device.SelectedItem as WizardController;
+                        ApplyWizardNudge(selected==null?null:selected.Id);
+                    }
+                    if(step==3)ApplyPositionSaveStep(saveChoices);
                     if(step==1 && Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0)==0)
                         throw new IOException("Click Browse to choose a supported VPX BGFX folder.");
                     f.DialogResult=DialogResult.OK;
@@ -140,7 +236,7 @@ sealed partial class DockAlign {
                 if(step!=1)Style(f,primary);
                 var result=f.ShowDialog(this);
                 if(result==DialogResult.Retry)step--;
-                else if(result!=DialogResult.OK || ++step==4)return;
+                else if(result!=DialogResult.OK || ++step==titles.Length)return;
             }
         }
     }

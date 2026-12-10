@@ -216,6 +216,19 @@ static PluginSettingDef showCabinetSetting={
     .type=2,
     .boolDef={1,showCabinetGet,showCabinetSet}
 };
+static int followHeight=1;
+static int getFollowHeight(void){return followHeight;}
+static void setFollowHeight(int on){
+    followHeight=!!on;
+    SetEnvironmentVariableA("DOCKALIGN_FOLLOW_HEIGHT",on?"1":"0");
+}
+static PluginSettingDef heightSetting={
+    .propId="FollowWheelHeight",
+    .name="Move cabinet with games list height",
+    .description="Height up and down move the virtual cabinet with the list. Turn off to keep the cabinet at its aligned height. Align resets the temporary adjustment.",
+    .isUserEditable=1,.type=2,
+    .boolDef={1,getFollowHeight,setFollowHeight}
+};
 static bool isGenericCabinet(void){
     if(!modeFile[0])return false;
     FILE *f=_wfopen(modeFile,L"r");
@@ -254,6 +267,8 @@ static void registerCabinetSetting(uint32_t session){
     showCabinetSetting.boolDef.defVal=initial;
     SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_CABINET",initial?L"1":L"0");
     messages->registerSetting(session,&showCabinetSetting);
+    setFollowHeight(1);
+    messages->registerSetting(session,&heightSetting);
 }
 // ABI 1 prepends an int (padded to pointer alignment on Windows x64)
 // to both function tables. Legacy hosts start with a function pointer.
@@ -288,16 +303,23 @@ static bool copyField(uintptr_t address,void *dst,size_t len){
     SIZE_T got=0;
     return address && ReadProcessMemory(GetCurrentProcess(),(void*)address,dst,len,&got) && got==len;
 }
-static bool readRoom(float room[4]){
-    uintptr_t player=0,device=0;
+static uintptr_t livePlayer(void){
+    uintptr_t player=0;
 #ifdef DOCKALIGN_TEST_ROOM
     uintptr_t slot=(uintptr_t)GetProcAddress(GetModuleHandleW(NULL),"testPlayer");
 #else
     uintptr_t slot=(uintptr_t)GetModuleHandleW(NULL)+0x186bcb8;
 #endif
-    if(!copyField(slot,&player,sizeof player) || !player ||
-       !copyField(player+0x520d0,&device,sizeof device) || !device ||
-       !copyField(device+0x38,room,4*sizeof(float)))return false;
+    return copyField(slot,&player,sizeof player)?player:0;
+}
+static uintptr_t liveDevice(void){
+    uintptr_t player=livePlayer(),device=0;
+    if(!player || !copyField(player+0x520d0,&device,sizeof device))return 0;
+    return device;
+}
+static bool readRoom(float room[4]){
+    uintptr_t device=liveDevice();
+    if(!device || !copyField(device+0x38,room,4*sizeof(float)))return false;
     for(int i=0;i<4;i++)if(!isfinite(room[i]) || fabsf(room[i])>(i?1000.f:360.f))return false;
     return true;
 }
@@ -308,7 +330,7 @@ static void roomLog(const char *msg){
 #include "WheelInput.h"
 static void ended(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
-    menuRunning=false;resetWheelInput();
+    menuRunning=false;resetWheelInput();resetWheelHeight();resetWheelStop();
     if(!playing || !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0))return;
     playing=false;
     wchar_t token[32],*end=NULL;
@@ -379,7 +401,7 @@ static void nextGame(void){
 }
 static void started(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
-    menuRunning=false;resetWheelInput();
+    menuRunning=false;resetWheelInput();resetWheelHeight();resetWheelStop();
     playing=false;
     SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
     const PlayerAPI *player=queryPlayer();
@@ -401,6 +423,7 @@ static void started(unsigned id,void *ctx,void *data){
         bool menu=info.path && !*info.path;
         SetEnvironmentVariableW(L"DOCKALIGN_MENU",menu?L"1":NULL);
         menuRunning=menu;
+        if(menu && wheelFrameId && canStopWheel())SetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API","1");
         if(menu){
             FILE *log=_wfopen(logFile,L"a");
             if(log){fputs("VPX menu or unnamed session. Align VR view centers the panel from the headset.\n",log);fclose(log);}
@@ -510,7 +533,7 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
 __declspec(dllexport) void DockAlignPluginUnload(void) {
     if(messages){
         if(wheelFrameId){
-            menuRunning=false;resetWheelInput();
+            menuRunning=false;resetWheelInput();resetWheelHeight();resetWheelStop();
             messages->unsubscribe(wheelFrameId,wheelFrame,NULL);messages->release(wheelFrameId);wheelFrameId=0;
             SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL);
         }

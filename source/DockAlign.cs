@@ -551,7 +551,7 @@ sealed partial class DockAlign : Form {
         Text=Brand;
         Font=new Font("Segoe UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-        ClientSize=new Size(590,Math.Min(900,Screen.FromControl(this).WorkingArea.Height-70));
+        ClientSize=new Size(590,Math.Min(918,Screen.FromControl(this).WorkingArea.Height-70));
         AutoScroll=true;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
         AddUpdateButton(Banner(this,Brand,"v"+AppVersion+"    /    VPX BGFX",84,178));
@@ -650,31 +650,32 @@ sealed partial class DockAlign : Form {
         Add(new Label{BackColor=Line},"",24,586,540,1);
         Add(new Label{Font=heading},"Launch a table",24,602,210,32);
         var wheelOptions=new Button();
-        Add(wheelOptions,"VR wheel...",252,598,148,36);
+        Add(wheelOptions,"VR wheel...",390,595,174,32);
         wheelOptions.Click+=(s,e)=>Try(WheelOptions);
         tips.SetToolTip(wheelOptions,"Set the VPX 10.9 games list height, size and one-press controller lock.");
         var random=new Button();
-        Add(random,"Random table",416,598,148,36);
+        Add(random,"Random table",390,636,174,34);
         random.Click+=(s,e)=>Try(RandomTable);
         browse.EnabledChanged+=(s,e)=>random.Enabled=wizard.Enabled=browse.Enabled;
-        Add(browse,"Choose table",24,645,138,36);
+        Add(browse,"Choose table",24,636,174,34);
         browse.Click+=(s,e)=>Try(Pick);
         table.AutoEllipsis=true;table.UseMnemonic=false;
         table.MouseEnter+=(s,e)=>tips.SetToolTip(table,selected);
-        Add(table,"Choose or drop a .vpx file here.",174,652,235,28);
+        Add(table,"Choose or drop a .vpx file here.",24,681,540,24);
+        table.Font=new Font(Font.FontFamily,11,FontStyle.Bold);
         controls.Click += (s,e) => Try(() => {
             if (!FindPlayer()) return;
             using (var setup = new ControlSetup())
                 if (setup.ShowDialog(this)==DialogResult.OK)
                     Say("Cabinet controls saved. Reopen your table to use the new assignments.");
         });
-        Add(play,"Save and play in VR",416,645,148,36);
+        Add(play,"Save and play in VR",390,752,174,36);
         play.Click+=(s,e)=>Try(Launch);
         var library=new Button();
-        Add(library,"Recent and favorites...",24,692,195,36);
-        Add(favorite,"Add favorite",229,692,161,36);
-        Add(editTable,"Table profile...",400,692,164,36);
-        Add(profileSummary,"",24,737,540,41);
+        Add(library,"Recent and favorites...",207,636,174,34);
+        Add(favorite,"Add favorite",24,752,174,36);
+        Add(editTable,"Table profile...",207,752,174,36);
+        Add(profileSummary,"",24,705,540,41);
         tips.SetToolTip(editTable,"Override position, plunger response or nudging for the selected table. Clear a group to use cabinet defaults.");
         tips.SetToolTip(library,"Select a recent VR table, manage favorites or pick a random favorite.");
         tips.SetToolTip(save,"Save the shared cabinet position and scale. Use Table profile for individual position changes.");
@@ -686,11 +687,11 @@ sealed partial class DockAlign : Form {
         status.ForeColor=Color.FromArgb(255,202,112);status.BackColor=Color.FromArgb(57,44,30);
         status.Padding=new Padding(12,8,12,5);status.AutoEllipsis=true;
         Add(status,SelectedLinked()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
-            :"To align tables launched outside DockAlign, open Automatic alignment.",24,780,540,64);
+            :"To align tables launched outside DockAlign, open Automatic alignment.",24,800,540,64);
         // Reserve one row under the banner, including on short scrollable windows.
         foreach(Control item in Controls)if(item.Top>=84)item.Top+=50;
         var launchPlayer=AddPlayerPicker(tips,showState);
-        Style(this,controls,save,keepPosition,launchPlayer);
+        Style(this,controls,save,keepPosition,launchPlayer,play);
         ReviewPosition();
         if (File.Exists(path))
             SelectTable(Path.GetFullPath(path));

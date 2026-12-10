@@ -1,3 +1,42 @@
+1.12.0, December 10, 2026
+
+Test-Tables renders the launcher with a selected table and position overrides.
+ControlsTest renders a virtual joystick and checks sensor control bounds,
+hover help and the save options. Test-Auto with -Standalone109 -CabinetOverlay
+-FirstHeight checks stereo movement, release after Align, pinning and return.
+MotionTest exercises rebound handling with both supported SDL copies.
+These simulations cannot verify physical cabinet fit or slap feel.
+
+Development checks, December 10, 2026
+
+MotionTest covers full-scale reversals in both directions, short zero crossings,
+a deliberate push after 50 ms near center, recovery expiry and bypass.
+Near center means within 3 percent of usable travel after the dead zone.
+The C and C# state layouts must match. Keep the app and layer together.
+Compare one hard slap and two quick intentional taps on physical hardware.
+Test-Tables with both player folders checks wizard persistence and cancellation.
+Test-Auto with -Standalone109 -CabinetOverlay checks live height labels.
+
+Height preview 2, December 10, 2026
+
+The exact standalone 7267 plugin ends one-press wheel placement through
+InputAction::NewDirectStateSlot and SetDirectState on the logic thread.
+The layer requests one stop after completion or cancellation. The plugin
+checks positioning, waits for release and checks the result. Revalidate
+all offsets and both function addresses against matching symbols before
+supporting a different executable. Table alignment keeps its XR stop.
+
+The isolated desktop player exercised the real action, release guard and
+slot reuse. The stereo mock models the VR positioning flag separately.
+Neither verifies physical VR. On a cold launch try height before Align,
+after releasing Align, with follow disabled and after returning from play.
+Check R7 with both legends and repeat with a real table assignment.
+If height fails, retain the wheel positioning and VPX height lines in
+settings/alignment.log. They distinguish action presses from panel motion.
+
+Games list height preview for standalone 7267
+Run Test-Auto.ps1 with -Standalone109 -CabinetOverlay -FirstHeight. The mock supplies the panel pose through the matching VRDevice layout. Check both eyes before a table, after Align, with follow off and on, and after returning. Also try taps and holds on a physical cabinet and restart VPX to check the option. This preview has no physical headset result.
+
 1.11.0, December 9, 2026
 
 Refresh the plugin and layer together. OnPrepareFrame:1 reads the selected

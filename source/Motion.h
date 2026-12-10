@@ -11,6 +11,7 @@ typedef bool (*EventFilter)(void*,MotionEvent*);
 typedef struct {
     double input,output,peak,age;
     int returning;
+    float quietMs; // Negative once the axis has settled. Also mirrored in Tuning.cs.
 } NudgeState;
 
 // Both the live graph and the SDL path use this function. Input is signed
@@ -26,12 +27,18 @@ __declspec(dllexport) double DockAlignNudge(NudgeState *s,double input,double el
     if(smoothing)s->output+=(target-s->output)*(-expm1(-elapsed/smoothing));
     if(fabs(s->output-target)<0.5/32768)s->output=target;
     s->input=input;
-    if(s->age>=recovery){s->peak=0;s->returning=0;}
+    if(!suppression || !recovery || s->age>=recovery){s->peak=0;s->returning=0;s->quietMs=0;}
     if(suppression && recovery){
-        // A new strong stroke passes immediately. Smaller reversals and
-        // subsequent rocking fade back to normal over the recovery interval.
-        double trigger=fmax(.45,.85*fabs(s->peak));
-        if(fabs(input)>=trigger && (fabs(previous)<trigger || previous*input<0)){
+        // A hard slap can hit both rails. Amplitude alone cannot distinguish
+        // that reversal from a second push. Count time spent at the previous
+        // sample, so a single zero crossing never counts as a pause.
+        if(s->peak && s->quietMs>=0){
+            s->quietMs=fabs(previous)<=.03?s->quietMs+(float)elapsed:0;
+            if(s->quietMs>=50)s->quietMs=-1;
+        }
+        if((!s->peak || s->quietMs<0) && fabs(input)>=.45 &&
+           (fabs(previous)<.45 || previous*input<0)){
+            s->quietMs=0;
             s->peak=input;
             s->age=0;
             s->returning=0;

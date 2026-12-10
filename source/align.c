@@ -65,7 +65,7 @@ static XrTime start, pairTime;
 static XrSpace pairBase;
 static Pair result, rawResult, rawPending;
 static ULONGLONG stopAfter;
-static bool warned, passthrough, announced;
+static bool pluginEndsPlacement, warned, passthrough, announced;
 static unsigned waitingFrames;
 enum Cue { CUE_OFF, CUE_TAP, CUE_CHIME, CUE_DEFAULT, CUE_INFORMATION, CUE_WARNING, CUE_VOICE };
 static wchar_t capturePath[32768];
@@ -610,7 +610,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             } else if(idleFrames>=3 && lastFrame>=retryAt && resumes<4 && settled(historyBase,lastFrame,&candidate,NULL)) {
                 resume=true;
             }
-        } else if(active && finished && !pendingStop && !releaseButton && stopRetries<12 && GetTickCount64()>stopAfter+450) {
+        } else if(active && finished && !pluginEndsPlacement && !pendingStop && !releaseButton && stopRetries<12 && GetTickCount64()>stopAfter+450) {
             // A cabinet button held across the stop pulse masks its rising edge.
             pendingStop=true;
             stopRetries++;
@@ -634,10 +634,20 @@ static bool tracked(XrSpace space, XrSpace base, XrTime time, Point *p) {
 }
 
 static void finish(const char *message) {
+    pluginEndsPlacement=false;
     finished = pendingStop = true;
     stopRetries=0;
     warned = false;
     stopAfter = GetTickCount64() + 120;
+    if(wheel && assistWheel && GetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API",NULL,0)){
+        char request[32];
+        snprintf(request,sizeof request,"%llu",(unsigned long long)GetTickCount64());
+        if(SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",request)){
+            // The plugin checks the live toggle before ending placement.
+            // A second XR pulse could turn it straight back on.
+            pendingStop=false;pluginEndsPlacement=true;
+        }
+    }
     report(message);
 }
 
@@ -653,6 +663,7 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
     resume = false;
     out->locationFlags = 0;
     if (!active) {
+        if(wheel)SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
         active = true;
         finished = ready = false;
         resumes=0;
@@ -779,6 +790,7 @@ static XrResult XRAPI_CALL onCreateSession(XrInstance instance, const XrSessionC
         char marker[96];
         snprintf(marker,sizeof marker,"OpenXR session started in VPX %lu.",GetCurrentProcessId());
         report(marker);
+        SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
         currentSession=*session;
         firstFocus=0;
         placedThisSession=false;

@@ -123,6 +123,12 @@ static wchar_t g_profilePath[32768];
 static wchar_t g_logPath[32768];
 static CabinetSettings g_settings;
 static CabinetAnchor g_anchor;
+static float panelHeightOffset;
+static void resetPanelHeight(void){
+    panelHeightOffset=0;
+    SetEnvironmentVariableA("DOCKALIGN_REBASE_HEIGHT","1");
+    SetEnvironmentVariableA("DOCKALIGN_PANEL_DY",NULL);
+}
 
 // Per-control resolved label text (from settings/wheel-labels.txt or defaults).
 static wchar_t g_ctrlLabels[CTRL_COUNT][64];
@@ -267,6 +273,8 @@ static const wchar_t *wheelLabelForAction(const char *action) {
     if (!_stricmp(action, "InGameUI")) return L"Settings";
     if (!_stricmp(action, "ExitGame")) return L"Back / Quit";
     if (!_stricmp(action, "VRControllerCalibration")) return L"DockAlign";
+    if (!_stricmp(action, "VRUp")) return L"Height +";
+    if (!_stricmp(action, "VRDown")) return L"Height -";
     if (!_stricmp(action, "VRCenter")) return L"VR View";
     return NULL;
 }
@@ -539,7 +547,8 @@ static bool resolveLabelsFromIni(void) {
             for(int j=0;j<CTRL_COUNT;j++)if(i!=j && signalMatches(sigs[i],sigs[j]))shared=true;
             if(shared || !strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))continue;
             available|=1u<<i;
-            wcscpy(g_ctrlLabels[i],i==5?(gameLabels?L"Show menu / controls":L"Show in-game / controls"):L"Random");
+            if(i==5)wcscpy(g_ctrlLabels[i],gameLabels?L"Show menu / controls":L"Show in-game / controls");
+            else if(!gameLabels)wcscpy(g_ctrlLabels[i],L"Random");
         }
         char config[2048];
         snprintf(config,sizeof config,"%s|%u",devId,available);
@@ -660,6 +669,11 @@ void cabinetXrSyncEnvFlag(void) {
             g_meshDirty = true;
         }
     }
+    // Display-only translation. Keep trim, measured grips and saved placement unchanged.
+    char follow[4]={0},dy[32]={0};
+    GetEnvironmentVariableA("DOCKALIGN_FOLLOW_HEIGHT",follow,sizeof follow);
+    DWORD len=GetEnvironmentVariableA("DOCKALIGN_PANEL_DY",dy,sizeof dy);
+    panelHeightOffset=follow[0]=='1' && len && len<sizeof dy ? strtol(dy,NULL,10)*1e-6f : 0;
     char keys[32]={0};unsigned mask=0;int labels=0;
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
     if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
@@ -683,12 +697,14 @@ void cabinetXrSyncEnvFlag(void) {
 bool cabinetXrIsEnabled(void) { return g_settings.enabled; }
 
 void cabinetXrSetAnchor(const CabinetAnchor *anchor) {
+    if(anchor && anchor->fromControllers)resetPanelHeight();
     if (anchor && anchor->valid) g_anchor = *anchor;
     else memset(&g_anchor, 0, sizeof g_anchor);
     g_meshDirty = true;
 }
 
 void cabinetXrClearAnchor(void) {
+    resetPanelHeight();
     memset(&g_anchor, 0, sizeof g_anchor);
     g_meshDirty = true;
 }
@@ -1717,7 +1733,7 @@ static Mat4 buildEyeMVP(const XrView *view) {
     float rx[3] = {1.f - 2.f * (qy * qy + qz * qz), 2.f * (qx * qy + qz * qw), 2.f * (qx * qz - qy * qw)};
     float ry[3] = {2.f * (qx * qy - qz * qw), 1.f - 2.f * (qx * qx + qz * qz), 2.f * (qy * qz + qx * qw)};
     float rz[3] = {2.f * (qx * qz + qy * qw), 2.f * (qy * qz - qx * qw), 1.f - 2.f * (qx * qx + qy * qy)};
-    float px = view->pose.position.x, py = view->pose.position.y, pz = view->pose.position.z;
+    float px = view->pose.position.x, py = view->pose.position.y - panelHeightOffset, pz = view->pose.position.z;
 
     Mat4 V = {{
         {rx[0], ry[0], rz[0], 0.f},

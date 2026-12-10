@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #define COBJMACROS
 #define XR_USE_GRAPHICS_API_D3D11
 #include <assert.h>
@@ -24,7 +25,7 @@ typedef struct {
     int forceSkipRender,timeoutOnce,acquires,releases,checkPixels,lookDown;
     int checkAlignmentAccent;
     int queueSpaceReset,queueFocus,localReset,earlyReset;
-    double disparity;
+    double disparity,centerY[2];
     XrTime displayTimeOverride;
     int lastLayerCount;
     XrStructureType lastLayerType;
@@ -181,13 +182,13 @@ static void verifyStereo(void){
     for(UINT eye=0;eye<2;eye++){
         D3D11_MAPPED_SUBRESOURCE map;
         assert(SUCCEEDED(ID3D11DeviceContext_Map(ctx,(ID3D11Resource*)copy,eye,D3D11_MAP_READ,0,&map)));
-        double sum=0;unsigned count=0,mint=0;
+        double sum=0,vertical=0;unsigned count=0,mint=0;
         for(UINT y=0;y<d.Height;y++){
             unsigned char *row=(unsigned char*)map.pData+y*map.RowPitch;
             for(UINT x=0;x<d.Width;x++){
                 const unsigned char *p=row+x*4;
                 if(!p[3])continue;
-                sum+=x;count++;
+                sum+=x;vertical+=y;count++;
                 if(p[1]>=210 && p[0]<155 && p[1]-p[2]>=16 && p[2]-p[0]>=28)mint++;
             }
         }
@@ -212,7 +213,7 @@ static void verifyStereo(void){
             }
         }
         assert(!fclose(bmp));
-        center[eye]=sum/count;
+        center[eye]=sum/count;input.centerY[eye]=vertical/count;
         ID3D11DeviceContext_Unmap(ctx,(ID3D11Resource*)copy,eye);
     }
     assert(center[0]>center[1]+1);
@@ -431,7 +432,13 @@ typedef void (*Event)(unsigned,void*,void*);
 static Event onStart,onEnd,onFrame;
 // Synthetic 7267 layout. Only the test plugin resolves this exported slot.
 __declspec(dllexport) void *testPlayer;
-static unsigned char playerBytes[0x520d0+sizeof(void*)],deviceBytes[0x38+16];
+static unsigned char playerBytes[0x520d0+sizeof(void*)],deviceBytes[0x520];
+static int stopCount,holdAlign;
+__declspec(dllexport) bool testWheelStop(uintptr_t player){
+    assert(player==(uintptr_t)playerBytes && deviceBytes[0x511]);
+    if(holdAlign)return false;
+    stopCount++;deviceBytes[0x511]=0;return true;
+}
 static void closeAdjusted(float dx,float dy,float dz,float yaw){
     assert(onEnd);
     void *device=deviceBytes;
@@ -471,6 +478,7 @@ static void broadcast(unsigned endpoint,unsigned id,void *out){
     *(void**)out=getenv("TEST_VERSIONED_MESSAGES")?(void*)&playerV1:(void*)&mockPlayer;
 }
 static void releaseId(unsigned id){}
+static void (*heightOption)(int);
 static void mockRegisterSetting(uint32_t ep, void *defPtr) {
     (void)ep;
     if (!defPtr) return;
@@ -483,7 +491,10 @@ static void mockRegisterSetting(uint32_t ep, void *defPtr) {
             struct { int defVal; int (*Get)(void); void (*Set)(int); } b;
         };
     } *def = defPtr;
-    if (def->type == 2 && def->b.Set) def->b.Set(def->b.defVal);
+    if (def->type == 2 && def->b.Set) {
+        if(!strcmp(def->propId,"FollowWheelHeight")){assert(def->b.defVal==1);heightOption=def->b.Set;}
+        def->b.Set(def->b.defVal);
+    }
 }
 static void mockSaveSetting(uint32_t ep, void *defPtr) { (void)ep; (void)defPtr; }
 static struct {
@@ -521,17 +532,19 @@ int main(int argc, char **argv) {
         wchar_t file[32768];
         assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",file,32768));
         SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
-        strcpy(tablePath,"first.vpx");
-        assert(onStart);onStart(1,NULL,NULL);
-        wchar_t captured[32];
-        assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",captured,32)==9 && !wcscmp(captured,L"first.vpx"));
-        void (*unload)(void)=(void (*)(void))GetProcAddress(plugin,"DockAlignPluginUnload");
-        unload();
-        assert(!onStart && !onEnd && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
-        load(2,hostAPI());
-        assert(WideCharToMultiByte(CP_UTF8,0,file,-1,tablePath,sizeof tablePath,NULL,NULL));
-        assert(onStart);onStart(1,NULL,NULL);
-        puts("PASS game-start table discovery after plugin reload");
+        if(!getenv("TEST_FIRST_HEIGHT")){
+            strcpy(tablePath,"first.vpx");
+            assert(onStart);onStart(1,NULL,NULL);
+            wchar_t captured[32];
+            assert(GetEnvironmentVariableW(L"DOCKALIGN_TABLE",captured,32)==9 && !wcscmp(captured,L"first.vpx"));
+            void (*unload)(void)=(void (*)(void))GetProcAddress(plugin,"DockAlignPluginUnload");
+            unload();
+            assert(!onStart && !onEnd && !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0));
+            load(2,hostAPI());
+            assert(WideCharToMultiByte(CP_UTF8,0,file,-1,tablePath,sizeof tablePath,NULL,NULL));
+            assert(onStart);onStart(1,NULL,NULL);
+            puts("PASS game-start table discovery after plugin reload");
+        }
         wchar_t layers[256];
         assert(GetEnvironmentVariableW(L"XR_ENABLE_API_LAYERS",layers,256));
         assert(!wcscmp(layers,L"XR_APILAYER_LOCAL_dock_align"));
@@ -620,6 +633,74 @@ int main(int argc, char **argv) {
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO, NULL, 1, &active};
     OK(syncActions(sess, &si));
     input->tracked = 3;
+    if(getenv("TEST_FIRST_HEIGHT")){
+        // Start directly on the games list, before any table, grip lock or SDL panel.
+        tablePath[0]=0;onStart(1,NULL,NULL);
+        assert(onFrame && heightOption);
+        testPlayer=playerBytes;void *vr=deviceBytes;
+        memcpy(playerBytes+0x520d0,&vr,sizeof vr);
+        deviceBytes[0x171]=deviceBytes[0x1f0]=1;
+        float width=1.f;memcpy(deviceBytes+0x488,&width,4);
+        memcpy(deviceBytes+0x1e0,&width,4);
+        input->lookDown=1;
+        PFN_xrWaitFrame wait;PFN_xrBeginFrame begin;PFN_xrEndFrame end;
+        GET(xrWaitFrame,wait);GET(xrBeginFrame,begin);GET(xrEndFrame,end);
+        XrFrameWaitInfo wi={XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameBeginInfo bi={XR_TYPE_FRAME_BEGIN_INFO};
+        XrFrameState fs={XR_TYPE_FRAME_STATE};
+        XrCompositionLayerProjection scene={XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        const XrCompositionLayerBaseHeader *layers[]={(void*)&scene};
+        XrFrameEndInfo ei={XR_TYPE_FRAME_END_INFO};
+        ei.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;ei.layerCount=1;ei.layers=layers;
+        double baseline[2]={0},raised[2]={0},alignedDepth=0;
+        for(int k=0;k<10;k++){
+            if(k==2)heightOption(0);
+            if(k==3)heightOption(1);
+            if(k==5){
+                input->p[0]=(XrVector3f){-.19f,1.f,-.61f};
+                input->p[1]=(XrVector3f){ .19f,1.f,-.61f};
+                for(int j=0;j<40;j++)frame(0);
+                deviceBytes[0x511]=1;holdAlign=1;
+                assert(frame(2));
+                // VPX applies the alignment geometry before leaving positioning.
+                float placedY=1.4f;memcpy(deviceBytes+0x1e8,&placedY,4);
+                Sleep(150);
+                XrActionStateGetInfo click={XR_TYPE_ACTION_STATE_GET_INFO};
+                click.action=(XrAction)3;
+                XrActionStateBoolean state={XR_TYPE_ACTION_STATE_BOOLEAN};
+                OK(button(sess,&click,&state));assert(!state.currentState);
+                onFrame(5,NULL,NULL);assert(deviceBytes[0x511] && !stopCount);
+                holdAlign=0;onFrame(5,NULL,NULL);onFrame(5,NULL,NULL);
+                assert(!deviceBytes[0x511] && stopCount==1);
+                char stale[32];snprintf(stale,sizeof stale,"%llu",(unsigned long long)GetTickCount64()-200);
+                SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",stale);
+                onFrame(5,NULL,NULL);
+                assert(stopCount==1 && !GetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL,0));
+                frame(0);frame(0);
+                puts("PASS held Align waits for release, stops once and sends no second XR toggle");
+            }
+            if(k==8){strcpy(tablePath,"first.vpx");onStart(1,NULL,NULL);frame(0);tablePath[0]=0;onStart(1,NULL,NULL);}
+            float y[]={1,1.06f,1.06f,1.06f,.96f,1.4f,1.46f,1.4f,1.8f,1.86f};
+            if(!deviceBytes[0x511])memcpy(deviceBytes+0x1e8,&y[k],4);
+            onFrame(5,NULL,NULL);
+            if(k==5)assert(!GetEnvironmentVariableA("DOCKALIGN_PANEL_DY",NULL,0));
+            input->displayTimeOverride=timeNs+10000000;
+            OK(wait(sess,&wi,&fs));OK(begin(sess,&bi));frame(0);
+            ei.displayTime=timeNs;input->checkPixels=1;OK(end(sess,&ei));assert(!input->checkPixels);
+            if(k==5)alignedDepth=input->disparity;
+            if(k==8)assert(fabs(input->disparity-alignedDepth)<.1);
+            for(int eye=0;eye<2;eye++){
+                double pos=input->centerY[eye];
+                if(k==0 || k==5 || k==8)baseline[eye]=pos;
+                if(k==1 || k==6 || k==9){assert(pos<baseline[eye]-2);raised[eye]=pos;}
+                if(k==2 || k==7)assert(fabs(pos-baseline[eye])<.1);
+                if(k==3)assert(fabs(pos-raised[eye])<.1);
+                if(k==4)assert(pos>baseline[eye]+2);
+            }
+        }
+        puts("PASS first preview, both eyes up/down, live pin/unpin, Align rebase and table return");
+        OK(destroy(instance));return 0;
+    }
     if(getenv("TEST_LATE_TABLE")){
         frame(0);
         assert(onStart);onStart(1,NULL,NULL);
@@ -872,6 +953,9 @@ int main(int argc, char **argv) {
             assert(queryLabel("r12", lbl, 64) && !wcscmp(lbl, L"Play"));
             assert(queryLabel("l12", lbl, 64) && wcsstr(lbl,L"Show in-game"));
             assert(queryLabel("r31", lbl, 64) && wcsstr(lbl,L"Random"));
+            assert(queryLabel("l21",lbl,64) && !wcscmp(lbl,L"Height +"));
+            assert(queryLabel("r21",lbl,64) && !wcscmp(lbl,L"Height +"));
+            assert(queryLabel("l31",lbl,64) && !wcscmp(lbl,L"Height -"));
             assert(queryLabel("r13",lbl,64) && !lbl[0]);
             assert(queryLabel("r23",lbl,64) && !lbl[0]);
             assert(onFrame);
@@ -891,6 +975,7 @@ int main(int argc, char **argv) {
             assert(queryLabel("l21",lbl,64) && !wcscmp(lbl,L"Height +"));
             assert(queryLabel("r32",lbl,64) && !wcscmp(lbl,L"ROM Vol -"));
             assert(queryLabel("l12",lbl,64) && wcsstr(lbl,L"Show menu"));
+            assert(queryLabel("r31",lbl,64) && !lbl[0]);
             SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
             OK(views(sess,&vli,&vs,2,&vc,vv));
             assert(queryLabel("start",lbl,64) && !wcscmp(lbl,L"Actions"));
@@ -913,6 +998,11 @@ int main(int argc, char **argv) {
             }
             assert(queryLabel("l12", lbl, 64) && !wcscmp(lbl, L"Play"));
             assert(queryLabel("r31", lbl, 64) && !wcscmp(lbl, L"Back / Quit"));
+            SetEnvironmentVariableA("DOCKALIGN_KEYS","0 1");
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            assert(queryLabel("r31",lbl,64) && !wcscmp(lbl,L"Exit game"));
+            SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
+            OK(views(sess,&vli,&vs,2,&vc,vv));
             assert(queryLabel("start", lbl, 64) && !wcscmp(lbl, L"Actions"));
 
             wf = fopen(iniFile, "w");

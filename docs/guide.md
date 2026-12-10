@@ -78,7 +78,13 @@ another so VPX can write the final position.
 
 **Setup wizard** opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
-![Cabinet selection](images/wizard.png)
+On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
+
+![Optional X-Arcade nudge preset](images/wizard-ghostie.png)
+
+Step 4 asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults while preserving individual table overrides. Next saves your choice. Reopening the wizard keeps your existing selection.
+
+![Position saving choices](images/wizard-position.png)
 
 **Generic cabinet** gives you 40 learnable rows without the XR button layout. Choose a device in **Controls and nudge**, select a row, click **Learn selected input**, release controls and press the desired button. Use **Change actions** to assign it. Include VR controller calibration. Repeat for the other buttons. Choose **Save buttons only** for a cabinet without a plunger. You can save nudging separately in **Tune nudge** if axes 1 and 2 are cabinet X and Y. For a plunger, detect or select its axis, check direction and choose **Save all**. Generic mode supports SDL joystick inputs. Alignment still needs two tracked VR controllers. The illustrated cabinet map belongs to the XR preset.
 
@@ -87,8 +93,6 @@ another so VPX can write the final position.
 The setup wizard shows when to install the automatic alignment plugin. If your controls work, skip the button setup. Finish returns you to the main window. Launch a table as usual and wait until you see it in VR before docking both controllers and pressing alignment.
 
 The tested builds of 5436 and 6935 appear as **Verified**. An amber warning means the installed plugin needs an update. Close VPX and choose **Automatic alignment → Install or refresh**.
-
-![Setup wizard showing direct VPX launch options and an available plugin update](images/wizard-vpx.png)
 
 VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting room height at alignment and uses the change when you exit. Build 5436 keeps its original position format. After upgrading, start a table, wake and dock both controllers, then press alignment before using your height buttons. Exit without aligning again. Older captures lack the starting room height.
 
@@ -156,7 +160,7 @@ With saving Off, review the change in DockAlign before opening another
 game. Starting another table clears the pending review. A saved profile
 stays available. Avoid recentering after making your adjustments.
 
-This preview uses VPX's game-end event. The public plugin API does not
+DockAlign uses VPX's game-end event. The public plugin API does not
 expose the final room coordinates, so DockAlign reads those four values
 inside the exact supported player using its matching debug layout. It
 does not write to VPX memory or require a patched player or PDB. Refresh
@@ -178,6 +182,18 @@ The mint DockAlign label marks the alignment button.
 DockAlign reads normal VPX bindings and keeps exported labels as a fallback.
 Check your device selection if multiple controllers share a layout.
 
+The first view keeps the controls visible below the list. Press Align to
+match your dock, then release the button before changing height. DockAlign checks that VPX has left controller positioning
+before reporting that height adjustments are available.
+
+Height up and down move the virtual cabinet by the same distance as the
+games list, starting on the first launch. To keep the cabinet at its
+physical height, open VPX Settings > Plugins > DockAlign and turn off
+Move cabinet with games list height. Switching it off removes the temporary
+height change. Align places both again. These movements leave cabinet trim,
+saved table positions and calibration unchanged. The temporary adjustment
+starts over when you return from a table.
+
 Use Cabinet trim to move or turn the model independently of wheel size
 and table alignment. Save both dialogs. You can also toggle visibility
 in VPX under Settings → Plugins → DockAlign. The model hides in play.
@@ -188,6 +204,10 @@ Generic cabinet profiles and VPX 10.8.1 skip the model.
 L2 (top middle on the left) shows the in-game controls on the model.
 Press it again for menu labels. This is a reference for the VPX bindings.
 The wheel still responds normally. Table scripts can give buttons extra uses.
+Height + and Height - appear on the games list controls wherever you mapped
+them. On the purple preset L4 and R4 raise the list and L7 lowers it.
+Random appears only on the menu legend. The in-game legend shows R7's
+table binding or leaves it blank. Switching legends does not change inputs.
 R7 (bottom left on the right bank) selects a different random table in the
 current filtered list. Press Play when ready. With one game there is no change.
 R3 and R6 have no DockAlign shortcuts.
@@ -204,7 +224,7 @@ the same signal. The right stick follows its left and right inputs.
 These are guides to the physical controls. Pointing at the model does
 not press a button.
 
-### Returning from a table in 1.11.0
+### Returning from a table
 
 The controller model sits half an inch (1.27 cm) closer to you than its original position. The same offset applies when the list opens, when you align it and when you return from a table. It never accumulates. Wheel placement, height and saved settings stay unchanged.
 
@@ -324,6 +344,10 @@ Recent entries are recorded when the DockAlign VR layer sees the table. Missing 
 
 ## Cabinet controls
 
+![Cabinet controls with a simulated joystick](images/controls.png)
+
+Start with the plunger at rest, select **Detect plunger**, then pull and release. Check the travel meter. Tap the cabinet to see current and peak nudge readings. **Save buttons only** discards pending plunger edits. **Save all** includes the plunger and optionally nudging. Changes saved inside **Tune nudge** take effect independently of that checkbox.
+
 ![Live Arcade2TV-XR cabinet map with labeled sticks, linked buttons, nudge readings and plunger travel](images/cabinet.png)
 
 Read the map from the player's side. **L** and **R** identify the two button banks. Each bank is numbered left to right, starting at the top.
@@ -390,9 +414,17 @@ adjustments are shared. Keep a backup before tuning across versions.
 Watch purple for raw motion and green for the result after the dead zone and DockAlign filters. The graphs show the last three seconds. The mapped estimate includes direction, scale, limit and strength. VPX sensor processing and table physics can change what you feel.
 
 - **Dead zone** ignores movement near rest. Raising it can cost you small nudges.
-- **Anti-Jiggy smoothing** softens fast vibration. Longer times can delay short taps.
-- **Rebound suppression** targets the rocking after a hard push. It starts off. If the cabinet bounces back, keep your dead zone and smoothing unchanged and try **60%** with **200 ms** recovery. Choose **Save nudge** and reopen the table.
-- With suppression enabled, a push reaching 45% of the range beyond the dead zone passes immediately. Smaller reversals on that axis are reduced. The reduction fades over the recovery time measured from the push. A comparable counter-push can start a new stroke. Shorten recovery if quick follow-up taps feel weak.
+- **Smoothing** softens fast vibration. Raise it by 5 to 10 ms if the green trace looks fuzzy. Lower it if light taps feel late.
+- **Rebound suppression** reduces rocking after a strong push. If one slap gives a second kick, raise suppression by 10 percentage points.
+- **Recovery time** controls how long that reduction lasts. At 300 ms, half the initial reduction remains after 150 ms. Try 50 ms longer if later swings get through. Setting either recovery or suppression to zero disables rebound suppression.
+
+**Try one sideways slap, then two deliberate taps.** Watch Side (X) in Tune nudge. Look for one clear green peak on the slap and two distinct responses on the taps. Change one setting at a time. If the second tap gets lost, shorten recovery or reduce suppression.
+
+A hard slap can make a small cabinet rock almost as far back as the original push. During recovery, DockAlign now reduces even a strong reversal until the sensor spends 50 ms near center. A fresh strong push can then pass at full strength. Once recovery ends, the next strong push also passes normally. Very fast intentional counter-nudges can feel softer. Shorten recovery if that happens.
+
+Some purple movement is normal when the controller physically rocks. Look for a smaller green return and check how the ball responds. If the purple trace hits both edges, repeat more gently to check for clipping. If green settles quickly while the table still shakes, check VPX strength, table overrides and table physics.
+
+Choose Save nudge and reopen the table. A custom table nudge profile takes priority over cabinet filter settings.
 
 ### Tuning a physical plunger
 

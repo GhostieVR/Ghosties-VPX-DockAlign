@@ -316,6 +316,12 @@ class ControlsTest {
                 break;
             }
         }
+        Call("UpdateInputs");
+        Render(setup, Path.Combine(dir,"controls-ready.png"));
+        foreach(Control c in setup.Controls)
+            if(c.Top>=492)Check(c.Bottom<=setup.DisplayRectangle.Height &&
+                setup.Controls.Cast<Control>().All(other=>other==c || !other.Bounds.IntersectsWith(c.Bounds)),
+                "sensor layout fits "+c.Text);
         string id = (string)devices.SelectedItem.GetType().GetField("Id").GetValue(devices.SelectedItem);
         var layout = app.GetMethod("PurpleLayout", Static).Invoke(null, new object[] { false });
         string fresh = (string)app.GetMethod("MapCabinet", Static)
@@ -503,6 +509,12 @@ class ControlsTest {
                     Check(tips.GetToolTip(c).Length>10,"hover help "+c.Text);
                 if(c is NumericUpDown)foreach(Control child in c.Controls)
                     Check(tips.GetToolTip(child)==tips.GetToolTip(c),"spinner help");
+            }
+            foreach(string pair in new[]{"smoothing|vibration","suppression|50 ms near center","recovery|150 ms"}){
+                string[] parts=pair.Split('|');
+                var field=(NumericUpDown)editorType.GetField(parts[0],Private).GetValue(dialog);
+                var caption=dialog.Controls.Cast<Control>().Single(c=>c.Text==field.AccessibleName);
+                Check(tips.GetToolTip(field).Contains(parts[1]) && tips.GetToolTip(field)==tips.GetToolTip(caption),"tuning hint "+parts[0]);
             }
             var limits=(NumericUpDown[])editorType.GetField("limit",Private).GetValue(dialog);
             limits[0].Value=.5m;

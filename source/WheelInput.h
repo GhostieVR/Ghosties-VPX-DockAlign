@@ -97,9 +97,160 @@ static void applyMask(unsigned mask,unsigned shortcuts){
     char value[32];sprintf(value,"%u %d",mask,showGameLabels);
     SetEnvironmentVariableA("DOCKALIGN_KEYS",value);
 }
+
+// Exact standalone 7267 only, on the player logic thread. VPX ignores
+// OpenXR button mappings while pointing at the menu. End one-press placement
+// through the normal calibration action, after the physical button is up.
+// Never toggle an already stopped player or send input to a table.
+static int alignmentSlot=-1;
+static uintptr_t slotAction;
+static bool waitingRelease;
+#ifndef DOCKALIGN_TEST_ROOM
+static uintptr_t heightActions[2];
+static unsigned char heightHeld[2];
+#endif
+static void resetWheelStop(void){
+    alignmentSlot=-1;slotAction=0;waitingRelease=false;
+#ifndef DOCKALIGN_TEST_ROOM
+    memset(heightActions,0,sizeof heightActions);
+    memset(heightHeld,0,sizeof heightHeld);
+#endif
+    SetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API",NULL);
+    SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
+}
+static bool canStopWheel(void){
+#ifdef DOCKALIGN_TEST_ROOM
+    return GetProcAddress(GetModuleHandleW(NULL),"testWheelStop") &&
+           GetEnvironmentVariableA("TEST_FIRST_HEIGHT",NULL,0);
+#else
+    return true;
+#endif
+}
+#ifndef DOCKALIGN_TEST_ROOM
+static uintptr_t wheelAction(uintptr_t input,unsigned offset){
+    uintptr_t actions[2],action;
+    unsigned id,actual;
+    if(!copyField(input+offset,&id,4) || id>=1024 ||
+       !copyField(input+0x90,actions,sizeof actions) || !actions[0] ||
+       actions[1]<actions[0] || (actions[1]-actions[0])/8<=id ||
+       !copyField(actions[0]+8*id,&action,8) || !action ||
+       !copyField(action+0x100,&actual,4) || actual!=id)return 0;
+    return action;
+}
+// Record transitions only. This distinguishes missing VPX input from a
+// placement lock and from a panel that moved without its overlay.
+static void traceHeightButtons(void){
+    uintptr_t vr=liveDevice();
+    if(!vr)return;
+    for(int i=0;i<2;i++){
+        if(!heightActions[i])heightActions[i]=wheelAction(livePlayer()+0x52188,i?0x154:0x150);
+        unsigned char held,placing;
+        if(!heightActions[i] || !copyField(heightActions[i]+0xe8,&held,1) || held==heightHeld[i])continue;
+        heightHeld[i]=held;
+        if(held && copyField(vr+0x511,&placing,1)){
+            char line[128];
+            snprintf(line,sizeof line,"VPX height %s pressed. Positioning %s, cabinet follow %s.",
+                     i?"down":"up",placing?"active":"off",getFollowHeight()?"on":"off");
+            roomLog(line);
+        }
+    }
+}
+static bool pulseCalibration(uintptr_t player){
+    uintptr_t image=(uintptr_t)GetModuleHandleW(NULL);
+    uintptr_t action=wheelAction(player+0x52188,0x168);
+    unsigned char held;
+    if(!action || !copyField(action+0xe8,&held,1))return false;
+    if(held){
+        if(!waitingRelease)roomLog("Wheel placement complete. Release Align to enable height changes.");
+        waitingRelease=true;return false;
+    }
+    typedef int (*NewSlot)(void*);
+    typedef void (*SetSlot)(void*,int,bool);
+    if(slotAction!=action || alignmentSlot<0){
+        alignmentSlot=((NewSlot)(image+0x2bb9f0))((void*)action);
+        slotAction=action;
+    }
+    if(alignmentSlot<0)return false;
+    SetSlot set=(SetSlot)(image+0x2bba20);
+    set((void*)action,alignmentSlot,true);
+    set((void*)action,alignmentSlot,false);
+    return true;
+}
+#else
+static bool pulseCalibration(uintptr_t player){
+    typedef bool (*TestStop)(uintptr_t);
+    TestStop stop=(TestStop)GetProcAddress(GetModuleHandleW(NULL),"testWheelStop");
+    return stop && stop(player);
+}
+#endif
+static void finishWheelPlacement(void){
+    char request[32];
+    DWORD n=GetEnvironmentVariableA("DOCKALIGN_MENU_STOP",request,sizeof request);
+    if(!n || n>=sizeof request)return;
+    ULONGLONG age=GetTickCount64()-strtoull(request,NULL,10);
+    if(age<120)return; // Allow the render thread to consume the grip pair.
+    uintptr_t player=livePlayer(),vr=liveDevice();
+    unsigned char enabled,interactive;
+    if(age>15000 || !player || !vr || !copyField(vr+0x511,&enabled,1) ||
+       !copyField(vr+0x171,&interactive,1) || interactive!=1 || enabled!=1){
+        SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
+        waitingRelease=false;
+        roomLog("Wheel stop cleared. Positioning already off, unavailable or request expired.");
+        return;
+    }
+    if(!pulseCalibration(player))return;
+    SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
+    waitingRelease=false;
+    if(copyField(vr+0x511,&enabled,1) && !enabled)
+        roomLog("Wheel positioning ended. Height adjustments enabled.");
+    else roomLog("VPX did not end wheel positioning. Press Align again to exit positioning.");
+}
+
+// Only subscribed for the exact standalone 7267 image. Its public API has
+// no panel pose. Sample the applied height, including holds and custom bindings,
+// independently of SDL discovery. Never write to the player or saved dock.
+static bool havePanel;
+static float baseY,lastOffset,lastWidth,lastRotation[4];
+static void resetWheelHeight(void){
+    havePanel=false;lastOffset=0;
+    SetEnvironmentVariableA("DOCKALIGN_PANEL_DY",NULL);
+}
+static void updateWheelHeight(void){
+    uintptr_t vr=liveDevice();
+    // Matching PDB: interactive, reanchor, pose (quaternion then xyz),
+    // pose valid, width and continuous controller positioning.
+    unsigned char flags[2],valid,positioning;
+    float pose[7],width;
+    if(!vr || !copyField(vr+0x171,flags,2) || flags[0]!=1 || flags[1] ||
+       !copyField(vr+0x1f0,&valid,1) || valid!=1 ||
+       !copyField(vr+0x511,&positioning,1) || positioning ||
+       !copyField(vr+0x1d4,pose,sizeof pose) || !isfinite(pose[5]) ||
+       !copyField(vr+0x488,&width,4) || !isfinite(width) || width<=0){
+        if(havePanel)resetWheelHeight();
+        return;
+    }
+    if(!havePanel || width!=lastWidth || memcmp(lastRotation,pose,sizeof lastRotation) ||
+       GetEnvironmentVariableA("DOCKALIGN_REBASE_HEIGHT",NULL,0)){
+        SetEnvironmentVariableA("DOCKALIGN_REBASE_HEIGHT",NULL);
+        resetWheelHeight();
+        baseY=pose[5];lastWidth=width;memcpy(lastRotation,pose,sizeof lastRotation);
+        havePanel=true;
+    }
+    float dy=pose[5]-baseY;
+    if(!isfinite(dy) || dy==lastOffset)return;
+    if(lastOffset==0 && dy!=0)roomLog("VPX games list height changed.");
+    lastOffset=dy;
+    char microns[32];snprintf(microns,sizeof microns,"%.0f",dy*1000000.);
+    SetEnvironmentVariableA("DOCKALIGN_PANEL_DY",microns);
+}
 static void wheelFrame(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
     if(!menuRunning)return;
+#ifndef DOCKALIGN_TEST_ROOM
+    traceHeightButtons();
+#endif
+    finishWheelPlacement();
+    updateWheelHeight();
     static char previous[2048],device[128];
     static WheelSignal signals[22];
     static unsigned shortcuts;

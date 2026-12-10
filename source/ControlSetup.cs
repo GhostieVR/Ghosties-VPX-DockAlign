@@ -222,7 +222,7 @@ sealed partial class DockAlign {
             BackColor = Color.White;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96, 96);
-            ClientSize = new Size(626, Math.Min(750, Screen.FromControl(this).WorkingArea.Height - 70));
+            ClientSize = new Size(626, Math.Min(828, Screen.FromControl(this).WorkingArea.Height - 70));
             AutoScroll = true;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -269,39 +269,45 @@ sealed partial class DockAlign {
             };
             Place(learn, "Learn selected input", 18, 441, 176, 34);
             Place(feedback, "", 204, 441, 402, 48);
-            Place(detect, "Detect plunger", 18, 489, 176, 34);
-            Place(pull, "", 204, 492, 263, 30);
+            var section=new Font(Font.FontFamily,13,FontStyle.Bold);
+            Place(new Label{BackColor=Line},"",18,492,589,1);
+            Place(new Label{Font=section},"Plunger",18,505,120,29);
+            Place(new Label(),"Detect at rest. Pull to check travel.",151,509,314,24);
+            Place(detect, "Detect plunger", 18, 544, 176, 34);
+            Place(pull, "", 206, 548, 401, 30);
             pull.DropDownWidth = 535;
-            Place(reverse, "Reverse pull", 482, 492, 126, 26);
+            Place(reverse, "Reverse pull", 18, 586, 153, 26);
             detect.Click += (s, e) => BeginDetect();
             detect.Enabled = false;
-            Place(travel, "", 18, 531, 502, 18);
-            Place(percent, "", 531, 528, 76, 25);
-            Place(new Label { TextAlign = ContentAlignment.MiddleLeft },
-                  "Pull to check the mapped travel.", 18, 554, 248, 26);
-            Place(tunePlunger,"Tune plunger...",278,552,130,29);
+            Place(travel, "", 18, 623, 521, 14);
+            Place(percent, "", 547, 619, 60, 25);
+            percent.ForeColor=Teal;
+            percent.TextAlign=ContentAlignment.TopRight;
+            Place(tunePlunger,"Tune plunger...",467,500,140,34);
             tunePlunger.Click+=(s,e)=>TunePlunger();
             pull.SelectedIndexChanged+=(s,e)=>tunePlunger.Enabled=Pull!=null && !detecting;
-            Place(showAxes, "Show all devices and axes", 420, 554, 187, 26);
+            Place(showAxes, "Show all devices and axes", 206, 586, 250, 26);
             showAxes.CheckedChanged+=(s,e)=>ShowAxes(Pull);
             var scope=new Label();
-            Place(scope,"",18,582,590,26);
-            Place(analog, "Include nudge in Save all", 18, 614, 190, 26);
+            Place(new Label{BackColor=Line},"",18,656,589,1);
+            Place(new Label{Font=section},"Nudge",18,669,130,29);
+            Place(scope,"",206,708,401,26);
+            Place(analog, "Include nudge in Save all", 18, 705, 188, 26);
             var tune=new Button();nudgeButton=tune;
-            Place(tune,"Tune nudge...",210,611,133,31);
+            Place(tune,"Tune nudge...",467,664,140,34);
             tune.Click+=(s,e)=>TryTune();
-            Place(nudgeReadout,"Tap cabinet or move left stick",353,617,257,27);
-            Place(new Label(),
-                  Is109(Root) && OwnsNormal() ? "Reading VPX 10.9 controls. Close VPX before saving. Save buttons only preserves sensor tuning. Compare the preview with VPX nudge and plunger graphs during play." :
-                  OwnsNormal() ? "Close VPX before saving. Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all." :
-                  "Save buttons only keeps your plunger and nudge settings. To set up a physical plunger, use Detect plunger and Save all. Changes apply to DockAlign launches.",
-                  18, 645, 590, 46);
+            Place(nudgeReadout,"Tap cabinet or move left stick",151,673,310,27);
+            nudgeReadout.ForeColor=Teal;
+            Place(new Label{BackColor=Line},"",18,739,589,1);
+            Place(new Label(),OwnsNormal()
+                ? (Is109(Root) ? "VPX 10.9" : "VPX")+"    /    Close VPX before saving."
+                : "Changes apply to tables launched through DockAlign.",18,750,589,24);
             var cancel = new Button { DialogResult = DialogResult.Cancel };
-            Place(cancel, "Cancel", 333, 696, 108, 36);
+            Place(cancel, "Cancel", 333, 776, 108, 36);
             CancelButton = cancel;
-            Place(buttonsOnly,"Save buttons only",18,696,176,36);
+            Place(buttonsOnly,"Save buttons only",18,776,176,36);
             buttonsOnly.Click+=(s,e)=>SaveChanges(false);
-            Place(apply,"Save all",451,696,156,36);
+            Place(apply,"Save all",451,776,156,36);
             Style(this,map,edit,tunePlunger,tune,apply);map.Name="LiveMap";header.Controls.Add(map);map.Visible=model==XR;
             help.SetToolTip(map,"Test live inputs on the cabinet map. Click a position to edit its actions.");
             help.SetToolTip(devices,"Choose the main cabinet port in purple mode. Save before switching ports.");
@@ -324,8 +330,8 @@ sealed partial class DockAlign {
             help.SetToolTip(cancel,"Discard pending button and plunger edits. Changes already saved in Tune nudge stay in effect.");
             EventHandler describeSave=delegate{
                 scope.Text=analog.Checked
-                    ?"Save all includes nudging. Clear the box below to keep your nudge settings."
-                    :"Save all updates buttons and plunger. Check the box below to include nudging.";
+                    ?"Save all updates buttons, plunger and nudge."
+                    :"Save all keeps your existing nudge settings.";
                 help.SetToolTip(apply,analog.Checked
                     ?"Save buttons, plunger and cabinet nudge setup. A connected plunger axis is required."
                     :"Save buttons and plunger. Keep current nudge settings. A connected plunger axis is required.");
@@ -479,8 +485,7 @@ sealed partial class DockAlign {
                 grid.Items.Add(item);
             }
             RefreshLabels();
-            feedback.Text = "Press a button to check its row. For the add-on, click Detect plunger " +
-                            "with the plunger at rest.";
+            feedback.Text = "Press a cabinet button to highlight its row.";
             if(model==Generic)feedback.Text="Select a row, click Learn selected input and press a button. Use Change actions to assign it.";
             else if (Pull == null)
                 feedback.Text =
@@ -798,11 +803,11 @@ sealed partial class DockAlign {
                 Add(peaks,"Waiting for cabinet input",20,425,528,28).ForeColor=Teal;
                 peaks.BackColor=Tint;peaks.TextAlign=ContentAlignment.MiddleCenter;
                 smoothing=FilterField("Anti-Jiggy smoothing (ms)",473,0,100,5,
-                    "Smooth fast vibration without raising the dead zone. Try 15 ms. Increase for more smoothing, or decrease if small taps feel delayed. Zero turns smoothing off.");
+                    SmoothHelp);
                 suppression=FilterField("Rebound suppression (%)",511,0,100,5,
-                    "After a strong push, reduce smaller reversals on that axis. Try 60% if your cabinet rocks back. A strong push reaches 45% of travel beyond the dead zone. A quick deliberate counter-nudge can also be softened. Zero turns suppression off.");
+                    SuppressHelp);
                 recovery=FilterField("Recovery time (ms)",549,0,1000,10,
-                    "How long suppression takes to fade after a strong push. Zero disables rebound suppression. Try 200 ms. Increase if the cabinet keeps rocking. Shorten it if a second intentional tap feels weak. Only applies when suppression is above zero.");
+                    RecoveryHelp);
                 Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Live cabinet motion",583,96,350,26);
                 Add(new Label{ForeColor=WizardAccent},"Raw input",583,131,112,24);
                 Add(new Label{ForeColor=Teal},"After dead zone and filters",705,131,234,24);
@@ -812,20 +817,20 @@ sealed partial class DockAlign {
                     Add(output[j],"Waiting for input",688,y,254,24);
                     Add(graphs[j],"",583,y+30,354,116);
                     graphs[j].AccessibleName=j==0?"Side motion history":"Front motion history";
-                    Help("Last three seconds. Center is zero. Top and bottom are full travel. Purple shows the sensor. Green shows the signal after the dead zone, smoothing and rebound suppression.",graphs[j]);
+                    Help("Last three seconds. Center is zero. The edges are full travel.\nPurple shows the sensor. Green shows the filtered signal before VPX physics.\nIf both directions hit the edges on one slap, repeat more gently to check for clipping.",graphs[j]);
                     Help("Estimate using the axis limit, scale, direction and strength. VPX then applies its own sensor mode and table physics.",output[j]);
                 }
-                Add(new Label{ForeColor=Muted},"Last 3 seconds. Tap the cabinet and watch the return motion. The estimate includes axis settings and strength. VPX also applies its sensor mode and table physics.",583,514,354,90);
+                Add(new Label{ForeColor=Muted},"Slap one side once. Watch the green Side (X) trace for a second kick. Then try two deliberate taps. Hover over each filter for tuning tips.",583,514,354,90);
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
                 Help("Sets smoothing, rebound suppression and recovery to zero. Keeps sensor calibration, strength and plunger settings. Choose Save nudge to apply.",neutral);
                 if(xArcade){
                     var start=Add(new Button(),"Ghostie's defaults",175,617,175,34);
                     start.Click+=(s,e)=>{
-                        ShowTune(new NudgeTune{Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}});
-                        SetMotion(new MotionSettings{Smooth=60,Suppression=60,Recovery=200});
+                        ShowTune(GhostieAxes());
+                        SetMotion(GhostieFilters(new MotionSettings()));
                     };
-                    Help("Loads Intent mode, 60% strength, 18% dead zones, nominal 1 g scale, 1.00 limits and reversed Y. Uses 60 ms smoothing, 60% rebound suppression and 200 ms recovery. Choose Save nudge to apply.",start);
+                    Help(GhostieSummary()+" Choose Save nudge to apply.",start);
                 }
                 Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);

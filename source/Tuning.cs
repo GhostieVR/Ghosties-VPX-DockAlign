@@ -7,6 +7,40 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 sealed partial class DockAlign {
+    // Shared by cabinet tuning and per-table overrides.
+    const string SmoothHelp =
+        "For fast vibration or a fuzzy green trace near center.\n"+
+        "Raise by 5 to 10 ms at a time. Lower it if light taps feel late.\n"+
+        "Zero turns smoothing off. For a distinct kick in the opposite\n"+
+        "direction after a slap, try rebound suppression first.";
+    const string SuppressHelp =
+        "For a second kick in the opposite direction after one slap.\n"+
+        "Raise by 10 percentage points and watch Side (X) in Tune nudge.\n"+
+        "Aim for one clear green hit and a smaller return. Lower it if a\n"+
+        "deliberate counter-nudge feels weak. Recovery must be above zero.\n\n"+
+        "A hard slap can swing just as far back. During recovery, allow\n"+
+        "50 ms near center before a second strong tap for full response.\n"+
+        "Zero turns suppression off.";
+    const string RecoveryHelp =
+        "For rocking that continues after the first rebound settles.\n"+
+        "Suppression fades from the strong push. At 300 ms it is half\n"+
+        "as strong after 150 ms and gone after 300 ms.\n"+
+        "Try 50 ms longer if later swings get through. Shorten it if a\n"+
+        "quick second tap feels weak. Zero here or in suppression disables both.";
+    // One preset for the wizard and Tune nudge. Keep plunger fields intact.
+    static NudgeTune GhostieAxes(){
+        return new NudgeTune{Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
+    }
+    static MotionSettings GhostieFilters(MotionSettings motion){
+        motion.Smooth=60;motion.Suppression=60;motion.Recovery=200;
+        return motion;
+    }
+    static string GhostieSummary(){
+        var m=GhostieFilters(new MotionSettings());
+        var n=GhostieAxes();
+        return "Intent mode, "+n.Strength+"% strength, "+n.Dead[0]+"% dead zones, 1 g scale, full limits and reversed Y. "+
+            m.Smooth+" ms smoothing, "+m.Suppression+"% suppression and "+m.Recovery+" ms recovery.";
+    }
     static string FilterValues(){return File.Exists(FilterFile)?File.ReadAllText(FilterFile).Trim():"0 0 0 100";}
 
     sealed class MotionSettings {
@@ -41,6 +75,7 @@ sealed partial class DockAlign {
     struct NudgeState {
         public double Input,Output,Peak,Age;
         public int Returning;
+        public float QuietMs;
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate double FilterSample(ref NudgeState state,double input,double elapsed,int smoothing,int suppression,int recovery);

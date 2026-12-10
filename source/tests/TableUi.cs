@@ -32,6 +32,59 @@ class TableUi {
         if(error!=null)throw error;
         if(!seen)throw new Exception("Dialog did not open "+button);
     }
+    static void WizardSave(int expected,int choice,bool cancel,bool preset=false,bool generic=false){
+        Exception error=null;int page=0;
+        using(var timer=new Timer{Interval=90}){
+            timer.Tick+=(s,e)=>{
+                var d=Application.OpenForms.Cast<Form>().Last();
+                if(d==home)return;
+                timer.Stop();
+                try{
+                    page++;
+                    if(page==1)d.Controls.OfType<ComboBox>().Single().SelectedIndex=generic?1:0;
+                    if(page==3){
+                        var box=d.Controls["WizardGhostieNudge"] as CheckBox;
+                        Check(generic?box==null:box!=null && !box.Checked,"preset is opt-in and XR only");
+                        if(!generic && !preset){
+                            var list=(ComboBox)d.Controls["WizardNudgeDevice"];
+                            box.Checked=true;
+                            if(list.Items.Count!=1)Check(list.SelectedIndex==-1 && !Button(d,"Next").Enabled,
+                                "no implicit choice among "+list.Items.Count+" devices");
+                            if(list.Items.Count>1){
+                                Check(list.Items.Cast<object>().Select(x=>x.ToString()).Distinct().Count()==list.Items.Count &&
+                                    list.Items.Cast<object>().All(x=>x.ToString().StartsWith("X-Arcade2TV-XR") && !x.ToString().Contains("SDLJoy_")),"distinct readable controller names");
+                                list.SelectedIndex=1;
+                                Check(Button(d,"Next").Enabled,"explicit device enables Next");
+                            }
+                            box.Checked=false;
+                        }
+                        if(preset){
+                            box.Checked=true;
+                            var device=(ComboBox)d.Controls["WizardNudgeDevice"];
+                            Check(device.Enabled && device.SelectedIndex==0,"single saved XR device selected");
+                            Check(device.Text=="X-Arcade2TV-XR","friendly controller name");
+                            Snap(d,"wizard-ghostie");
+                        }
+                    }
+                    if(page==4){
+                        var options=d.Controls.OfType<RadioButton>().ToArray();
+                        Check(options.Length==3 && options[expected].Checked,"wizard remembers position scope");
+                        options[choice].Checked=true;
+                        if(choice==2)Snap(d,"wizard-position");
+                    }
+                    var next=Button(d,page==5?"Finish":page==4 && cancel?"Close":"Next");
+                    next.PerformClick();
+                    timer.Start();
+                }catch(Exception ex){error=ex;d.Close();}
+            };
+            timer.Start();Button(home,"Setup wizard...").PerformClick();timer.Stop();
+        }
+        if(error!=null)throw error;
+        int actual=cancel?expected:choice;
+        string file="settings/auto-save.txt";
+        Check(page==(cancel?4:5) && ((ComboBox)app.GetField("autoSave",Private).GetValue(home)).SelectedIndex==actual &&
+            (actual==0?!File.Exists(file):File.ReadAllText(file).EndsWith(" table")== (actual==1)),"wizard navigation, saved scope and home sync");
+    }
     static void Select(string path){app.GetMethod("SelectTable",Private).Invoke(home,new object[]{path});}
     [STAThread] static void Main(){
         Application.EnableVisualStyles();
@@ -66,6 +119,18 @@ class TableUi {
                     Check(((string)app.GetProperty("Normal",flags).GetValue(null,null)).Contains(folder==players[0]?"10.9":"10.8"),"selected settings family");
                 }
             }
+            if(players.Length==2){
+                WizardSave(0,1,true);
+                WizardSave(0,1,false);
+                string stamp=File.ReadAllText("settings/auto-save.txt");
+                WizardSave(1,1,false);
+                Check(File.ReadAllText("settings/auto-save.txt")==stamp,"unchanged scope preserves activation time");
+                WizardSave(1,2,false);
+                WizardSave(2,0,false);
+            }
+            var wheelName=app.GetMethod("WheelActionName",BindingFlags.Static|BindingFlags.NonPublic);
+            Check((string)wheelName.Invoke(null,new object[]{"VRUp"})=="Height +" &&
+                (string)wheelName.Invoke(null,new object[]{"VRDown"})=="Height -","exported height labels");
             var shouldReturn=app.GetMethod("ShouldReturnToFrontend",BindingFlags.Static|BindingFlags.NonPublic);
             Check((bool)shouldReturn.Invoke(null,new object[]{true,0,true,true,false}),"clean standalone VR quit returns");
             foreach(var args in new[]{new object[]{false,0,true,true,false},new object[]{true,1,true,true,false},
@@ -212,6 +277,25 @@ class TableUi {
             Check(!Directory.GetFiles("settings","*.favorite").Any(),"remove favorite");
             Check(File.ReadAllText("settings/cabinet.txt")=="0.65 0 -0.25 0.088" &&
                 File.ReadAllText("settings/input-filters.txt")=="30 80 0 100 0 180","cabinet files unchanged");
+            if(players.Length==2){
+                var flags=BindingFlags.Static|BindingFlags.NonPublic;
+                Check(!(bool)app.GetMethod("OwnsNormal",flags).Invoke(null,null),"isolated wizard profile");
+                string input=(string)app.GetProperty("InputData",flags).GetValue(null,null);
+                Directory.CreateDirectory(input);
+                string id="SDLJoy_0300fa675e0400008e0200003e037801_1";
+                File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id+".inputs"),"");
+                string ini=Path.Combine(input,"VPinballX.ini");
+                File.WriteAllText(ini,"[Input]\nMapping.Credit1 = Key;34\nMapping.Plunger0.Position = existing\n");
+                int current=mode.SelectedIndex;
+                WizardSave(current,current,false,true);
+                string saved=File.ReadAllText(ini);
+                Check(saved.Contains(id+";512;A;0.180000") && saved.Contains("Key;34") && saved.Contains("existing") &&
+                      File.ReadAllText("settings/input-filters.txt").Trim()=="60 80 0 100 60 200","wizard preset preserves buttons and plunger");
+                File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id.Replace("_1","_2")+".inputs"),"");
+                WizardSave(current,current,false);
+                Check(File.ReadAllText(ini)==saved,"unchecked preset leaves existing tuning alone");
+                WizardSave(current,current,false,false,true);
+            }
         }
     }
 }

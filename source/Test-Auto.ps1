@@ -1,4 +1,4 @@
-﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[Parameter(Mandatory)][string]$Table,[switch]$Standalone109,[switch]$NextGame,[string]$WheelLift,[switch]$CabinetOverlay,[ValidateSet("table","global","off")][string]$BackToBack)
+﻿param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[Parameter(Mandatory)][string]$Table,[switch]$Standalone109,[switch]$NextGame,[string]$WheelLift,[switch]$CabinetOverlay,[switch]$FirstHeight,[ValidateSet("table","global","off")][string]$BackToBack)
 $ErrorActionPreference='Stop'
 $cc=(Resolve-Path $Compiler).Path
 $inc=(Resolve-Path $OpenXRInclude).Path
@@ -99,10 +99,15 @@ if($BackToBack){
     }
     "Testing $BackToBack in $dir"
 }
+if($FirstHeight){
+    if(!$Standalone109 -or !$CabinetOverlay){throw 'Use -Standalone109 -CabinetOverlay with -FirstHeight'}
+    $p.EnvironmentVariables['TEST_FIRST_HEIGHT']='1'
+}
 $proc=[Diagnostics.Process]::Start($p)
 if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Timeout'}
 if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
+if($FirstHeight){return}
 if($CabinetOverlay){
     $pixels=0..3 | ForEach-Object {(Get-FileHash "$dir/panel-$_.bmp").Hash}
     if($pixels[0] -eq $pixels[1] -or $pixels[0] -ne $pixels[2] -or $pixels[0] -eq $pixels[3]){throw 'Button press, release or game labels missing in stereo readback'}

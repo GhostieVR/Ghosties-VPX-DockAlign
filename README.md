@@ -21,9 +21,17 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
-## New in 1.11
+## New in 1.12
 
-On the purple X-Arcade, press **L2** to see your in-game bindings on the VR model. Press it again for menu labels. **R7** highlights a different random table from the visible list. Press Play when ready. Keep these inputs unassigned in VPX. R3 and R6 have no DockAlign shortcuts.
+- Check the selected table and its position above **Save and play in VR**. In **Controls and nudge**, test plunger travel and nudge input in separate sections.
+- Choose position saving in the wizard. X-Arcade owners can opt into Ghostie’s nudge settings. Rebound suppression handles repeated sideways bounce after a slap.
+- On standalone 7267, release Align and use the mapped height buttons. To keep the cabinet at its aligned height, turn off **Move cabinet with games list height** in the DockAlign plugin settings.
+
+After updating, open **Automatic alignment → Install or refresh** for each VPX copy.
+
+## Games list shortcuts
+
+On the purple X-Arcade, press **L2** to see your in-game bindings on the VR model. Press it again for menu labels. Random appears only on the menu legend. **R7** highlights a different random table from the visible list. Press Play when ready. Keep these inputs unassigned in VPX. R3 and R6 have no DockAlign shortcuts.
 
 The model buttons move with your hands. DockAlign also keeps the last aligned dock through tracking notices when the games list reopens. Refresh the plugin after updating.
 
