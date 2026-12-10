@@ -1,3 +1,36 @@
+1.11.0, December 9, 2026
+
+Refresh the plugin and layer together. OnPrepareFrame:1 reads the selected
+SDL joystick only in the menu. DOCKALIGN_PANEL carries the learned inputs.
+DOCKALIGN_KEYS carries the pressed positions and label choice. The layer
+animates the geometry and keeps the label texture until the text changes.
+
+Random selection calls FrontendUI::SetSelectedIndex on the player logic
+thread, only for the exact standalone 7267 executable fingerprint. Its PDB
+and disassembly identify the member function and layout in WheelInput.h.
+Recheck the ABI, offsets, callback timing and native selection before adding
+another build. Prefer a public selection API if one becomes available.
+
+Build WheelInputTest.c with the same compiler and libraries as plugin.c,
+without -shared. Run the resulting console program. MotionTest.c also
+checks the inverse origin transform. Test-Auto.ps1 -Standalone109
+-CabinetOverlay injects paired startup notices, checks restored endpoints
+and stereo depth, exercises live label conflicts and compares rendered
+press and release images. Repeat with -WheelLift native. Verify actual
+headset fit, room stability and button response on the cabinet.
+
+1.10.0, December 9, 2026
+
+Run Test-Auto.ps1 with -Standalone109 -CabinetOverlay. Repeat with
+-WheelLift native and with -WheelLift "12 85". The mock runtime replaces
+sessions and recreates the XR instance inside one player. It checks focus,
+one start and stop, both panel coordinates, stereo depth, sleeping STAGE
+grips, LOCAL mismatch and recovery, native mode and origin invalidation.
+The mock consumes the action and grip pair directly. Verify real VPX input
+routing, headset placement, click targets and tracking resets on hardware.
+The PID-bound DOCKALIGN_WHEEL_DOCK_V1 variable stores raw grips only.
+It is independent of wheel-room.bin, which belongs to table saving.
+
 1.9.0, December 9, 2026
 
 Run Test-Auto.ps1 with -Standalone109 -BackToBack table, then repeat with
@@ -312,4 +345,15 @@ With a virtual joystick and no focused window, the windowless preview case
 received button, hat and axis movement. Adding a hidden SDL window suppressed
 all three by default. The child process hint restored all three and releases.
 This isolates SDL behavior. Actual cabinet input during VR play needs checking.
+
+Always show X-Arcade in the VPX 10.9 VR games list
+Test-Auto.ps1 with -Standalone109 -CabinetOverlay -NextGame verified
+the stereo overlay after one-press alignment. Repeating with
+-WheelLift native verified default-on stereo rendering before alignment
+with both grips untracked. The D3D11 readback checked image content,
+transparency and binocular disparity. Both runs exercised the live
+visibility toggle, table entry and return, and a delayed OpenXR reference
+space change. Test-Tables.ps1 checked the default checkbox and switching
+to native wheel positioning without disabling the model.
+The updated model placement and fit still need a headset check.
 

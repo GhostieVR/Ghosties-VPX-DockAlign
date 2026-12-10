@@ -21,9 +21,19 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
-## New in 1.9
+## New in 1.11
 
-The VPX 10.9 games list can show a **life-size Arcade2TV-XR with labeled buttons** after you align. This is a preview. On standalone build 7267, **Auto-save position → Current table only** saves adjustments when you return to the games list, so you can play several tables without quitting VPX.
+On the purple X-Arcade, press **L2** to see your in-game bindings on the VR model. Press it again for menu labels. **R7** highlights a different random table from the visible list. Press Play when ready. Keep these inputs unassigned in VPX. R3 and R6 have no DockAlign shortcuts.
+
+The model buttons move with your hands. DockAlign also keeps the last aligned dock through tracking notices when the games list reopens. Refresh the plugin after updating.
+
+## Returning to the games list
+
+Align the VR games list once, then launch tables from it. When you come back, DockAlign restores the wheel and X-Arcade model from the last wheel alignment, even if VPX restarts OpenXR. This uses one-press alignment in the same standalone 7267 player. Align again after restarting VPX, resetting tracking or moving the cabinet. With LOCAL tracking, dock both controllers on return. Each table still has its own alignment.
+
+## Cabinet preview and table positions
+
+The VPX 10.9 VR games list shows a **life-size Arcade2TV-XR with labeled buttons** by default for the X-Arcade profile. Align the wheel to match the physical controller. On standalone build 7267, **Auto-save position → Current table only** saves adjustments when you return to the games list, so you can play several tables without quitting VPX.
 
 [See the cabinet preview](docs/guide.md#vr-cabinet-preview) · [Set up the games list](docs/guide.md#using-the-built-in-vpx-109-games-list)
 

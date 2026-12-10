@@ -22,7 +22,10 @@ typedef struct {
     XrVector3f p[2];
     int tracked, held;
     int forceSkipRender,timeoutOnce,acquires,releases,checkPixels,lookDown;
-    int queueSpaceReset;
+    int checkAlignmentAccent;
+    int queueSpaceReset,queueFocus,localReset,earlyReset;
+    double disparity;
+    XrTime displayTimeOverride;
     int lastLayerCount;
     XrStructureType lastLayerType;
     XrCompositionLayerFlags lastLayerFlags;
@@ -178,12 +181,18 @@ static void verifyStereo(void){
     for(UINT eye=0;eye<2;eye++){
         D3D11_MAPPED_SUBRESOURCE map;
         assert(SUCCEEDED(ID3D11DeviceContext_Map(ctx,(ID3D11Resource*)copy,eye,D3D11_MAP_READ,0,&map)));
-        double sum=0;unsigned count=0;
+        double sum=0;unsigned count=0,mint=0;
         for(UINT y=0;y<d.Height;y++){
             unsigned char *row=(unsigned char*)map.pData+y*map.RowPitch;
-            for(UINT x=0;x<d.Width;x++)if(row[x*4+3]){sum+=x;count++;}
+            for(UINT x=0;x<d.Width;x++){
+                const unsigned char *p=row+x*4;
+                if(!p[3])continue;
+                sum+=x;count++;
+                if(p[1]>=210 && p[0]<155 && p[1]-p[2]>=16 && p[2]-p[0]>=28)mint++;
+            }
         }
         assert(count>100 && count<d.Width*d.Height/2);
+        if(input.checkAlignmentAccent)assert(mint>12);
         // Save the actual mock eye target for visual inspection. The test
         // runtime exposes RGBA8, while a Windows bitmap stores BGRA8.
         BITMAPFILEHEADER file={0};BITMAPINFOHEADER info={0};
@@ -191,7 +200,9 @@ static void verifyStereo(void){
         file.bfSize=file.bfOffBits+4*d.Width*d.Height;
         info.biSize=sizeof info;info.biWidth=d.Width;info.biHeight=-(LONG)d.Height;
         info.biPlanes=1;info.biBitCount=32;info.biCompression=BI_RGB;
-        FILE *bmp=fopen(eye?"right-eye.bmp":"left-eye.bmp","wb");assert(bmp);
+        const char *eyeFile=input.checkAlignmentAccent?(eye?"alignment-right-eye.bmp":"alignment-left-eye.bmp"):
+            (eye?"right-eye.bmp":"left-eye.bmp");
+        FILE *bmp=fopen(eyeFile,"wb");assert(bmp);
         fwrite(&file,sizeof file,1,bmp);fwrite(&info,sizeof info,1,bmp);
         for(UINT y=0;y<d.Height;y++){
             const unsigned char *p=(const unsigned char*)map.pData+y*map.RowPitch;
@@ -205,7 +216,12 @@ static void verifyStereo(void){
         ID3D11DeviceContext_Unmap(ctx,(ID3D11Resource*)copy,eye);
     }
     assert(center[0]>center[1]+1);
+    input.disparity=center[0]-center[1];
     printf("PASS stereo pixels, transparency and disparity %.2f px\n",center[0]-center[1]);
+    if(input.checkAlignmentAccent){
+        puts("PASS mint DockAlign label drawn in both eyes");
+        input.checkAlignmentAccent=0;
+    }
     ID3D11Texture2D_Release(copy);ID3D11DeviceContext_Release(ctx);
 }
 static XrResult XRAPI_CALL relSwap(XrSwapchain sc, const XrSwapchainImageReleaseInfo *ri) {
@@ -221,7 +237,7 @@ static XrResult XRAPI_CALL destSwap(XrSwapchain sc) {
 static XrResult XRAPI_CALL waitFrm(XrSession s, const XrFrameWaitInfo *wi, XrFrameState *fs) {
     (void)s; (void)wi;
     fs->shouldRender = input.forceSkipRender ? XR_FALSE : XR_TRUE;
-    fs->predictedDisplayTime = 2000000000LL;
+    fs->predictedDisplayTime = input.displayTimeOverride ? input.displayTimeOverride : 2000000000LL;
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL beginFrm(XrSession s, const XrFrameBeginInfo *bi) {
@@ -244,14 +260,22 @@ static XrResult XRAPI_CALL endFrm(XrSession s, const XrFrameEndInfo *ei) {
 }
 static XrResult XRAPI_CALL pollEv(XrInstance i, XrEventDataBuffer *ev) {
     (void)i;
+    if(input.queueFocus){
+        input.queueFocus=0;
+        XrEventDataSessionStateChanged *e=(XrEventDataSessionStateChanged *)ev;
+        e->type=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED;
+        e->session=(XrSession)4;
+        e->state=XR_SESSION_STATE_FOCUSED;
+        return XR_SUCCESS;
+    }
     if (input.queueSpaceReset) {
         input.queueSpaceReset = 0;
         XrEventDataReferenceSpaceChangePending *p = (XrEventDataReferenceSpaceChangePending *)ev;
         p->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
         p->next = NULL;
         p->session = (XrSession)4;
-        p->referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
-        p->changeTime = 2000000000LL;
+        p->referenceSpaceType = input.localReset?XR_REFERENCE_SPACE_TYPE_LOCAL:XR_REFERENCE_SPACE_TYPE_STAGE;
+        p->changeTime = input.earlyReset?1:2010000000LL;
         p->poseValid = XR_FALSE;
         return XR_SUCCESS;
     }
@@ -301,6 +325,10 @@ static XrResult XRAPI_CALL button(XrSession s, const XrActionStateGetInfo *i, Xr
     o->changedSinceLastSync = 0;
     return XR_SUCCESS;
 }
+static XrResult XRAPI_CALL reference(XrSession s,const XrReferenceSpaceCreateInfo *ci,XrSpace *out){
+    *out=(XrSpace)5;
+    return XR_SUCCESS;
+}
 static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFunction *fn) {
 #define MAP(api, impl)                                                                                       \
     if (!strcmp(name, #api)) {                                                                               \
@@ -318,6 +346,7 @@ static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFuncti
     MAP(xrDestroySpace, destroySpace)
     MAP(xrDestroySession, destroySession)
     MAP(xrResultToString, resultText)
+    MAP(xrCreateReferenceSpace, reference)
     MAP(xrCreateSession, session)
     MAP(xrCreateActionSet, actionSet)
     MAP(xrCreateAction, action)
@@ -399,7 +428,7 @@ static void checkPulse(void) {
 
 // Exercise the plugin's real game-start callback, including an editor reload.
 typedef void (*Event)(unsigned,void*,void*);
-static Event onStart,onEnd;
+static Event onStart,onEnd,onFrame;
 // Synthetic 7267 layout. Only the test plugin resolves this exported slot.
 __declspec(dllexport) void *testPlayer;
 static unsigned char playerBytes[0x520d0+sizeof(void*)],deviceBytes[0x38+16];
@@ -418,11 +447,12 @@ static unsigned msgId(const char *group,const char *name){
     int versioned=getenv("TEST_VERSIONED_MESSAGES")!=NULL;
     if(!strcmp(name,versioned?"OnGameStart:1":"OnGameStart"))return 1;
     if(!strcmp(name,versioned?"GetAPI:1":"GetAPI"))return 2;
+    if(!strcmp(name,"OnPrepareFrame:1"))return 5;
     if(!strcmp(name,"OnGameEnd:1"))return 4;
     return 3;
 }
-static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){if(id==4){assert(!onEnd);onEnd=cb;return;}assert(id==1 && !onStart);onStart=cb;}
-static void unsub(unsigned id,Event cb,void *ctx){if(id==4){assert(cb==onEnd);onEnd=NULL;return;}assert(id==1 && cb==onStart);onStart=NULL;}
+static void sub(unsigned endpoint,unsigned id,Event cb,void *ctx){if(id==5){assert(!onFrame);onFrame=cb;return;}if(id==4){assert(!onEnd);onEnd=cb;return;}assert(id==1 && !onStart);onStart=cb;}
+static void unsub(unsigned id,Event cb,void *ctx){if(id==5){assert(cb==onFrame);onFrame=NULL;return;}if(id==4){assert(cb==onEnd);onEnd=NULL;return;}assert(id==1 && cb==onStart);onStart=NULL;}
 static char tablePath[131072];
 typedef struct {const char *path;const char *prefPath;} MockVpxInfo;
 typedef struct {const char *path;float width,height;} MockInfo;
@@ -557,6 +587,13 @@ int main(int argc, char **argv) {
     }
     XrSession sess;
     OK(session(instance, &sci, &sess));
+    PFN_xrCreateReferenceSpace ref;
+    GET(xrCreateReferenceSpace,ref);
+    XrReferenceSpaceCreateInfo origin={XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+    origin.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_STAGE;
+    origin.poseInReferenceSpace.orientation.w=1;
+    XrSpace world;
+    OK(ref(sess,&origin,&world));
     XrActionSetCreateInfo aci = {XR_TYPE_ACTION_SET_CREATE_INFO};
     XrActionSet set;
     strcpy(aci.actionSetName, "vpx_generic_input");
@@ -743,11 +780,15 @@ int main(int argc, char **argv) {
             input->p[0]=(XrVector3f){-.19f,1.f,-.61f};
             input->p[1]=(XrVector3f){ .19f,1.f,-.61f};
             input->checkPixels=1;
+            input->checkAlignmentAccent=getenv("TEST_PREF_DIR")!=NULL;
         }
         const char *setting=getenv("TEST_WHEEL_LIFT");
         wchar_t before[32],after[32];
         assert(GetEnvironmentVariableW(L"DOCKALIGN_PENDING",before,32));
-        if(setting && !strcmp(setting,"native")){
+        if(setting && !strcmp(setting,"native") && getenv("TEST_CABINET_D3D11")){
+            input->tracked=0;
+            frame(0);
+        }else if(setting && !strcmp(setting,"native")){
             assert(frame(2));
             assert(fabs(output[0].y-input->p[0].y)<.00001);
             puts("PASS optional native two-press wheel");
@@ -794,7 +835,7 @@ int main(int argc, char **argv) {
         XrView vv[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
         uint32_t vc = 0;
 
-        // 1. After wheel sync, overlay projection layer is submitted on wheel frames.
+        // 1. Submit a stereo overlay even with native wheel alignment and no tracked grips.
         OK(pWait(sess, &wi, &fs));
         OK(pBegin(sess, &bi));
         vli.displayTime = fs.predictedDisplayTime;
@@ -813,6 +854,8 @@ int main(int argc, char **argv) {
         assert(input->lastLayerType == XR_TYPE_COMPOSITION_LAYER_PROJECTION);
         assert(input->lastLayerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
         assert(input->lastLayerViewCount == 2);
+        const char *wheelSetting = getenv("TEST_WHEEL_LIFT");
+        if(wheelSetting && !strcmp(wheelSetting,"native"))puts("PASS default X-Arcade stereo preview before alignment without tracked grips");
 
         // 1b. Live INI label resolution via DOCKALIGN_PREF_PATH + OS directory watcher rebind + fallback.
         const char *prefDir = getenv("TEST_PREF_DIR");
@@ -825,8 +868,32 @@ int main(int argc, char **argv) {
             wchar_t lbl[64] = {0}, prefCheck[32768] = {0};
             assert(GetEnvironmentVariableW(L"DOCKALIGN_PREF_PATH", prefCheck, 32768) > 0);
             assert(queryLabel("start", lbl, 64) && !wcscmp(lbl, L"Actions"));
-            assert(queryLabel("r31", lbl, 64) && !wcscmp(lbl, L"Play"));
-            assert(queryLabel("l12", lbl, 64) && !lbl[0]);
+            assert(queryLabel("l22", lbl, 64) && !wcscmp(lbl, L"DockAlign"));
+            assert(queryLabel("r12", lbl, 64) && !wcscmp(lbl, L"Play"));
+            assert(queryLabel("l12", lbl, 64) && wcsstr(lbl,L"Show in-game"));
+            assert(queryLabel("r31", lbl, 64) && wcsstr(lbl,L"Random"));
+            assert(queryLabel("r13",lbl,64) && !lbl[0]);
+            assert(queryLabel("r23",lbl,64) && !lbl[0]);
+            assert(onFrame);
+            for(int phase=0;phase<4;phase++){
+                // Read back the actual stereo targets at rest, pressed, released and in game-label mode.
+                SetEnvironmentVariableA("DOCKALIGN_KEYS",phase==1?"262241 0":phase==3?"0 1":"0 0");
+                Sleep(85);
+                OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+                vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+                OK(views(sess,&vli,&vs,2,&vc,vv));
+                input->checkPixels=1;OK(pEnd(sess,&ei));assert(!input->checkPixels);
+                char path[64];sprintf(path,"panel-%d.bmp",phase);
+                assert(CopyFileA("left-eye.bmp",path,FALSE));
+            }
+            assert(queryLabel("coin",lbl,64) && !wcscmp(lbl,L"Coin 1"));
+            assert(queryLabel("start",lbl,64) && !wcscmp(lbl,L"Start"));
+            assert(queryLabel("l21",lbl,64) && !wcscmp(lbl,L"Height +"));
+            assert(queryLabel("r32",lbl,64) && !wcscmp(lbl,L"ROM Vol -"));
+            assert(queryLabel("l12",lbl,64) && wcsstr(lbl,L"Show menu"));
+            SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            assert(queryLabel("start",lbl,64) && !wcscmp(lbl,L"Actions"));
             assert(queryLabel("coin", lbl, 64) && !lbl[0]);
 
             char iniFile[32768];
@@ -902,10 +969,116 @@ int main(int argc, char **argv) {
         OK(pEnd(sess, &ei));
         assert(input->lastLayerCount == 2);
 
-        // 5. Reference space reset invalidates the anchor until a fresh sync.
+        // Real standalone 7267 replaces the XR session without exiting VPX.
+        // Exercise the actual start/stop action and the pair consumed by VPX.
+        PFN_xrDestroySession closeSession;
+        GET(xrDestroySession,closeSession);
+        XrActionStateGetInfo click={XR_TYPE_ACTION_STATE_GET_INFO};
+        click.action=(XrAction)3;
+        XrActionStateBoolean value={XR_TYPE_ACTION_STATE_BOOLEAN};
+        XrVector3f expected[2]={output[0],output[1]};
+        input->checkPixels=1;
+        OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+        vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+        OK(views(sess,&vli,&vs,2,&vc,vv));OK(pEnd(sess,&ei));
+        assert(!input->checkPixels);
+        double dockDisparity=input->disparity,returnedDisparity=0;
+        int native=wheelSetting && !strcmp(wheelSetting,"native");
+        input->queueFocus=1;
+        XrEventDataBuffer firstFocus={XR_TYPE_EVENT_DATA_BUFFER};
+        OK(pPoll(instance,&firstFocus));
+        for(int k=0;k<80;k++)frame(0);
+        OK(button(sess,&click,&value));assert(!!value.currentState==!native);
+        if(!native){
+            OK(button(sess,&click,&value));assert(!value.currentState);
+            assert(frame(2));checkPulse();
+        }
+        puts("PASS in-place wheel return respects one-press setting");
+        for(int cycle=0;cycle<3;cycle++){
+            strcpy(tablePath,"another.vpx");onStart(1,NULL,NULL);
+            frame(0);
+            OK(button(sess,&click,&value));assert(!value.currentState);
+            OK(closeSession(sess));
+            if(cycle==1){
+                // A full loader teardown also discards layer globals.
+                OK(destroy(instance));
+                OK(create(&ci,&instance));
+                OK(systemId(instance,&systemInfo,&id));
+            }
+            tablePath[0]=0;onStart(1,NULL,NULL);
+            OK(session(instance,&sci,&sess));
+            if(cycle==1){
+                OK(actionSet(instance,&aci,&set));
+                for(int j=0;j<3;j++){
+                    XrActionCreateInfo desc={XR_TYPE_ACTION_CREATE_INFO};
+                    strcpy(desc.actionName,names[j]);
+                    desc.actionType=j<2?XR_ACTION_TYPE_POSE_INPUT:XR_ACTION_TYPE_BOOLEAN_INPUT;
+                    XrAction handle;OK(action(set,&desc,&handle));
+                }
+            }
+            origin.referenceSpaceType=cycle==2?XR_REFERENCE_SPACE_TYPE_LOCAL:XR_REFERENCE_SPACE_TYPE_STAGE;
+            OK(ref(sess,&origin,&world));
+            for(int h=0;h<2;h++){
+                XrActionSpaceCreateInfo grip={XR_TYPE_ACTION_SPACE_CREATE_INFO};
+                grip.action=(XrAction)(uintptr_t)(h+1);
+                XrSpace handle;OK(space(sess,&grip,&handle));
+            }
+            OK(attach(sess,&ai));
+            frame(0);
+            input->earlyReset=1;
+            for(int type=0;type<2;type++){
+                input->localReset=type;input->queueSpaceReset=1;
+                XrEventDataBuffer notice={XR_TYPE_EVENT_DATA_BUFFER};
+                OK(pPoll(instance,&notice));
+            }
+            input->earlyReset=0;
+            input->tracked=0;
+            for(int k=0;k<80;k++)frame(0);
+            OK(button(sess,&click,&value));assert(!value.currentState);
+            input->queueFocus=1;
+            XrEventDataBuffer focus={XR_TYPE_EVENT_DATA_BUFFER};
+            OK(pPoll(instance,&focus));
+            for(int k=0;k<80;k++)frame(0);
+            if(cycle==2 && !native){
+                OK(button(sess,&click,&value));assert(!value.currentState);
+                input->tracked=3;
+                input->p[0].x+=.2f;input->p[1].x+=.2f;
+                for(int k=0;k<50;k++)frame(0);
+                OK(button(sess,&click,&value));assert(!value.currentState);
+                input->p[0].x-=.2f;input->p[1].x-=.2f;
+                for(int k=0;k<50;k++)frame(0);
+            }
+            OK(button(sess,&click,&value));
+            if(native){assert(!value.currentState);continue;}
+            assert(value.currentState && value.changedSinceLastSync);
+            OK(button(sess,&click,&value));assert(!value.currentState);
+            assert(frame(2));
+            for(int h=0;h<2;h++){
+                assert(fabs(output[h].x-expected[h].x)<.00001);
+                assert(fabs(output[h].y-expected[h].y)<.00001);
+                assert(fabs(output[h].z-expected[h].z)<.00001);
+            }
+            checkPulse();
+            for(int k=0;k<80;k++)frame(0);
+            OK(button(sess,&click,&value));assert(!value.currentState);
+            OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+            vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            input->checkPixels=1;
+            OK(pEnd(sess,&ei));assert(input->lastLayerCount==2 && !input->checkPixels);
+            // The first controller alignment and every return must render
+            // at the same depth. The headset preview also stays consistent.
+            assert(fabs(input->disparity-dockDisparity)<.1);
+            if(cycle)assert(fabs(input->disparity-returnedDisparity)<.1);
+            returnedDisparity=input->disparity;
+        }
+        puts(native?"PASS native mode never requests restore":"PASS recreated sessions, focus gate, sleeping STAGE grips, LOCAL mismatch and recovery, exact wheel pose and stereo cabinet");
+        // 5. Wait for the new origin, then recreate a preview without a fresh grip lock.
+        input->localReset=1;
         input->queueSpaceReset = 1;
         XrEventDataBuffer ev = {XR_TYPE_EVENT_DATA_BUFFER};
         OK(pPoll(instance, &ev));
+        assert(!GetEnvironmentVariableA("DOCKALIGN_WHEEL_DOCK_V1",NULL,0));
         OK(pWait(sess, &wi, &fs));
         OK(pBegin(sess, &bi));
         vli.displayTime = fs.predictedDisplayTime;
@@ -913,7 +1086,17 @@ int main(int argc, char **argv) {
         ei.displayTime = fs.predictedDisplayTime;
         OK(pEnd(sess, &ei));
         assert(input->lastLayerCount == 1);
-        puts("PASS stereo cabinet D3D11 projection overlay, non-render skip, wheel/table/wheel lifecycle and reset invalidation");
+        input->displayTimeOverride = 2010000000LL;
+        input->tracked = 0;
+        input->checkPixels = 1;
+        OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
+        vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
+        OK(views(sess,&vli,&vs,2,&vc,vv));
+        OK(pEnd(sess,&ei));
+        assert(input->lastLayerCount == 2 && !input->checkPixels);
+        for(int k=0;k<80;k++)frame(0);
+        OK(button(sess,&click,&value));assert(!value.currentState);
+        puts("PASS stereo cabinet overlay, non-render skip, wheel/table/wheel lifecycle and reference reset");
         PFN_xrDestroySession pDestSess;
         GET(xrDestroySession, pDestSess);
         OK(pDestSess(sess));

@@ -210,8 +210,8 @@ static void showCabinetSet(int val){
 }
 static PluginSettingDef showCabinetSetting={
     .propId="ShowCabinetInWheel",
-    .name="Show cabinet in VR wheel",
-    .description="Show a life-size virtual copy of your Arcade2TV-XR cabinet in the VR games list after one-press alignment.",
+    .name="Always show X-Arcade in VR games list",
+    .description="Show the Arcade2TV-XR as soon as the VR games list opens. One-press alignment can place it at the physical controller.",
     .isUserEditable=1,
     .type=2,
     .boolDef={1,showCabinetGet,showCabinetSet}
@@ -305,8 +305,10 @@ static void roomLog(const char *msg){
     FILE *f=_wfopen(logFile,L"a");
     if(f){fprintf(f,"%s\n",msg);fclose(f);}
 }
+#include "WheelInput.h"
 static void ended(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
+    menuRunning=false;resetWheelInput();
     if(!playing || !GetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL,0))return;
     playing=false;
     wchar_t token[32],*end=NULL;
@@ -377,6 +379,7 @@ static void nextGame(void){
 }
 static void started(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
+    menuRunning=false;resetWheelInput();
     playing=false;
     SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
     const PlayerAPI *player=queryPlayer();
@@ -397,6 +400,7 @@ static void started(unsigned id,void *ctx,void *data){
         // The standalone frontend reports an empty filename through GetTableInfo.
         bool menu=info.path && !*info.path;
         SetEnvironmentVariableW(L"DOCKALIGN_MENU",menu?L"1":NULL);
+        menuRunning=menu;
         if(menu){
             FILE *log=_wfopen(logFile,L"a");
             if(log){fputs("VPX menu or unnamed session. Align VR view centers the panel from the headset.\n",log);fclose(log);}
@@ -430,6 +434,9 @@ static void watchTable(unsigned session,const void *api){
     startId=messages->id("VPX",versionedMessages?"OnGameStart:1":"OnGameStart");
     messages->subscribe(session,startId,started,NULL);
     if(versionedMessages && GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0) && exactRoomHost()){
+        wheelFrameId=messages->id("VPX","OnPrepareFrame:1");
+        messages->subscribe(session,wheelFrameId,wheelFrame,NULL);
+        SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED","1");
         endId=messages->id("VPX","OnGameEnd:1");
         messages->subscribe(session,endId,ended,NULL);
         roomLog("VPX game-end room capture enabled for standalone 7267.");
@@ -502,6 +509,11 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
 }
 __declspec(dllexport) void DockAlignPluginUnload(void) {
     if(messages){
+        if(wheelFrameId){
+            menuRunning=false;resetWheelInput();
+            messages->unsubscribe(wheelFrameId,wheelFrame,NULL);messages->release(wheelFrameId);wheelFrameId=0;
+            SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL);
+        }
         if(endId){messages->unsubscribe(endId,ended,NULL);messages->release(endId);endId=0;}
         playing=false;
         messages->unsubscribe(startId,started,NULL);

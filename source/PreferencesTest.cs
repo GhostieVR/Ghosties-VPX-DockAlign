@@ -201,7 +201,9 @@ sealed partial class DockAlign {
             Expect(Raw(fresh).Contains(flex),"sidecar created after first launch");
             Func<string,Version> parse=json=>ParseRelease(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))).Number;
             string sample="{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false}";
-            Expect(parse(sample)>AppVersion,"numeric ordering for multi-digit releases");
+            Expect(parse(sample)>parse(sample.Replace("1.10.0","1.9.9")),"numeric ordering for multi-digit releases");
+            var future=new Version(AppVersion.Major,AppVersion.Minor+1,0);
+            Expect(parse(sample.Replace("1.10.0",future.ToString()))>AppVersion,"newer published release");
             Expect(parse(sample.Replace("1.10.0",AppVersion.ToString()))==AppVersion,"equal release");
             Expect(parse(sample.Replace("v1.10.0","1.1.0"))<AppVersion,"older published release without prefix");
             foreach(string bad in new[]{sample.Replace("false","true"),sample.Replace("v1.10.0","v1.2.0-beta"),sample.Replace("v1.10.0","../bad"),"{}"}) {

@@ -20,6 +20,22 @@ static void step(int ms){
 }
 int wmain(int argc,wchar_t **argv){
     assert(argc==3);
+    for(int deg=0;deg<360;deg+=5){
+        double angle=deg*3.141592653589793/180;
+        Point f={(float)sin(angle),0,(float)-cos(angle)},p={.18f,.96f,-.61f};
+        Point initial=cabinetPreviewPosition(p,f);
+        assert(fabs(initial.y-(p.y-.42))<.000001);
+        assert(fabs(initial.x-p.x-.5873*f.x)<.000001);
+        assert(fabs(initial.z-p.z-.5873*f.z)<.000001);
+        Point q=cabinetDisplayPosition(p,f);
+        assert(q.y==p.y && fabs(distance(q,p)-.0127)<.000001);
+        assert(fabs((q.x-p.x)*f.x+(q.z-p.z)*f.z+.0127)<.000001);
+    }
+    puts("PASS preview, alignment and return 12.7 mm toward player at 72 headings, height unchanged");
+    XrPosef origin={{0,.70710678f,0,.70710678f},{1,2,3}};
+    Point transformed=inNewOrigin((Point){1,3,2},origin);
+    assert(distance(transformed,(Point){1,1,0})<.00001);
+    puts("PASS inverse tracking-origin translation and yaw");
     NudgeState neutral={0};
     assert(DockAlignNudge(&neutral,.8,1,0,0,0)==.8);
     assert(DockAlignNudge(&neutral,-.3,1,0,0,0)==-.3);

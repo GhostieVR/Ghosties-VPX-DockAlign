@@ -32,6 +32,78 @@ sealed partial class DockAlign {
     static string PositionText(decimal[] values){
         return String.Join(" ",values.Select((v,i)=>(v/DisplayCentimetresPerMetre(i)).ToString("0.########",Inv)))+"\r\n";
     }
+    static string[] TablePositionOverrides(){
+        if(!Directory.Exists(Data))return new string[0];
+        return Directory.GetFiles(Data,"table-*.position")
+            .Where(path=>TableSettingName.IsMatch(Path.GetFileName(path)) && Path.GetExtension(path)==".position")
+            .OrderBy(path=>path,StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    static string ArchiveTablePositions(string[] positions,decimal[] cabinetPosition){
+        using(Guard()){
+            if(AnyPlayerRunning())throw new IOException("Close VPX before resetting table positions so the current game can finish saving.");
+            if(!positions.SequenceEqual(TablePositionOverrides(),StringComparer.OrdinalIgnoreCase))
+                throw new IOException("The saved table positions changed. Open the reset again to confirm the new list.");
+            if(!File.Exists(Profile) || !cabinetPosition.SequenceEqual(Values(Profile)))
+                throw new IOException("The cabinet defaults changed. Open the reset again to confirm the new position.");
+            string backup=Path.Combine(Data,"position-backups",
+                DateTime.Now.ToString("yyyyMMdd-HHmmss",Inv)+"-"+Guid.NewGuid().ToString("N").Substring(0,8));
+            Directory.CreateDirectory(backup);
+            var archived=new Stack<string>();
+            try{
+                foreach(string path in positions){
+                    File.Move(path,Path.Combine(backup,Path.GetFileName(path)));
+                    archived.Push(path);
+                }
+                // A pending adjustment was measured against the old table position.
+                File.Delete(LockPath);
+            }catch{
+                bool recoveryFailed=false;
+                foreach(string path in archived){
+                    try{File.Move(Path.Combine(backup,Path.GetFileName(path)),path);}
+                    catch(IOException){recoveryFailed=true;}
+                    catch(UnauthorizedAccessException){recoveryFailed=true;}
+                }
+                if(recoveryFailed)throw new IOException("Some positions could not be restored. The originals are in "+backup);
+                throw;
+            }
+            return backup;
+        }
+    }
+    void ResetTablePositions(){
+        string[] positions=TablePositionOverrides();
+        if(positions.Length==0){RefreshPositionCount();return;}
+        if(!File.Exists(Profile))throw new IOException("Save cabinet defaults before resetting table positions.");
+        decimal[] cabinetPosition=Values(Profile);
+        string count=positions.Length==1?"1 saved table position":positions.Length+" saved table positions";
+        using(var confirm=SetupDialog("Reset all table positions",count,284)){
+            PlaceSetup(confirm,new Label(),
+                "These tables will use the saved cabinet position the next time you align.",
+                22,91,496,24);
+            PlaceSetup(confirm,new Label{ForeColor=Teal},
+                String.Join("     ",Enumerable.Range(1,3).Select(i=>PositionNames[i]+" "+Cm(cabinetPosition[i]))),
+                22,123,496,26);
+            PlaceSetup(confirm,new Label(),
+                "DockAlign backs up the saved table positions and clears any pending position adjustment.",
+                22,162,496,46);
+            var cancel=PlaceSetup(confirm,new Button{DialogResult=DialogResult.Cancel},"Cancel",234,228,106,36);
+            var reset=PlaceSetup(confirm,new Button{DialogResult=DialogResult.OK},"Reset positions",354,228,164,36);
+            Style(confirm,reset);
+            confirm.CancelButton=cancel;
+            confirm.ActiveControl=cancel;
+            if(confirm.ShowDialog(this)!=DialogResult.OK)return;
+        }
+        string backup=ArchiveTablePositions(positions,cabinetPosition);
+        ReviewPosition();
+        Say("Reset "+count+". Align again in VPX.\r\nBackup in settings\\position-backups\\"+Path.GetFileName(backup)+".");
+    }
+    readonly Button resetTablePositions=new Button();
+    readonly Label positionCount=new Label{ForeColor=Muted,TextAlign=ContentAlignment.MiddleLeft};
+    void RefreshPositionCount(){
+        int count=TablePositionOverrides().Length;
+        resetTablePositions.Enabled=count>0;
+        positionCount.Text=count==0?"All tables use the cabinet position.":
+            count==1?"1 table has a saved position.":count+" tables have saved positions.";
+    }
     static string[] SavedTables(string extension){
         if(!Directory.Exists(Data))return new string[0];
         var paths=new List<string>();

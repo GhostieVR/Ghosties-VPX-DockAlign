@@ -96,7 +96,7 @@ VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting
 
 1. Extract the DockAlign package. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
 2. Close VPX, connect the cabinet in purple mode, and run **DockAlign.exe**.
-3. On the main screen, leave **Table scale (%)** at **100** and select **Save alignment**. You can fine-tune the fit after playing a table.
+3. On the main screen, leave **Table scale (%)** at **100** and select **Save cabinet defaults**. You can fine-tune the fit after playing a table.
 4. Open **Controls and nudge**. Select the cabinet's main port. Windows may call it an Xbox 360 Controller. Press both side flippers and check that the correct positions light up in **View live cabinet map**.
 5. Save the preset to apply it. Choose **Save all** for buttons and plunger. Leave **Include nudge in Save all** checked to set up nudging too. Choose **Save buttons only** if you already have analog controls you want to keep.
 6. For 10.9, follow the instructions for your edition above and save your desired mappings after installation. Open **Automatic alignment**, browse to the exact `VPinballX_BGFX64.exe` you use, and choose **Install or refresh**. This installs the VPX plugin and updates your standard VPX profile. DockAlign backs up the profile before changing it.
@@ -149,7 +149,7 @@ only before aligning. On the verified Windows x64 standalone 10.9 build
 7267, align each table once, adjust X, Y or Z and close the game normally.
 Return to the wheel and start the next table. Align again when you revisit
 a table to apply its saved position. The wheel and cabinet preview keep
-their own settings. All tables updates shared defaults instead. Existing
+their own settings. Cabinet defaults updates the shared position. Existing
 table overrides still take priority.
 
 With saving Off, review the change in DockAlign before opening another
@@ -168,23 +168,76 @@ if a save is skipped.
 ## VR cabinet preview
 
 On Windows x64 standalone VPX 10.9 BGFX build 7267 with D3D11, select
-the purple X-Arcade Arcade2TV-XR profile. In VR wheel, leave one-press
-alignment and Show my cabinet enabled. Dock both controllers, hold them
-steady and press alignment in the games list. Look down to see the
-24 by 17 inch cabinet. Mapped menu actions appear above the buttons.
+the purple X-Arcade Arcade2TV-XR profile. **Always show X-Arcade in the
+VR games list** is on by default. Look down when the list opens to see
+the 24 by 17 inch controller. It starts below and in front of your
+headset and stays in place as you look around. With one-press wheel
+alignment enabled, dock both controllers and press alignment to match
+the physical controller. Mapped menu actions appear above the buttons.
+The mint DockAlign label marks the alignment button.
 DockAlign reads normal VPX bindings and keeps exported labels as a fallback.
 Check your device selection if multiple controllers share a layout.
 
 Use Cabinet trim to move or turn the model independently of wheel size
 and table alignment. Save both dialogs. You can also toggle visibility
 in VPX under Settings → Plugins → DockAlign. The model hides in play.
-Align again after a tracking reset or new VR session. Generic cabinets
-and VPX 10.8.1 keep their existing alignment without this model.
+Generic cabinet profiles and VPX 10.8.1 skip the model.
+
+### Games list buttons on the purple X-Arcade
+
+L2 (top middle on the left) shows the in-game controls on the model.
+Press it again for menu labels. This is a reference for the VPX bindings.
+The wheel still responds normally. Table scripts can give buttons extra uses.
+R7 (bottom left on the right bank) selects a different random table in the
+current filtered list. Press Play when ready. With one game there is no change.
+R3 and R6 have no DockAlign shortcuts.
+
+Leave L2 and R7 unassigned in VPX for these shortcuts. If an older setup
+still has Coin 1 on R7, remove just that assignment and keep TL for Coin 1.
+The shortcuts require the refreshed DockAlign plugin, a readable 10.9 input
+profile and separate signals for these buttons. Existing bindings take priority.
+The controls editor shows table assignments, so those two can say Unassigned.
+
+Press a physical button to see its cap depress and turn amber. Release it
+to see it spring back. Linked positions move together because they send
+the same signal. The right stick follows its left and right inputs.
+These are guides to the physical controls. Pointing at the model does
+not press a button.
+
+### Returning from a table in 1.11.0
+
+The controller model sits half an inch (1.27 cm) closer to you than its original position. The same offset applies when the list opens, when you align it and when you return from a table. It never accumulates. Wheel placement, height and saved settings stay unchanged.
+
+On standalone 7267, enable one-press alignment. Dock both controllers
+and align the games list once. Launch a table from that list. Align the
+table as usual. When you close the table, look at the list for a moment.
+DockAlign asks VPX to place the list at the last aligned dock and brings
+the model back there too. Wheel height, size and cabinet trim still apply.
+Later manual panel nudges are not recorded. A fresh wheel alignment
+replaces the remembered position. Table positions stay separate.
+
+DockAlign keeps the last dock through the tracking notices VPX can send
+as the menu starts. It assumes the physical room stayed in place during
+the switch. If you moved or recentered during loading, align again.
+
+With room-scale STAGE tracking, the controllers can be asleep on return.
+With LOCAL tracking, wake and dock both controllers. Automatic placement
+requires both grips to settle within 4 cm of their earlier positions.
+If the room moved, tracking reset, or either object looks wrong, align
+the list again. Some runtimes can shift the room without reporting it.
+Closing VPX clears the remembered dock. A separately reopened player
+needs its own first alignment. Native two-press positioning stays manual.
+
+For troubleshooting, check settings/alignment.log for "Requesting saved
+wheel placement" and "Restored games list". The latter means VPX read
+the pair of positions. Check placement and pointer accuracy in the headset.
 
 The preview uses a separate stereo layer. Check physical fit, readability,
 menu overlap and frame rate in your headset before relying on it.
 
 ![Simulated left eye with sample menu bindings](images/vr-cabinet.png)
+
+![The same model showing in-game bindings](images/game-controls.png)
 
 ![VR wheel settings](images/wheel.png)
 
@@ -209,7 +262,7 @@ Choose **Cabinet defaults** or **Current table only**, then click **Keep positio
 
 DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Your chosen percentage stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
 
-To undo a change, restore the previous measurements in **Table profile** or use **Save alignment** for cabinet defaults. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
+To undo a change, restore the previous measurements in **Table profile** or use **Save cabinet defaults** for cabinet defaults. Each capture also backs up the previous measurements in `settings/before-alignment-*.txt`.
 
 
 ## Fine-tune the fit
@@ -220,16 +273,16 @@ Cabinet defaults apply wherever a table has no position override. The defaults f
 | --- | ---: | --- |
 | Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
-| Table away | −25 cm | Moves the table farther from you |
-| Raise player | −3 cm | Makes you feel taller by lowering the table |
+| Table away | −32 cm | Moves the table farther from you |
+| Raise player | −6 cm | Makes you feel taller by lowering the table |
 
 At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
 
-To resize every table proportionally, change **Table scale (%)**, click **Save alignment** and align again. Try 95 for smaller or 105 for larger. Return to 100 for native size. The percentage is shared and accepts 10 to 200. Position auto-save leaves it alone.
+To resize every table proportionally, change **Table scale (%)**, click **Save cabinet defaults** and align again. Try 95 for smaller or 105 for larger. Return to 100 for native size. The percentage is shared and accepts 10 to 200. Position auto-save leaves it alone.
 
 With a direct VPX launch, the previous VPX size may appear until you align. **Save and play in VR** also sets the initial width in the private table profile. DockAlign reads the saved playfield bounds, adds the same 2.25 inches of cabinet allowance as VPX and applies your percentage. It leaves the table file untouched. If the saved bounds are unavailable, alignment stops and records the problem in settings/alignment.log. Save editor changes and reload before aligning. Use the standard VPX profiles or the supported INI arguments. If you change the VPX controller width ratio during play, save and reload before aligning.
 
-If the virtual buttons are 4 cm too far away, subtract 4 from **Table away**. If the playfield feels too high, increase **Raise player**. Choose **Save alignment**, return to the table, and tap alignment again. You can make these adjustments while a table is running.
+If the virtual buttons are 4 cm too far away, subtract 4 from **Table away**. If the playfield feels too high, increase **Raise player**. Choose **Save cabinet defaults**, return to the table, and tap alignment again. You can make these adjustments while a table is running. For a table with its own saved position, use **Table profile** to edit that position.
 
 ## Table profiles
 
@@ -241,9 +294,9 @@ Choose **Auto-save position** before aligning.
 
 - **Off** lets you review the change before opening another table. Choose a destination and click **Keep position** if you want it.
 - **Current table only** saves right, away and player height for the table running in VPX. Other tables keep their positions.
-- **All tables** updates the cabinet defaults for the axes you changed. Existing table overrides still take priority.
+- **Cabinet defaults** updates the shared position for the axes you changed. Tables with saved positions keep their own values.
 
-Upgrading keeps your previous choice. A checked auto-save box becomes **All tables**. An unchecked box stays **Off**. To keep adjustments separate, select **Current table only** before your next alignment.
+Upgrading keeps your previous choice. The former **All tables** mode is now named **Cabinet defaults**. To keep adjustments separate, select **Current table only** before your next alignment.
 
 Launch the table, wait until it appears in VR, wake and dock both controllers, then immediately press alignment. Adjust position without aligning again. Close the table on standalone 7267 or exit VPX on other builds. DockAlign skips a table-only save if it cannot identify the table.
 
@@ -259,7 +312,9 @@ Choose a table on the main window and open **Table profile**. Select a group, ch
 
 Reopen the VR table after changing input settings. The live graphs in **Controls and nudge** preview cabinet settings. Button assignments, physical axis calibration and table scale stay shared. Clear one group to inherit its defaults, or choose **Use all cabinet defaults** and save to clear all three groups.
 
-The main position fields and **Save alignment** always edit cabinet defaults. Check the summary below the selected table for overrides. Direct VPX and frontend launches use the running table's path when the automatic plugin identifies it. Moving or renaming a table gives it a new profile. Two files with the same name in different folders stay independent.
+The main position fields and **Save cabinet defaults** edit the shared position. A saved table position stores right, away and height together, even if you adjusted one axis. The main screen counts saved positions and shows the selected table's overrides. Direct VPX and frontend launches use the running table's path when the automatic plugin identifies it. Moving or renaming a table gives it a new profile. Two files with the same name in different folders stay independent.
+
+To return all tables to the cabinet position, close VPX, check the cabinet defaults, and choose **Reset all table positions**. Confirm the count and align again when you play. The reset clears pending position adjustments and archives saved table positions under `settings/position-backups`. To recover a position, close VPX and DockAlign and copy its `.position` file from that backup into `settings`. Resetting one table is available under **Table profile → Position → Reset to global alignment**.
 
 ### Recent tables and favorites
 
@@ -286,7 +341,9 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 | R2 | Launch ball |
 | Right stick left / right | Exit game / toggle coin door |
 | R5 / R8 | Coin-door volume up / down on supported ROMs |
-| L2, R3, R6, R7 | Unassigned |
+| L2 | Show in-game controls on the wheel |
+| R7 | Select a random table on the wheel |
+| R3, R6 | Unassigned |
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
 

@@ -66,7 +66,7 @@ sealed partial class DockAlign {
     }
     static CabinetBackup Snapshot(string directPath){
         var b=new CabinetBackup{
-            Position=File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-25,-3},
+            Position=SavedOrDefaultPosition(),
             Scale=ScalePercent(Data),AutoSave=AutoMode()==2,TableSave=AutoMode()==1,Tables=new Dictionary<string,string>(),
             Sounds=ReadCues(SoundSettings).Select(i=>CueKeys[i]).ToArray(),
             Filters=FilterValues(),CabinetMode=GenericMode?"generic":"xr",

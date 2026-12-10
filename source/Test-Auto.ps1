@@ -52,7 +52,6 @@ if($Standalone109){
     $p.EnvironmentVariables.Remove('TEST_CABINET_D3D11')
     $p.EnvironmentVariables.Remove('TEST_PREF_DIR')
     if($CabinetOverlay){
-        '1' | Set-Content -Encoding ascii "$dir\settings\wheel-cabinet.txt"
         New-Item -ItemType Directory "$dir\settings\10.9" -Force | Out-Null
         'SDLJoy_separate_plunger' | Set-Content -Encoding ascii "$dir\settings\10.9\SDLJoy_0300fa665e0400008e02000000000000_1.preset"
         'start=7' | Set-Content -Encoding ascii "$dir\settings\10.9\arcade2tv-xr-purple-v1-SDLJoy_0300fa665e0400008e02000000000000_1.inputs"
@@ -62,7 +61,16 @@ if($Standalone109){
             '[Input]'
             'Devices = SDLJoy_0300fa665e0400008e02000000000000_1'
             'Mapping.Start = SDLJoy_0300fa665e0400008e02000000000000_1;7'
-            'Mapping.LaunchBall = SDLJoy_0300fa665e0400008e02000000000000_1;256'
+            'Mapping.LaunchBall = SDLJoy_0300fa665e0400008e02000000000000_1;258'
+            'Mapping.UIUp = SDLJoy_0300fa665e0400008e02000000000000_1;2'
+            'Mapping.UIDown = SDLJoy_0300fa665e0400008e02000000000000_1;6'
+            'Mapping.InGameUI = SDLJoy_0300fa665e0400008e02000000000000_1;517;o;0.5'
+            'Mapping.ExitGame = SDLJoy_0300fa665e0400008e02000000000000_1;515;x;-0.5'
+            'Mapping.CoinDoor = SDLJoy_0300fa665e0400008e02000000000000_1;515;o;0.5'
+            'Mapping.VRUp = SDLJoy_0300fa665e0400008e02000000000000_1;0'
+            'Mapping.VRDown = SDLJoy_0300fa665e0400008e02000000000000_1;514;o;0.5'
+            'Mapping.Service2 = SDLJoy_0300fa665e0400008e02000000000000_1;257'
+            'Mapping.Service3 = SDLJoy_0300fa665e0400008e02000000000000_1;259'
             'Mapping.Credit1 = SDLJoy_0300fa665e0400008e02000000000000_1;10'
             'Mapping.LeftFlipper = SDLJoy_0300fa665e0400008e02000000000000_1;4'
             'Mapping.RightFlipper = SDLJoy_0300fa665e0400008e02000000000000_1;5'
@@ -95,6 +103,11 @@ $proc=[Diagnostics.Process]::Start($p)
 if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Timeout'}
 if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
+if($CabinetOverlay){
+    $pixels=0..3 | ForEach-Object {(Get-FileHash "$dir/panel-$_.bmp").Hash}
+    if($pixels[0] -eq $pixels[1] -or $pixels[0] -ne $pixels[2] -or $pixels[0] -eq $pixels[3]){throw 'Button press, release or game labels missing in stereo readback'}
+    'PASS rendered press, exact release and changed game labels'
+}
 if($BackToBack){
     $log=Get-Content "$dir\settings\alignment.log" -Raw
     $saved=@(Get-ChildItem "$dir\settings\before-alignment-*.receipt").Count

@@ -19,6 +19,9 @@ sealed partial class DockAlign {
         return File.ReadAllText(file).Split((char[])null,StringSplitOptions.RemoveEmptyEntries)
             .Select((s,i)=>Num(s)*DisplayCentimetresPerMetre(i)).ToArray();
     }
+    static decimal[] SavedOrDefaultPosition(){
+        return File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-32,-6};
+    }
     static string Summary(decimal[] from,decimal[] to){
         return String.Join("\n",Enumerable.Range(1,3).Where(i=>from[i]!=to[i])
             .Select(i=>PositionNames[i]+"     "+Cm(from[i])+"   →   "+Cm(to[i])));
@@ -305,7 +308,7 @@ sealed partial class DockAlign {
     readonly ComboBox keepScope=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
     long offeredToken;
     int offeredMode=-1;
-    static readonly string[] Modes={"Off","Current table only","All tables"};
+    static readonly string[] Modes={"Off","Current table only","Cabinet defaults"};
     static int AutoMode(out long enabled){
         enabled=0;
         if(!File.Exists(AutoPath))return 0;
@@ -349,24 +352,33 @@ sealed partial class DockAlign {
     void SetupCapture(ToolTip tips){
         displayed=Fields();
         positionNote.UseMnemonic=false;positionNote.AutoEllipsis=true;
-        Add(new Label(),"Auto-save position",24,439,273,26);
-        autoSave.SetBounds(302,435,262,30);
+        const string autoSaveHelp="Choose a mode before aligning. Make your final adjustments in VPX after the last DockAlign lock.\n\n"+
+            "Off lets you review and save the changes yourself.\n"+
+            "Current table only saves a position for the table you are playing.\n"+
+            "Cabinet defaults updates the shared position. Saved table positions still take priority.\n\n"+
+            "VPX 10.9 standalone build 7267 saves when you quit the table.\n"+
+            "Other supported builds save when you exit VPX.";
+        var autoSaveLabel=new Label{AccessibleDescription=autoSaveHelp};
+        Add(autoSaveLabel,"Auto-save position",24,459,273,26);
+        autoSave.SetBounds(302,455,262,30);
         autoSave.AccessibleName="Auto-save position";
+        autoSave.AccessibleDescription=autoSaveHelp;
         autoSave.Items.AddRange(Modes);autoSave.SelectedIndex=AutoMode();Controls.Add(autoSave);
-        tips.SetToolTip(autoSave,"Standalone 10.9 build 7267 saves at table close. Other builds save on VPX exit. Applies after your next alignment. Off lets you review changes. Current table only saves changes for the table running in VPX. All tables updates cabinet defaults. Existing table overrides still take priority. Scale stays shared.");
+        tips.SetToolTip(autoSaveLabel,autoSaveHelp);
+        tips.SetToolTip(autoSave,autoSaveHelp);
         autoSave.SelectionChangeCommitted+=(s,e)=>{
             Try(()=>{SetMode(autoSave.SelectedIndex);
                 Say(new[]{"Review changes here after closing the table. Other builds require exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority."}[autoSave.SelectedIndex]);});
             autoSave.SelectedIndex=AutoMode();
             ReviewPosition();
         };
-        keepScope.SetBounds(390,473,174,28);keepScope.AccessibleName="Keep position for";
+        keepScope.SetBounds(390,493,174,28);keepScope.AccessibleName="Keep position for";
         keepScope.Items.AddRange(new[]{"Cabinet defaults","Current table only"});Controls.Add(keepScope);
         tips.SetToolTip(keepScope,"Current table means the table named beside the captured changes. Cabinet defaults affect tables without a position override.");
-        Add(positionNote,"",24,468,540,88);
+        Add(positionNote,"",24,488,540,82);
         positionNote.Padding=new Padding(10,0,10,0);
         positionNote.BackColor=Tint; positionNote.ForeColor=Teal;
-        Add(keepPosition,"Keep position",390,508,174,36);
+        Add(keepPosition,"Keep position",390,528,174,36);
         keepPosition.Click+=(s,e)=>Try(KeepPosition);
         Activated+=(s,e)=>ReviewPosition();
         // Watch only the small receipt and lock timestamps. Do not reopen the table on each tick.
@@ -384,7 +396,7 @@ sealed partial class DockAlign {
         positionNote.Width=keepPosition.Right-positionNote.Left;
         string guide="Align once and adjust X, Y or Z. Close the table without recentering. Standalone 10.9 build 7267 can save between games. Otherwise exit VPX.";
         try{
-            Sync();RefreshTable();
+            RefreshPositionCount();Sync();RefreshTable();
             if(!File.Exists(LockPath)){positionNote.Text=guide;return;}
             var h=Alignment.Load();
             if(File.Exists(h.Backup)){

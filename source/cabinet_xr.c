@@ -105,8 +105,8 @@ static const ControlDef kControls[CTRL_COUNT] = {
     {"r31",    L"R7",  L"", KIND_TOP_BUTTON,  0.171f,  0.160f,  0.0f,   0.030f, -0.006f, -0.012f},
     {"r32",    L"R8",  L"", KIND_TOP_BUTTON,  0.210f,  0.160f,  0.0f,   0.030f,  0.008f, -0.012f},
     // Right stick left/right navigation actions
-    {"stickL", L"\x2190 Stick", L"", KIND_STICK_LEFT,  0.138f, 0.116f, 0.0f, 0.088f, -0.042f, -0.012f},
-    {"stickR", L"Stick \x2192", L"", KIND_STICK_RIGHT, 0.138f, 0.116f, 0.0f, 0.068f,  0.025f, -0.026f},
+    {"stickL", L"\x2190", L"", KIND_STICK_LEFT,  0.138f, 0.116f, 0.0f, 0.088f, -0.042f, -0.012f},
+    {"stickR", L"\x2192", L"", KIND_STICK_RIGHT, 0.138f, 0.116f, 0.0f, 0.068f,  0.025f, -0.026f},
 };
 
 static const char *const kDefaultPurpleSignals[CTRL_COUNT] = {
@@ -234,6 +234,27 @@ static char *trimSpan(char *s) {
     while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n'))
         s[--len] = 0;
     return s;
+}
+
+static bool gameLabels;
+static float travel[CTRL_COUNT];
+static ULONGLONG lastTravel;
+static const wchar_t *gameLabel(const char *action){
+    static const struct {const char *action;const wchar_t *label;} names[]={
+        {"LeftFlipper",L"L Flip"},{"RightFlipper",L"R Flip"},{"LeftMagna",L"L Magna"},{"RightMagna",L"R Magna"},
+        {"Start",L"Start"},{"LaunchBall",L"Launch"},{"Credit1",L"Coin 1"},{"Credit2",L"Coin 2"},
+        {"Credit3",L"Coin 3"},{"Credit4",L"Coin 4"},{"CoinDoor",L"Coin door"},{"Service2",L"ROM Vol -"},
+        {"Service3",L"ROM Vol +"},{"VRUp",L"Height +"},{"VRDown",L"Height -"},{"VRCenter",L"VR View"},
+        {"VRControllerCalibration",L"DockAlign"},{"InGameUI",L"Tweak"},{"ExitGame",L"Exit game"},
+        {"VolumeUp",L"Volume +"},{"VolumeDown",L"Volume -"},{"ShowRules",L"Rules"},{"Pause",L"Pause"},
+        {"ExtraBall",L"Extra ball"},{"Lockbar",L"Lockbar"},{"LeftNudge",L"Nudge L"},{"RightNudge",L"Nudge R"},
+        {"CenterNudge",L"Nudge"},{"Tilt",L"Tilt"},{"SlamTilt",L"Slam tilt"},{"Reset",L"Reset"},
+        {"PerfOverlay",L"Stats"},{"ToggleStereo",L"Stereo"},{"VRFront",L"VR front"},{"VRBack",L"VR back"}
+    };
+    for(size_t i=0;i<sizeof names/sizeof *names;i++)if(!_stricmp(action,names[i].action))return names[i].label;
+    if(!_strnicmp(action,"UI",2) || strstr(action,"StagedFlipper") || strchr(action,'.'))return NULL;
+    static wchar_t other[64];
+    return MultiByteToWideChar(CP_UTF8,0,action,-1,other,64)>0?other:NULL;
 }
 
 static const wchar_t *wheelLabelForAction(const char *action) {
@@ -403,8 +424,8 @@ static bool resolveLabelsFromIni(void) {
     char line[4096];
     bool inInput = false, sawInput = false;
     char devLine[2048] = {0};
-    static char mapLines[32][4096];
-    char mapActions[32][64];
+    static char mapLines[160][4096];
+    char mapActions[160][64];
     int mapCount = 0;
     while (fgets(line, sizeof line, f)) {
         char *s = trimSpan(line);
@@ -422,9 +443,9 @@ static bool resolveLabelsFromIni(void) {
         char *v = trimSpan(eq + 1);
         if (!_stricmp(k, "Devices")) {
             strncpy(devLine, v, sizeof devLine - 1);
-        } else if (!_strnicmp(k, "Mapping.", 8) && mapCount < 32) {
+        } else if (!_strnicmp(k, "Mapping.", 8) && mapCount < 160) {
             const char *act = k + 8;
-            if (wheelLabelForAction(act)) {
+            {
                 strncpy(mapActions[mapCount], act, 63);
                 mapActions[mapCount][63] = 0;
                 strncpy(mapLines[mapCount], v, 4095);
@@ -488,10 +509,10 @@ static bool resolveLabelsFromIni(void) {
     }
 
     for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
+    bool occupied[CTRL_COUNT]={0};
     size_t devLen = strlen(devId);
     for (int m = 0; m < mapCount; m++) {
-        const wchar_t *wLabel = wheelLabelForAction(mapActions[m]);
-        if (!wLabel) continue;
+        const wchar_t *wLabel = gameLabels?gameLabel(mapActions[m]):wheelLabelForAction(mapActions[m]);
         char copy[4096];
         strncpy(copy, mapLines[m], sizeof copy - 1);
         copy[sizeof copy - 1] = 0;
@@ -502,12 +523,28 @@ static bool resolveLabelsFromIni(void) {
                 const char *iniSig = t + devLen + 1;
                 for (int i = 0; i < CTRL_COUNT; i++) {
                     if (signalMatches(sigs[i], iniSig)) {
+                        occupied[i]=true;
                         appendWheelLabel(g_ctrlLabels[i], 64, wLabel);
                     }
                 }
             }
             tok = strtok(NULL, "|");
         }
+    }
+    if(GetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL,0)){
+        unsigned available=0;
+        for(int i=0;i<CTRL_COUNT;i++){
+            if((i!=5 && i!=18) || occupied[i] || !sigs[i][0])continue;
+            bool shared=false;
+            for(int j=0;j<CTRL_COUNT;j++)if(i!=j && signalMatches(sigs[i],sigs[j]))shared=true;
+            if(shared || !strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))continue;
+            available|=1u<<i;
+            wcscpy(g_ctrlLabels[i],i==5?(gameLabels?L"Show menu / controls":L"Show in-game / controls"):L"Random");
+        }
+        char config[2048];
+        snprintf(config,sizeof config,"%s|%u",devId,available);
+        for(int i=0;i<CTRL_COUNT;i++){strcat(config,"|");strcat(config,sigs[i][0]?sigs[i]:"-");}
+        SetEnvironmentVariableA("DOCKALIGN_PANEL",config);
     }
     return true;
 }
@@ -519,6 +556,7 @@ static void reloadLabelsOnly(void) {
     for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
 
     if (!resolveLabelsFromIni()) {
+        SetEnvironmentVariableA("DOCKALIGN_PANEL",NULL);
         // Fallback to exported settings/wheel-labels.txt when INI/device is absent.
         wchar_t lblFile[32768];
         siblingFile(lblFile, g_profilePath, L"wheel-labels.txt");
@@ -554,6 +592,8 @@ void cabinetXrReloadConfig(void) {
     CabinetSettings next = {0};
     next.enabled = true;
     g_genericCabinet = false;
+    gameLabels=false;memset(travel,0,sizeof travel);lastTravel=0;
+    SetEnvironmentVariableA("DOCKALIGN_PANEL",NULL);
     for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
 
     if (!g_profilePath[0]) {
@@ -619,6 +659,18 @@ void cabinetXrSyncEnvFlag(void) {
             g_settings.enabled = en;
             g_meshDirty = true;
         }
+    }
+    char keys[32]={0};unsigned mask=0;int labels=0;
+    DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
+    if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
+    if(gameLabels!=(labels!=0)){gameLabels=labels!=0;reloadLabelsOnly();}
+    ULONGLONG now=GetTickCount64();
+    float dt=lastTravel?(float)(now-lastTravel):16.f;
+    lastTravel=now;
+    for(int i=0;i<CTRL_COUNT;i++){
+        float old=travel[i];
+        travel[i]=(mask&(1u<<i))?fminf(1.f,old+dt/42.f):fmaxf(0.f,old-dt/70.f);
+        if(old!=travel[i])g_meshDirty=true;
     }
     if (g_settings.enabled && g_iniWatch != INVALID_HANDLE_VALUE &&
         WaitForSingleObject(g_iniWatch, 0) == WAIT_OBJECT_0) {
@@ -752,6 +804,15 @@ void cabinetXrResetAll(void) {
 }
 
 static void drawOutlinedText(HDC dc, const wchar_t *text, RECT rc, COLORREF fg) {
+    // Fit long live mappings without cutting off the action at the atlas edge.
+    HFONT original=(HFONT)GetCurrentObject(dc,OBJ_FONT),fit=NULL;
+    LOGFONTW font;SIZE extent;
+    if(GetObjectW(original,sizeof font,&font) && GetTextExtentPoint32W(dc,text,(int)wcslen(text),&extent)
+       && extent.cx>rc.right-rc.left-4){
+        font.lfHeight=MulDiv(font.lfHeight,rc.right-rc.left-4,extent.cx);
+        fit=CreateFontIndirectW(&font);
+        if(fit)SelectObject(dc,fit);
+    }
     SetTextColor(dc, RGB(0, 0, 0));
     const int offs[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
     for (int i = 0; i < 4; i++) {
@@ -761,6 +822,7 @@ static void drawOutlinedText(HDC dc, const wchar_t *text, RECT rc, COLORREF fg) 
     }
     SetTextColor(dc, fg);
     DrawTextW(dc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if(fit){SelectObject(dc,original);DeleteObject(fit);}
 }
 
 static bool rebuildLabelAtlas(void) {
@@ -797,6 +859,7 @@ static bool rebuildLabelAtlas(void) {
                                   DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS,
                                   ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     SetBkMode(memDc, TRANSPARENT);
+    const COLORREF alignmentText = RGB(137, 255, 213);
 
     // Slots 0..CTRL_COUNT-1: button/stick labels. Slot CTRL_COUNT (22): "10 cm" bar label.
     for (int s = 0; s <= CTRL_COUNT; s++) {
@@ -807,11 +870,16 @@ static bool rebuildLabelAtlas(void) {
 
         bool isBar = (s == CTRL_COUNT);
         bool active = isBar || (g_ctrlLabels[s][0] != 0);
+        bool isAlignment = !isBar && wcsstr(g_ctrlLabels[s], L"DockAlign") != NULL;
 
         uint8_t bgR = active ? 20 : 18, bgG = active ? 28 : 24, bgB = active ? 46 : 36;
         uint8_t bdR = isBar ? 255 : active ? 130 : 62;
         uint8_t bdG = isBar ? 210 : active ? 84  : 75;
         uint8_t bdB = isBar ? 30  : active ? 215 : 98;
+        if (isAlignment) {
+            bgR = 12; bgG = 37; bgB = 33;
+            bdR = 54; bdG = 232; bdB = 181;
+        }
         uint8_t alpha = active ? 240 : 175;
 
         int padX = active ? 4 : 44;
@@ -859,12 +927,12 @@ static bool rebuildLabelAtlas(void) {
                 SelectObject(memDc, fontSmall);
                 RECT r1 = {x0 + 8, y0 + 8, x0 + ATLAS_SLOT_W - 8, y0 + 42};
                 RECT r2 = {x0 + 8, y0 + 40, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 8};
-                drawOutlinedText(memDc, line1, r1, RGB(255, 215, 70));
-                drawOutlinedText(memDc, line2, r2, RGB(240, 246, 255));
+                drawOutlinedText(memDc, line1, r1, isAlignment && wcsstr(line1, L"DockAlign") ? alignmentText : RGB(255, 215, 70));
+                drawOutlinedText(memDc, line2, r2, isAlignment && wcsstr(line2, L"DockAlign") ? alignmentText : RGB(240, 246, 255));
             } else {
                 SelectObject(memDc, fontBig);
                 RECT rc = {x0 + 8, y0 + 6, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 6};
-                drawOutlinedText(memDc, line1, rc, RGB(248, 250, 255));
+                drawOutlinedText(memDc, line1, rc, isAlignment ? alignmentText : RGB(248, 250, 255));
             }
         }
     }
@@ -1207,6 +1275,27 @@ void cabinetXrOnDestroyInstance(XrInstance instance) {
 static XrVector3f vAdd(XrVector3f a, XrVector3f b) { return (XrVector3f){a.x + b.x, a.y + b.y, a.z + b.z}; }
 static XrVector3f vScale(XrVector3f a, float s) { return (XrVector3f){a.x * s, a.y * s, a.z * s}; }
 
+static bool placeCabinetPreview(void) {
+    XrVector3f center = vScale(vAdd(g_views[0].pose.position, g_views[1].pose.position), 0.5f);
+    if (!isfinite(center.x) || !isfinite(center.y) || !isfinite(center.z)) return false;
+
+    // Project the headset's right axis onto the floor so looking up or down leaves the model level.
+    XrQuaternionf q = g_views[0].pose.orientation;
+    XrVector3f right = {1.f - 2.f * (q.y * q.y + q.z * q.z), 0.f, 2.f * (q.x * q.z - q.w * q.y)};
+    float length = hypotf(right.x, right.z);
+    right = isfinite(length) && length > 0.001f ? vScale(right, 1.f / length) : (XrVector3f){1.f, 0.f, 0.f};
+
+    CabinetAnchor preview = {0};
+    preview.valid = true;
+    preview.space = g_viewSpace;
+    preview.axisX = right;
+    preview.axisU = (XrVector3f){0.f, 1.f, 0.f};
+    preview.axisF = (XrVector3f){right.z, 0.f, -right.x};
+    preview.midpoint = cabinetPreviewPosition(center,preview.axisF);
+    cabinetXrSetAnchor(&preview);
+    return true;
+}
+
 static void trimmedBasis(XrVector3f *outOrigin, XrVector3f *outX, XrVector3f *outU, XrVector3f *outF) {
     float yawRad = (float)(g_settings.trimYawDeg * 3.14159265358979323846 / 180.0);
     float c = cosf(yawRad), s = sinf(yawRad);
@@ -1456,8 +1545,10 @@ static void rebuildGeometryCache(void) {
     }
 
     // 4. Subtle left & right sensor lock LED pips at raw captured grip poses.
-    pushBoxWorld(&mb, g_anchor.left,  g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.14f, 0.88f, 0.62f, 0.95f);
-    pushBoxWorld(&mb, g_anchor.right, g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.98f, 0.50f, 0.24f, 0.95f);
+    if (g_anchor.fromControllers) {
+        pushBoxWorld(&mb, g_anchor.left,  g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.14f, 0.88f, 0.62f, 0.95f);
+        pushBoxWorld(&mb, g_anchor.right, g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.98f, 0.50f, 0.24f, 0.95f);
+    }
 
     // 5. Trackball (center dome) + 2 Joysticks + Front-right plunger landmark.
     {
@@ -1478,10 +1569,13 @@ static void rebuildGeometryCache(void) {
             // Dust washer on sloped surface
             pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.024f, 0.002f, 10,
                          0.08f, 0.09f, 0.11f, 0.06f, 0.07f, 0.09f, 1.0f);
-            // Vertical shaft + red ball top
-            pushCylinder(&mb, base, tu, tx, tf, 0.0045f, 0.046f, 8,
+            // The two labeled right-stick directions share one physical stick.
+            float tilt=i?0.30f*(travel[21]-travel[20]):0.f;
+            XrVector3f shaft=vAdd(vScale(tu,cosf(tilt)),vScale(tx,sinf(tilt)));
+            XrVector3f across=vAdd(vScale(tx,cosf(tilt)),vScale(tu,-sinf(tilt)));
+            pushCylinder(&mb, base, shaft, across, tf, 0.0045f, 0.046f, 8,
                          0.75f, 0.78f, 0.84f, 0.65f, 0.68f, 0.74f, 1.0f);
-            pushSphere(&mb, vAdd(base, vScale(tu, 0.056f)), tx, tu, tf,
+            pushSphere(&mb, vAdd(base, vScale(shaft, 0.056f)), tx, tu, tf,
                        0.0175f, 10, 6, 0.90f, 0.12f, 0.16f, 1.0f);
         }
 
@@ -1508,19 +1602,23 @@ static void rebuildGeometryCache(void) {
             float rTop = menuBtn ? 0.14f : active ? 0.92f : 0.42f;
             float gTop = menuBtn ? 0.16f : active ? 0.16f : 0.14f;
             float bTop = menuBtn ? 0.20f : active ? 0.22f : 0.18f;
+            // Keep the bezel and label fixed. The cap sinks along the deck normal.
+            float press=travel[i];
+            rTop+=press*(1.f-rTop);gTop+=press*(.58f-gTop);bTop+=press*(.13f-bTop);
             // Bezel + plunger cap
             pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.0155f, 0.004f, 10,
                          rTop * 0.7f, gTop * 0.7f, bTop * 0.7f, 0.12f, 0.12f, 0.16f, 1.0f);
             pushCylinder(&mb, vAdd(base, vScale(deckNorm, 0.004f)), deckNorm, deckTanX, deckTanF,
-                         0.0120f, 0.005f, 10, rTop, gTop, bTop, rTop * 0.75f, gTop * 0.75f, bTop * 0.75f, 1.0f);
+                         0.0120f, 0.005f-0.004f*press, 10, rTop, gTop, bTop, rTop * 0.75f, gTop * 0.75f, bTop * 0.75f, 1.0f);
             capPos = vAdd(base, vScale(deckNorm, 0.009f));
         } else if (c->kind == KIND_SIDE_LEFT || c->kind == KIND_SIDE_RIGHT) {
             float dirSign = (c->kind == KIND_SIDE_LEFT) ? -1.f : 1.f;
             XrVector3f wallBase = localToWorld(c->x, c->ySide, c->sOrZ);
             XrVector3f outAxis = vScale(tx, dirSign);
-            pushCylinder(&mb, wallBase, outAxis, tf, tu, 0.0165f, 0.008f, 10,
-                         active ? 0.96f : 0.62f, active ? 0.98f : 0.64f, active ? 1.00f : 0.68f,
-                         0.68f, 0.70f, 0.74f, 1.0f);
+            float press=travel[i],shade=active?.96f:.62f;
+            pushCylinder(&mb,wallBase,outAxis,tf,tu,.0165f,.002f,10,.2f,.21f,.25f,.12f,.13f,.17f,1.f);
+            pushCylinder(&mb,vAdd(wallBase,vScale(outAxis,.002f)),outAxis,tf,tu,.014f,.006f-.005f*press,10,
+                         shade+(1.f-shade)*press,shade+(.58f-shade)*press,shade+(.13f-shade)*press,.68f,.70f,.74f,1.f);
             capPos = vAdd(wallBase, vScale(outAxis, 0.008f));
         } else {
             // Right-stick directional actions attach near the red ball top.
@@ -1532,12 +1630,23 @@ static void rebuildGeometryCache(void) {
         XrVector3f lblPos = vAdd(capPos, vScale(tu, c->labelLift));
         lblPos = vAdd(lblPos, vScale(tx, c->labelXOff));
         lblPos = vAdd(lblPos, vScale(tf, c->labelZOff));
+        // Separate the label rows from the moving caps. Keep the same slots
+        // in both views so changing the legend never moves a button's label.
+        if(i>=4 && i<20){
+            int k=(i-4)%8;
+            float bank=i<12?-.157f:.210f;
+            float x=bank+(k<6?(k%3-1)*.090f:(k==6?-.045f:.045f));
+            if(k<3)lblPos=localToWorld(x,.104f,-.121f);
+            else if(k<6)lblPos=localToWorld(x,.070f,-.148f);
+            else lblPos=localToWorld(x,-.040f,-.287f);
+        }else if(i==2 || i==3)lblPos=localToWorld(i==2?-.09f:.09f,.123f,-.074f);
+        else if(i>=20)lblPos=localToWorld(.030f,i==20?.098f:.060f,i==20?-.124f:-.151f);
         labelAnchors[i] = lblPos;
 
         // Show leader stems only for controls bound on the VPX games wheel.
         if (active) {
             XrVector3f stemEnd = vAdd(lblPos, vScale(tu, -0.012f));
-            pushBeamWorld(&mb, capPos, stemEnd, 0.0011f, 0.78f, 0.68f, 0.98f, 0.92f);
+            pushBeamWorld(&mb, capPos, stemEnd, 0.0007f, 0.78f, 0.68f, 0.98f, 0.92f);
         }
     }
 
@@ -1724,12 +1833,13 @@ static bool renderEyeImage(uint32_t imageIndex) {
 const XrFrameEndInfo *cabinetXrPrepareFrame(XrSession session,const XrFrameEndInfo *frameEndInfo,
                            bool shouldRender,bool wheelActive,CabinetFrame *out) {
     if (!frameEndInfo || !shouldRender || !wheelActive || !g_settings.enabled ||
-        session != g_session || !g_anchor.valid || !g_viewsValid || g_viewCount < 2 ||
-        g_viewSpace != g_anchor.space || frameEndInfo->displayTime != g_viewTime ||
+        session != g_session || !g_viewsValid || g_viewCount < 2 ||
+        g_viewSpace == XR_NULL_HANDLE || frameEndInfo->displayTime != g_viewTime ||
         !frameEndInfo->layers || !frameEndInfo->layerCount || frameEndInfo->layerCount >= MAX_LAYERS_OUT)
         return frameEndInfo;
     if (!g_xrReady && !g_sessionInitTried)ensureSessionResources();
     if (!g_d3dReady || !g_xrReady || frameEndInfo->layerCount >= g_maxLayerCount)return frameEndInfo;
+    if ((!g_anchor.valid || g_anchor.space != g_viewSpace) && !placeCabinetPreview()) return frameEndInfo;
 
     // A timed-out image is still acquired. Retry the same wait next frame.
     // Never stall VPX waiting for this optional overlay.

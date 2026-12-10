@@ -4,8 +4,22 @@
 #include <stdint.h>
 #include <openxr/openxr.h>
 
+// Apply once to all model positions, never to measured grips or VPX.
+static inline XrVector3f cabinetDisplayPosition(XrVector3f p,XrVector3f forward){
+    p.x-=0.0127f*forward.x;
+    p.z-=0.0127f*forward.z;
+    return p;
+}
+static inline XrVector3f cabinetPreviewPosition(XrVector3f center,XrVector3f forward){
+    center.x+=0.60f*forward.x;
+    center.z+=0.60f*forward.z;
+    center.y-=0.42f;
+    return cabinetDisplayPosition(center,forward);
+}
+
 typedef struct {
     bool valid;
+    bool fromControllers;
     XrSpace space;
     XrVector3f left;
     XrVector3f right;

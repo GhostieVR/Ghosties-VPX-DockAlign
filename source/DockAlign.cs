@@ -418,35 +418,33 @@ sealed partial class DockAlign : Form {
                 AccessibleName="Extra wheel height in centimetres",Bounds=new Rectangle(336,62,145,30)};
             var size=new NumericUpDown{Name="WheelSize",Minimum=50,Maximum=200,Value=enabled?percent:140,Enabled=enabled,
                 AccessibleName="Wheel size in percent",Bounds=new Rectangle(336,106,145,30)};
-            var cabinet=new CheckBox{Name="WheelCabinet",Text="Show my cabinet in the VR games list (preview)",
-                Checked=cabChecked,Enabled=!GenericMode && enabled,Bounds=new Rectangle(20,150,340,32)};
-            var trimBtn=new Button{Name="WheelCabinetTrim",Text="Cabinet trim...",Enabled=!GenericMode && enabled && cabChecked,
+            var cabinet=new CheckBox{Name="WheelCabinet",Text="Always show X-Arcade in the VR games list",
+                Checked=cabChecked,Enabled=!GenericMode,Bounds=new Rectangle(20,150,340,32)};
+            var trimBtn=new Button{Name="WheelCabinetTrim",Text="Cabinet trim...",Enabled=!GenericMode && cabChecked,
                 Bounds=new Rectangle(366,148,116,32)};
             var returnFrontend=new CheckBox{Name="WheelReturnToFrontend",Text="Reopen the games list after Save and play in VR",
                 Checked=retChecked,Bounds=new Rectangle(20,190,470,32)};
             single.CheckedChanged+=(s,e)=>{
                 height.Enabled=size.Enabled=single.Checked;
-                cabinet.Enabled=!GenericMode && single.Checked;
-                trimBtn.Enabled=!GenericMode && single.Checked && cabinet.Checked;
             };
-            cabinet.CheckedChanged+=(s,e)=>trimBtn.Enabled=!GenericMode && single.Checked && cabinet.Checked;
+            cabinet.CheckedChanged+=(s,e)=>trimBtn.Enabled=!GenericMode && cabinet.Checked;
             trimBtn.Click+=(s,e)=>Try(()=>{if(draftTrim==null)draftTrim=ReadCabinetTrim();EditCabinetTrim(f,draftTrim);});
             var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(362,396,120,36)};
             var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(230,396,120,36)};
             f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
                 new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,290,28)},
                 new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,290,28)},
-                new Label{Text="Start with 36 cm and 140%. Size changes around the center. For VPX’s usual placement, use 0 cm and 100%. Hold both controllers steady when aligning.\n\nCabinet preview requires one-press wheel sync and an Arcade2TV-XR profile. You can also toggle it inside VPX under Settings → Plugins → DockAlign.",Bounds=new Rectangle(22,232,462,152)}});
+                new Label{Text="Start with 36 cm and 140%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts.",Bounds=new Rectangle(22,232,462,152)}});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
             if(f.ShowDialog(this)!=DialogResult.OK)return;
-            if(!GenericMode && Is109(Root) && LinkedTo(Root) && AnyPlayerRunning() && cabChecked!=(single.Checked && cabinet.Checked))
+            if(!GenericMode && Is109(Root) && LinkedTo(Root) && AnyPlayerRunning() && cabChecked!=cabinet.Checked)
                 throw new IOException("Close VPX before changing cabinet visibility here, or use the DockAlign setting inside VPX.");
             Directory.CreateDirectory(Data);
             Write(file,single.Checked?height.Value.ToString("0",Inv)+" "+size.Value.ToString("0",Inv):"native");
             if(!GenericMode){
-                if(draftTrim!=null)SaveCabinetTrim(single.Checked && cabinet.Checked,draftTrim);
-                SetWheelCabinet(single.Checked && cabinet.Checked);
+                if(draftTrim!=null)SaveCabinetTrim(cabinet.Checked,draftTrim);
+                SetWheelCabinet(cabinet.Checked);
             }
             SetWheelReturn(returnFrontend.Checked);
             Say("VR wheel settings saved. Reopen the VPX 10.9 wheel to apply.");
@@ -593,27 +591,26 @@ sealed partial class DockAlign : Form {
         var sounds=new Button();
         Add(sounds,"Alignment sounds...",390,220,174,32);
         sounds.Click+=(s,e)=>Try(EditSounds);
-        Add(new Label{ForeColor=Muted},"Once the table is visible in VR, wake and dock both controllers. Immediately press your alignment button or click the left thumbstick. Keep both docked.",24,256,540,46);
+        Add(new Label{ForeColor=Muted},"Saved table positions take priority over cabinet defaults.",24,256,540,24);
         string[] names={"Table scale (%)","Table right (cm)","Table away (cm)","Raise player (cm)"};
         string[] help={
-            "100% uses the size saved in each table. Try 105% for 5% larger or 95% for 5% smaller. Save alignment and recenter to apply.",
+            "100% uses the size saved in each table. Try 105% for 5% larger or 95% for 5% smaller. Save cabinet defaults and align again to apply.",
             "Increase to move the table right. Decrease to move it left.",
             "Increase to move the table farther away. Decrease to bring it closer.",
             "Positive makes you feel taller by lowering the table. Negative makes you feel shorter. Zero uses the dock height."
         };
         var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000};
         Disposed+=(s,e)=>tips.Dispose();
-        string[] values = File.Exists(Profile) ? File.ReadAllText(Profile).Trim().Split(' ')
-                                               : new[] { "0.65", "0", "-0.25", "0.03" };
+        decimal[] values = SavedOrDefaultPosition();
         for (int i = 0; i < 4; i++) {
-            int x=24+(i%2)*278,y=310+(i/2)*42;
+            int x=24+(i%2)*278,y=286+(i/2)*42;
             var label=new Label();
             Add(label, names[i], x, y + 2, 149, 28);
             var field = new NumericUpDown { Minimum = i == 0 ? 10 : -100, Maximum = i == 0 ? 150 : 100,
                                             DecimalPlaces = 1, Increment = i == 0 ? .1m : .5m,
                                             TextAlign = HorizontalAlignment.Right };
             field.SetBounds(x+151,y,111,30);
-            field.Value = decimal.Parse(values[i], Inv) * DisplayCentimetresPerMetre(i);
+            field.Value = values[i];
             field.AccessibleName=names[i];field.AccessibleDescription=help[i];
             tips.SetToolTip(label,help[i]);tips.SetToolTip(field,help[i]);
             foreach(Control child in field.Controls)tips.SetToolTip(child,help[i]);
@@ -632,48 +629,52 @@ sealed partial class DockAlign : Form {
 
         }
         var save = new Button();
-        Add(save,"Save alignment",390,394,174,38);
+        Add(save,"Save cabinet defaults",390,370,174,38);
         save.Click += (s, e) => Try(() => {
             SaveProfile();
             ReviewPosition();
-            Say("Cabinet defaults saved. Table position overrides still apply. Align again in VPX.");
+            Say("Cabinet defaults saved. Align again in VPX to apply them.");
         });
         var manual=new Button();
-        Add(manual,"Enter VPX offsets...",24,394,174,38);
+        Add(manual,"Enter VPX offsets...",24,370,174,38);
         tips.SetToolTip(manual,"Optional while playing. After exiting VPX, DockAlign checks the last table for you.");
         manual.Click+=(s,e)=>Try(()=>{CaptureCalibration();ReviewPosition();});
         var support=new Button();
-        Add(support,"Status and backups",207,394,174,38);
+        Add(support,"Status and backups",207,370,174,38);
         support.Click+=(s,e)=>{Try(StatusPanel);showState();};
+        Add(positionCount,"",24,414,306,34);
+        Add(resetTablePositions,"Reset all table positions...",346,414,218,34);
+        tips.SetToolTip(resetTablePositions,"Back up and clear every saved table position so all tables use the cabinet position.");
+        resetTablePositions.Click+=(s,e)=>Try(ResetTablePositions);
         SetupCapture(tips);
-        Add(new Label{BackColor=Line},"",24,572,540,1);
-        Add(new Label{Font=heading},"Launch a table",24,588,210,32);
+        Add(new Label{BackColor=Line},"",24,586,540,1);
+        Add(new Label{Font=heading},"Launch a table",24,602,210,32);
         var wheelOptions=new Button();
-        Add(wheelOptions,"VR wheel...",252,584,148,36);
+        Add(wheelOptions,"VR wheel...",252,598,148,36);
         wheelOptions.Click+=(s,e)=>Try(WheelOptions);
         tips.SetToolTip(wheelOptions,"Set the VPX 10.9 games list height, size and one-press controller lock.");
         var random=new Button();
-        Add(random,"Random table",416,584,148,36);
+        Add(random,"Random table",416,598,148,36);
         random.Click+=(s,e)=>Try(RandomTable);
         browse.EnabledChanged+=(s,e)=>random.Enabled=wizard.Enabled=browse.Enabled;
-        Add(browse,"Choose table",24,631,138,36);
+        Add(browse,"Choose table",24,645,138,36);
         browse.Click+=(s,e)=>Try(Pick);
         table.AutoEllipsis=true;table.UseMnemonic=false;
         table.MouseEnter+=(s,e)=>tips.SetToolTip(table,selected);
-        Add(table,"Choose or drop a .vpx file here.",174,638,235,28);
+        Add(table,"Choose or drop a .vpx file here.",174,652,235,28);
         controls.Click += (s,e) => Try(() => {
             if (!FindPlayer()) return;
             using (var setup = new ControlSetup())
                 if (setup.ShowDialog(this)==DialogResult.OK)
                     Say("Cabinet controls saved. Reopen your table to use the new assignments.");
         });
-        Add(play,"Save and play in VR",416,631,148,36);
+        Add(play,"Save and play in VR",416,645,148,36);
         play.Click+=(s,e)=>Try(Launch);
         var library=new Button();
-        Add(library,"Recent and favorites...",24,678,195,36);
-        Add(favorite,"Add favorite",229,678,161,36);
-        Add(editTable,"Table profile...",400,678,164,36);
-        Add(profileSummary,"",24,723,540,41);
+        Add(library,"Recent and favorites...",24,692,195,36);
+        Add(favorite,"Add favorite",229,692,161,36);
+        Add(editTable,"Table profile...",400,692,164,36);
+        Add(profileSummary,"",24,737,540,41);
         tips.SetToolTip(editTable,"Override position, plunger response or nudging for the selected table. Clear a group to use cabinet defaults.");
         tips.SetToolTip(library,"Select a recent VR table, manage favorites or pick a random favorite.");
         tips.SetToolTip(save,"Save the shared cabinet position and scale. Use Table profile for individual position changes.");
@@ -685,7 +686,7 @@ sealed partial class DockAlign : Form {
         status.ForeColor=Color.FromArgb(255,202,112);status.BackColor=Color.FromArgb(57,44,30);
         status.Padding=new Padding(12,8,12,5);status.AutoEllipsis=true;
         Add(status,SelectedLinked()?"You can launch tables directly in VPX BGFX, even with DockAlign closed."
-            :"To align tables launched outside DockAlign, open Automatic alignment.",24,766,540,64);
+            :"To align tables launched outside DockAlign, open Automatic alignment.",24,780,540,64);
         // Reserve one row under the banner, including on short scrollable windows.
         foreach(Control item in Controls)if(item.Top>=84)item.Top+=50;
         var launchPlayer=AddPlayerPicker(tips,showState);
