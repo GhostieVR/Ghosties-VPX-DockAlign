@@ -682,7 +682,37 @@ sealed partial class DockAlign {
 
         sealed class NudgeEditor : Form {
             readonly ComboBox mode=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-            readonly NumericUpDown strength,weight,plumb;
+            readonly NumericUpDown strength,weight,plumb,settle;
+            XArcadeSample xArcadeFilter;
+            bool XArcadeMode{get{return mode.SelectedIndex==2;}}
+            const string IntentHelp="Intent Sensor (VPX)\n"+
+                "VPX looks for the strongest moment of a push, then rocks its own simulated\n"+
+                "full-size cabinet from it. The ball follows that cabinet.\n"+
+                "Good: forgiving with any sensor, and smaller rebounds are ignored.\n"+
+                "Watch for: the simulated cabinet keeps rocking for over a second, so the\n"+
+                "ball jiggles after a hard slap. Quick repeat taps can be missed.\n"+
+                "Anti-Jiggy below cleans the signal before VPX sees it.";
+            const string DirectHelp="Cabinet Sensor (direct, VPX)\n"+
+                "VPX moves the ball by exactly what the sensor reports, scaled by strength\n"+
+                "and cabinet weight. Nothing is added and nothing is removed.\n"+
+                "Good: a real cabinet with a calibrated, low-noise motion sensor.\n"+
+                "Watch for: any ringing in the sensor reaches the ball. The X-Arcade tilt\n"+
+                "sensor swings many times after one slap, so expect jiggle on that hardware.\n"+
+                "Anti-Jiggy below cleans the signal before VPX sees it.";
+            const string XArcadeHelp="X-Arcade Sensor (DockAlign)\n"+
+                "Built for the X-Arcade tilt sensor. DockAlign removes the sensor's own\n"+
+                "ringing so one slap is one push, then plays that push through a copy of\n"+
+                "VPX's simulated cabinet with a settle time you choose.\n"+
+                "Good: one push and one return per slap. Deliberate side-to-side shaking\n"+
+                "still gets through for outlane saves.\n"+
+                "Watch for: front taps closer together than half a second count as one.\n"+
+                "VPX runs in its direct mode with cabinet weight fixed at 113 kg.\n"+
+                "Anti-Jiggy is not used. Other cabinets may ring differently.";
+            const string SettleHelp="How quickly the simulated cabinet stops moving after a push.\n"+
+                "0% is VPX's own cabinet: it rocks for over a second, as in Intent mode.\n"+
+                "50% gives one clear return and stops in about a fifth of a second. Start here.\n"+
+                "100% stops almost at once, with a short, firm return.\n"+
+                "Lower it for more cabinet sway. Raise it if the ball wobbles after a slap.";
             readonly CheckBox setPlumb;
             readonly NumericUpDown[] dead=new NumericUpDown[2],scale=new NumericUpDown[2],limit=new NumericUpDown[2];
             readonly CheckBox[] reverse=new CheckBox[2];
@@ -730,8 +760,10 @@ sealed partial class DockAlign {
             public void StartPreview(){
                 layer=LoadLibraryW(Path.Combine(Home,"layer","DockAlign.dll"));
                 IntPtr proc=layer==IntPtr.Zero?IntPtr.Zero:GetProcAddress(layer,"DockAlignNudge");
-                if(proc==IntPtr.Zero)throw new IOException("Update layer/DockAlign.dll alongside DockAlign.exe to preview nudges.");
+                IntPtr ring=layer==IntPtr.Zero?IntPtr.Zero:GetProcAddress(layer,"DockAlignXArcadeNudge");
+                if(proc==IntPtr.Zero || ring==IntPtr.Zero)throw new IOException("Update layer/DockAlign.dll alongside DockAlign.exe to preview nudges.");
                 filter=(FilterSample)Marshal.GetDelegateForFunctionPointer(proc,typeof(FilterSample));
+                xArcadeFilter=(XArcadeSample)Marshal.GetDelegateForFunctionPointer(ring,typeof(XArcadeSample));
             }
             public void Sample(int axis,int raw,double now){
                 now=Math.Max(now,previousTime[axis]);
@@ -740,7 +772,8 @@ sealed partial class DockAlign {
                 double value=raw/32768.0;
                 double threshold=(double)dead[axis].Value/100;
                 double input=Math.Sign(value)*Math.Max(0,Math.Abs(value)-threshold)/(1-threshold);
-                double filtered=filter(ref states[axis],input,elapsed,(int)smoothing.Value,(int)suppression.Value,(int)recovery.Value);
+                double filtered=XArcadeMode?xArcadeFilter(axis,(int)settle.Value,value,elapsed,threshold)
+                    :filter(ref states[axis],input,elapsed,(int)smoothing.Value,(int)suppression.Value,(int)recovery.Value);
                 double capped=Math.Sign(filtered)*Math.Min(Math.Abs(filtered),(double)limit[axis].Value);
                 double mapped=capped*(double)scale[axis].Value*(reverse[axis].Checked?-1:1)*(double)strength.Value/100;
                 output[axis].Text=String.Format(Inv,"Mapped estimate   {0:+0.00;-0.00;0.00} m/s²",mapped);
@@ -772,19 +805,28 @@ sealed partial class DockAlign {
                 Banner(this,"Nudge tuning","Cabinet defaults    /    Preview excludes table overrides    /    Hover for help",72);
                 var modeLabel=Add(new Label(),"Nudge sensor type",20,98,200,25);
                 mode.Items.AddRange(new object[]{"Intent Sensor","Cabinet Sensor (direct)"});
+                if(xArcade)mode.Items.Add("X-Arcade Sensor (DockAlign)");
                 Add(mode,"",234,94,315,30);
                 var hint=Add(new Label{ForeColor=Color.FromArgb(203,188,255)},"",20,133,529,44);
                 var strengthLabel=Add(new Label(),"Nudge strength (%)",20,185,205,25);strength=Number(234,181,200,1,5);
                 var weightLabel=Add(new Label(),"Cabinet weight (kg)",20,221,205,25);weight=Number(234,217,200,2,1);
                 var inactiveWeight=Add(new Label{BackColor=Field,ForeColor=Muted,
                     TextAlign=ContentAlignment.MiddleLeft,BorderStyle=BorderStyle.FixedSingle},"Unused in Intent",234,217,151,25);
-                Help("Intent looks for a deliberate push and suppresses smaller rebounds. It can miss quick repeat taps.\nDirect mode uses measured cabinet motion and cabinet weight.",modeLabel,mode,hint);
+                var settleLabel=Add(new Label(),"Cabinet settle (%)",20,221,205,25);settle=Number(234,217,100,0,5);
+                settle.Value=50;settle.AccessibleName="Cabinet settle in percent";
+                Help(SettleHelp,settleLabel,settle);
+                Help("Chooses how a slap on the cabinet becomes a push on the ball.\n\n"+IntentHelp+"\n\n"+DirectHelp+(xArcade?"\n\n"+XArcadeHelp:""),modeLabel);
                 Help("Adjusts both directions together. Start at 60%. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
                 Help("Only direct Cabinet Sensor mode uses this weight to calculate force.\nChanging it has no effect in Intent mode.",weightLabel,weight,inactiveWeight);
                 mode.SelectedIndexChanged+=(s,e)=>{
-                    weight.Enabled=weight.Visible=mode.SelectedIndex==1;inactiveWeight.Visible=!weight.Enabled;
-                    hint.Text=weight.Enabled?"Direct mode uses measured motion and cabinet weight. Use it with a calibrated sensor."
-                        :"Intent mode looks for a push and suppresses smaller rebounds. Start here. Adjust strength in small steps. Cabinet weight is unused.";
+                    weight.Enabled=weight.Visible=mode.SelectedIndex==1;inactiveWeight.Visible=mode.SelectedIndex==0;
+                    weightLabel.Visible=!XArcadeMode;settleLabel.Visible=settle.Visible=settle.Enabled=XArcadeMode;
+                    hint.Text=XArcadeMode?"Built for the X-Arcade tilt sensor. One slap gives one push and one return. Start with 50% settle. Anti-Jiggy is not used."
+                        :weight.Enabled?"Direct mode uses measured motion and cabinet weight. Use it with a calibrated sensor."
+                        :"Intent mode looks for a push and lets VPX's simulated cabinet rock from it. Adjust strength in small steps. Cabinet weight is unused.";
+                    Help(XArcadeMode?XArcadeHelp:weight.Enabled?DirectHelp:IntentHelp,mode,hint);
+                    if(smoothing!=null)foreach(var field in new[]{smoothing,suppression,recovery})field.Enabled=!XArcadeMode;
+                    for(int j=0;j<2;j++){states[j]=new NudgeState();}
                 };
                 string[] names={"Dead zone (%)","Unit scale (m/s²)","Limit (0 to 1)","Reversed axis"};
                 string[] explanations={deadHelp,scaleHelp,limitHelp,reverseHelp};
@@ -862,7 +904,10 @@ sealed partial class DockAlign {
                 SetMotion(MotionSettings.Load());
             }
             void ShowTune(NudgeTune t){
-                mode.SelectedIndex=t.Mode-1;strength.Value=t.Strength;weight.Value=t.Weight;
+                mode.SelectedIndex=-1;
+                mode.SelectedIndex=t.Settle>=0 && mode.Items.Count>2?2:t.Mode-1;
+                if(t.Settle>=0)settle.Value=t.Settle;
+                strength.Value=t.Strength;weight.Value=t.Weight;
                 for(int j=0;j<2;j++){
                     dead[j].Value=t.Dead[j];scale[j].DecimalPlaces=Math.Abs(t.Scale[j])*100000%1==0?5:6;
                     scale[j].Value=Math.Abs(t.Scale[j]);
@@ -871,7 +916,8 @@ sealed partial class DockAlign {
                 }
             }
             public NudgeTune Result(){
-                var t=new NudgeTune{Mode=mode.SelectedIndex+1,Strength=strength.Value,Weight=weight.Value,
+                var t=new NudgeTune{Mode=XArcadeMode?2:mode.SelectedIndex+1,Settle=XArcadeMode?(int)settle.Value:-1,
+                    Strength=strength.Value,Weight=XArcadeMode?113:weight.Value,
                     PlumbAngle=setPlumb.Checked?(decimal?)plumb.Value:null};
                 for(int j=0;j<2;j++){
                     t.Dead[j]=dead[j].Value;t.Scale[j]=scale[j].Value*(reverse[j].Checked?-1:1);t.Limit[j]=limit[j].Value;
@@ -883,7 +929,9 @@ sealed partial class DockAlign {
             try{
                 if(Selected==null || handle==IntPtr.Zero)throw new Exception("Select the main cabinet port first.");
                 string id=Selected.Id,current=InitialSettings(ControlSource);
-                using(var f=new NudgeEditor(NudgeTune.Load(current,id),model==XR)){
+                var loaded=NudgeTune.Load(current,id);
+                if(loaded.Mode==2)loaded.Settle=XArcadeSettle();
+                using(var f=new NudgeEditor(loaded,model==XR)){
                     EventHandler live=(s,e)=>f.peaks.Text=nudgeReadout.Text;
                     f.peaks.Text=nudgeReadout.Text;nudgeReadout.TextChanged+=live;
                     try{

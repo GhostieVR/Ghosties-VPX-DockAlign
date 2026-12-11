@@ -21,6 +21,14 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
+## New in 1.13.0
+
+One slap on the X-Arcade now gives one push on the ball and one return, without the wobble that used to follow a hard hit. Choose **X-Arcade Sensor (DockAlign)** under **Controls and nudge → Tune nudge → Nudge sensor type**, or tick Ghostie’s nudge defaults in the setup wizard. **Cabinet settle** sets how soon the simulated cabinet stops. Deliberate side-to-side shaking still gets through for outlane saves.
+
+Updating keeps your current nudge settings, so X-Arcade owners need to choose the new mode once. Keep your settings folder.
+
+Also fixed: the alignment lock at low frame rates, and restoring the saved games list position when a controller points at the list. Refresh **Automatic alignment** to update the plugin.
+
 ## New in 1.12.1
 
 Pull your X-Arcade plunger in the VR games list and watch the knob follow your hand. Refresh **Automatic alignment** to update the plugin.

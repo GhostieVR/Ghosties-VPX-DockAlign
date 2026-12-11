@@ -1,3 +1,17 @@
+1.13.0, December 11, 2026
+
+X-Arcade Sensor mode was tuned from recordings of one X-Arcade2TV-XR tilt
+sensor: side-to-side rings at 5.5 Hz with about 3.5 percent damping. The
+cabinet stage copies VPX 7267's Intent Sensor model (113 kg, 25 ms pulse,
+4.5 and 4.3 Hz); settle 0 uses VPX's damping of 0.04 and 0.055. Offline
+replays of recorded slaps gave one push per hard side slap and a return of
+about a third. The owner played the filter at 50 percent settle.
+ControlsTest checks the sensor type list, settle field and hover help.
+Test-Tables with both player folders checks that the wizard preset writes
+direct mode, 113 kg and 50 percent settle. Test-Auto -FirstHeight checks the
+plugin-driven games list restore. Other X-Arcade units, 0 and 100 percent
+settle and front taps closer than half a second need a cabinet playtest.
+
 1.12.1, December 10, 2026
 
 Two isolated runs of the installed standalone 7267 executable used fresh

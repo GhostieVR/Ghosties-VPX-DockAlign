@@ -8,6 +8,12 @@ sealed partial class DockAlign {
     static readonly Random Shuffle=new Random();
     static string SetupFile {get{return Path.Combine(Data,"cabinet-mode.txt");}}
     static string FilterFile {get{return Path.Combine(Data,"input-filters.txt");}}
+    // Holds the cabinet settle percentage while X-Arcade Sensor mode is on, otherwise "off".
+    static string XArcadeNudgeFile {get{return Path.Combine(Data,"x-arcade-nudge.txt");}}
+    static int XArcadeSettle(){
+        int settle;
+        return File.Exists(XArcadeNudgeFile) && Int32.TryParse(File.ReadAllText(XArcadeNudgeFile).Trim(),System.Globalization.NumberStyles.None,Inv,out settle) && settle<=100?settle:-1;
+    }
     static bool GenericMode {get{return File.Exists(SetupFile) && File.ReadAllText(SetupFile).Trim()=="generic";}}
 
     static string NextTable(string current){
@@ -137,7 +143,7 @@ sealed partial class DockAlign {
         string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Auto-save table position?","Setup complete"};
         while(true){
             bool xrSetup=step==2 && !generic;
-            int height=step==1?524:xrSetup?560:step==3?535:step==4?430:375;
+            int height=step==1?524:xrSetup?694:step==3?535:step==4?430:375;
             using(var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
             using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
@@ -180,7 +186,17 @@ sealed partial class DockAlign {
                             const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.";
                             tips.SetToolTip(device,portHelp);tips.SetToolTip(deviceLabel,portHelp);
                             device.AccessibleDescription=portHelp;
-                            var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,90);
+                            var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,66);
+                            var typesTitle=PlaceSetup(f,new Label(),"Nudge sensor types",22,468,496,24);
+                            typesTitle.Font=new Font(f.Font,FontStyle.Bold);
+                            string[] types={
+                                "X-Arcade Sensor (DockAlign): built for this cabinet. One slap gives one push and one return, with no wobble afterwards. The preset uses this.",
+                                "Intent Sensor (VPX): VPX finds each push and rocks a simulated cabinet. Works with any sensor, but the ball sways for a second after a hard slap.",
+                                "Cabinet Sensor (direct, VPX): the ball follows the sensor exactly. Best with a calibrated sensor. On an X-Arcade its ringing shows as jiggle."};
+                            for(int i=0;i<types.Length;i++){
+                                var type=PlaceSetup(f,new Label{ForeColor=i==0?WizardAccent:Muted},types[i],22,494+i*46,496,44);
+                                tips.SetToolTip(type,"Change the sensor type any time: open Controls and nudge, choose Tune nudge,\nand hover over Nudge sensor type for the full description of each.");
+                            }
                             Action updatePreset=()=>{
                                 device.Enabled=deviceLabel.Enabled=preset.Checked;
                                 next.Enabled=!preset.Checked || device.SelectedIndex>=0;

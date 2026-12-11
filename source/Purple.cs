@@ -78,6 +78,8 @@ sealed partial class DockAlign {
     // Native VPX 5436 sensor values. Scale is signed m/s² at full input.
     sealed class NudgeTune {
         public int Mode=1;
+        // X-Arcade Sensor mode: 0 to 100 while on, -1 while off. VPX itself runs in direct mode (2).
+        public int Settle=-1;
         // A null angle leaves both VPX profiles untouched on an ordinary nudge save.
         public decimal? PlumbAngle;
         public static bool ValidAngle(string value,out decimal angle){
@@ -112,7 +114,8 @@ sealed partial class DockAlign {
             return t;
         }
         public string WriteSlot(string text,string id){
-            if(Mode<1 || Mode>2 || Strength<0 || Strength>200 || Weight<0 || Weight>200)
+            if(Settle>=0){Mode=2;Weight=113;}
+            if(Mode<1 || Mode>2 || Settle>100 || Strength<0 || Strength>200 || Weight<0 || Weight>200)
                 throw new ArgumentException("Invalid VPX sensor settings.");
             Action<string,string> set=(field,value)=>{
                 string key="Mapping.Nudge0."+field;
@@ -180,6 +183,7 @@ sealed partial class DockAlign {
         if(InitialSettings(ini)!=old || (sync && File.ReadAllText(Normal,Bytes)!=normal))
             throw new IOException("Settings changed during save. Try again.");
         var changes=new Dictionary<string,string>{{ini,next},{FilterFile,motion.Encode()}};
+        if(tune.Settle>=0 || File.Exists(XArcadeNudgeFile))changes[XArcadeNudgeFile]=tune.Settle>=0?tune.Settle.ToString(Inv):"off";
         if(sync)changes[Normal]=direct;
         var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
         SaveControlFiles(changes,originals);

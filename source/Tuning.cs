@@ -29,17 +29,16 @@ sealed partial class DockAlign {
         "quick second tap feels weak. Zero here or in suppression disables both.";
     // One preset for the wizard and Tune nudge. Keep plunger fields intact.
     static NudgeTune GhostieAxes(){
-        return new NudgeTune{PlumbAngle=2.75m,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
+        return new NudgeTune{Settle=50,Mode=2,PlumbAngle=2.75m,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
     }
     static MotionSettings GhostieFilters(MotionSettings motion){
         motion.Smooth=60;motion.Suppression=60;motion.Recovery=200;
         return motion;
     }
     static string GhostieSummary(){
-        var m=GhostieFilters(new MotionSettings());
         var n=GhostieAxes();
-        return "Intent mode, "+n.Strength+"% strength, "+n.Dead[0]+"% dead zones, 1 g scale, full limits and reversed Y. "+
-            m.Smooth+" ms smoothing, "+m.Suppression+"% suppression and "+m.Recovery+" ms recovery. Simulated tilt at "+n.PlumbAngle.Value.ToString("0.00",Inv)+" degrees.";
+        return "X-Arcade Sensor mode, "+n.Settle+"% cabinet settle, "+n.Strength+"% strength, "+n.Dead[0]+"% dead zones, 1 g scale, full limits and reversed Y. "+
+            "Simulated tilt at "+n.PlumbAngle.Value.ToString("0.00",Inv)+" degrees.";
     }
     static string FilterValues(){return File.Exists(FilterFile)?File.ReadAllText(FilterFile).Trim():"0 0 0 100";}
 
@@ -78,6 +77,7 @@ sealed partial class DockAlign {
         public float QuietMs;
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate double XArcadeSample(int axis,int settle,double raw,double elapsed,double dead);
     delegate double FilterSample(ref NudgeState state,double input,double elapsed,int smoothing,int suppression,int recovery);
 
     sealed class ResponseGraph : Control {

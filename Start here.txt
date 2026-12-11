@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.12.1
+DockAlign 1.13.0
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -275,11 +275,18 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.12.1
+Updating to 1.13.0
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
+
+X-Arcade owners: turn on the new nudge mode
+
+Updating keeps your current nudge settings, so the new X-Arcade Sensor mode stays off until you choose it. Close VPX, then either:
+- run the Setup wizard and tick Apply Ghostie's nudge defaults on step 3 (replaces your nudge tuning and sets tilt to 2.75 degrees), or
+- open Controls and nudge, choose Tune nudge, set Nudge sensor type to X-Arcade Sensor (DockAlign) and choose Save nudge (keeps your strength, dead zones and tilt).
+Keep your settings folder. Deleting it would also remove your alignment, buttons and table positions.
 
 If you use automatic alignment
 

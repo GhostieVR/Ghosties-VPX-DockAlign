@@ -453,6 +453,22 @@ Connect the cabinet before launching. The DockAlign OpenXR layer reads the first
 | Nudge axes | 9.80665 m/s² unit scale, 0.85 limit, X normal, Y reversed |
 | Plunger | Axis 5, 0% dead zone, 1.00× travel scale, 100% travel limit |
 
+**Nudge sensor type** chooses how a slap becomes a push on the ball.
+
+- **Intent Sensor** is VPX's own. VPX finds each push and rocks its simulated
+  full-size cabinet from it. It works with any sensor, but that cabinet keeps
+  rocking for over a second, so the ball sways after a hard slap.
+- **Cabinet Sensor (direct)** is VPX's own. The ball follows the sensor
+  exactly. Use it with a calibrated sensor on a real cabinet. Any ringing in
+  the sensor reaches the ball.
+- **X-Arcade Sensor (DockAlign)** appears on the X-Arcade XR profile. DockAlign
+  removes the ringing of the X-Arcade tilt sensor so one slap is one push, then
+  plays that push through a copy of VPX's cabinet. **Cabinet settle** sets how
+  soon it stops: 0% matches VPX's cabinet, 50% gives one clear return, 100%
+  stops almost at once. Deliberate side-to-side shaking still gets through.
+  Front taps closer than half a second count as one. VPX runs in direct mode
+  at 113 kg and shows this type as Cabinet Sensor. Anti-Jiggy is not used.
+
 **Filter defaults** is available on every profile. It sets Anti-Jiggy smoothing,
 rebound suppression and recovery time to zero. These are the starting
 values for a fresh setup. Generic profiles show only this preset. Existing
@@ -462,9 +478,9 @@ still take priority. To use rebound suppression, set both its percentage and
 recovery time above zero.
 
 **Ghostie’s defaults** appears in Nudge tuning for the X-Arcade XR profile only. It loads
-Intent Sensor at 60%, 18% dead zones, 9.80665 m/s² scale, 1.00 limits,
-normal X and reversed Y. Smoothing is 60 ms, rebound suppression is 60%
-and recovery is 200 ms. Choose **Save nudge** to apply or **Cancel** to
+X-Arcade Sensor at 60% with 50% cabinet settle, 18% dead zones, 9.80665 m/s²
+scale, 1.00 limits, normal X and reversed Y. Smoothing of 60 ms, rebound
+suppression of 60% and recovery of 200 ms are kept for the other sensor types. Choose **Save nudge** to apply or **Cancel** to
 discard. Updating DockAlign leaves existing tuning intact.
 
 The preset also enables simulated tilt at 2.75 degrees. A lower

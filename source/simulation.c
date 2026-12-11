@@ -439,6 +439,12 @@ __declspec(dllexport) bool testWheelStop(uintptr_t player){
     if(holdAlign)return false;
     stopCount++;deviceBytes[0x511]=0;return true;
 }
+static int startCount;
+__declspec(dllexport) bool testWheelStart(uintptr_t player){
+    assert(player==(uintptr_t)playerBytes && !deviceBytes[0x511]);
+    if(holdAlign)return false;
+    startCount++;deviceBytes[0x511]=1;return true;
+}
 static void closeAdjusted(float dx,float dy,float dz,float yaw){
     assert(onEnd);
     void *device=deviceBytes;
@@ -699,6 +705,48 @@ int main(int argc, char **argv) {
             }
         }
         puts("PASS first preview, both eyes up/down, live pin/unpin, Align rebase and table return");
+        // The return at k==8 left a remembered dock. VPX drops OpenXR button
+        // mappings while a controller points at the games list, so with the
+        // plugin's direct action available the restore must never use one.
+        PFN_xrPollEvent poll;GET(xrPollEvent,poll);
+        XrActionStateGetInfo click={XR_TYPE_ACTION_STATE_GET_INFO};
+        click.action=(XrAction)3;
+        XrActionStateBoolean state={XR_TYPE_ACTION_STATE_BOOLEAN};
+        XrVector3f placed[2]={output[0],output[1]};
+        int stops=stopCount;
+        input->tracked=0;
+        input->queueFocus=1;
+        XrEventDataBuffer focus={XR_TYPE_EVENT_DATA_BUFFER};
+        OK(poll(instance,&focus));
+        for(int j=0;j<80;j++){
+            frame(0);
+            OK(button(sess,&click,&state));
+            assert(!state.currentState && !state.changedSinceLastSync);
+        }
+        assert(GetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL,0) && !startCount);
+        holdAlign=1;onFrame(5,NULL,NULL);
+        assert(!startCount && !deviceBytes[0x511] && GetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL,0));
+        holdAlign=0;onFrame(5,NULL,NULL);
+        assert(startCount==1 && deviceBytes[0x511] && !GetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL,0));
+        assert(frame(2));
+        for(int h=0;h<2;h++){
+            assert(fabs(output[h].x-placed[h].x)<.00001);
+            assert(fabs(output[h].y-placed[h].y)<.00001);
+            assert(fabs(output[h].z-placed[h].z)<.00001);
+        }
+        Sleep(150);
+        OK(button(sess,&click,&state));assert(!state.currentState && !state.changedSinceLastSync);
+        onFrame(5,NULL,NULL);
+        assert(!deviceBytes[0x511] && stopCount==stops+1 && startCount==1);
+        frame(0);frame(0);
+        // A request VPX never honors is withdrawn, never left to fire later.
+        strcpy(tablePath,"first.vpx");onStart(1,NULL,NULL);frame(0);tablePath[0]=0;onStart(1,NULL,NULL);
+        for(int j=0;j<80;j++){frame(0);OK(button(sess,&click,&state));assert(!state.currentState);}
+        assert(GetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL,0));
+        for(int j=0;j<210;j++)frame(0);
+        assert(!GetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL,0));
+        onFrame(5,NULL,NULL);assert(startCount==1 && !deviceBytes[0x511]);
+        puts("PASS saved dock restore starts and stops through the plugin with sleeping grips, no OpenXR press, expiry");
         OK(destroy(instance));return 0;
     }
     if(getenv("TEST_LATE_TABLE")){

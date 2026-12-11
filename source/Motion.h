@@ -6,6 +6,7 @@ typedef union {
     struct { uint32_t type,reserved; uint64_t time; uint32_t device; uint8_t axis,pad[3]; int16_t value; } a;
     uint8_t bytes[128];
 } MotionEvent;
+#include "NudgeRing.h"
 typedef struct { uint8_t bytes[16]; } MotionGuid;
 typedef bool (*EventFilter)(void*,MotionEvent*);
 typedef struct {
@@ -82,9 +83,42 @@ static uint32_t *(*joysticks)(int*);
 static MotionGuid (*joystickGuid)(uint32_t);
 static void (*freeSDL)(void*);
 
+// X-Arcade Sensor mode replaces Anti-Jiggy on both nudge axes with NudgeRing.
+// settings/x-arcade-nudge.txt holds the cabinet settle while the mode is on.
+static NudgeRing rings[2];
+static bool ringOn[2];
+// X-Arcade Sensor mode: the tuning measured on the X-Arcade tilt sensor, with
+// the cabinet settle chosen in Tune nudge. Settle 0 is VPX's own cabinet
+// damping, 50 the tested default, 100 the quickest stop.
+static void xArcadeRing(NudgeRing *r,int axis,int settle){
+    double own=axis?.055:.04,damping=own+(.35-own)*settle/50.0;
+    if(axis)nudgeRingSetup(r,5.6,.07,1.5,3,260,.22,450,0,damping,4.3);
+    else nudgeRingSetup(r,5.5,.035,1.5,3,260,.5,0,0,damping,4.5);
+}
+// Live graph in Tune nudge. Raw is full travel from -1 to 1 and the result is
+// what VPX sees after its dead zone.
+__declspec(dllexport) double DockAlignXArcadeNudge(int axis,int settle,double raw,double elapsedMs,double dead){
+    static NudgeRing preview[2];
+    static int previewSettle[2]={-1,-1};
+    if(axis<0 || axis>1 || settle<0 || settle>100 || !(dead>=0 && dead<1))return 0;
+    if(previewSettle[axis]!=settle){xArcadeRing(&preview[axis],axis,settle);previewSettle[axis]=settle;}
+    nudgeRingAdvance(&preview[axis],elapsedMs,dead);
+    preview[axis].in=raw;
+    return preview[axis].out;
+}
+static NudgeRing *ringAxis(const MotionAxis *m){
+    int i=(int)(m-motionAxes);
+    return i>=0 && i<2 && ringOn[i]?&rings[i]:NULL;
+}
 static void advanceMotion(MotionAxis *m,uint64_t now){
     double elapsed=now>m->last?(now-m->last)/1e6:0;
     m->last=now;
+    NudgeRing *ring=ringAxis(m);
+    if(ring){
+        nudgeRingAdvance(ring,elapsed,m->dead/32768.0);
+        m->output=ring->out*32768;
+        return;
+    }
     if(m->sign){
         double drop=releaseMs?32768.0*elapsed/releaseMs:65536;
         m->output=fmax(m->target,m->output-drop);
@@ -96,6 +130,14 @@ static void advanceMotion(MotionAxis *m,uint64_t now){
 }
 static int motionValue(MotionAxis *m){
     double value=m->output*(m->sign?1:nudgeGain*.01);
+    // The ring filter works on full travel. VPX applies its own dead zone,
+    // unless the filter already did: then the value goes just outside VPX's
+    // dead zone, so VPX's rescale gives back exactly what the filter made.
+    NudgeRing *ring=ringAxis(m);
+    if(ring){
+        if(nudgeRingOwnsDead(ring) && fabs(value)>=0.5)value=value*(32768-m->dead)/32768+copysign(m->dead,value);
+        return (int)lround(fmin(32767,fmax(-32768,value)));
+    }
     if(m->sign)value*=m->sign;
     else if(fabs(value)>=0.5)value+=copysign(m->dead,value);
     return (int)lround(fmin(32767,fmax(-32768,value)));
@@ -108,6 +150,9 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
         m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
         if(m->target>0)m->target=fmin(full,m->target*maxPull*0.01);
         if(!releaseMs || m->target>m->output)m->output=m->target;
+    }else if(ringAxis(m)){
+        advanceMotion(m,now);
+        ringAxis(m)->in=raw/32768.0;
     }else{
         m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
         advanceMotion(m,now);
@@ -219,10 +264,16 @@ static void startMotion(void){
         if(fields!=4)return;
         report("Using table nudge settings.");
     }
+    int settle=-1;
+    siblingPath(file,profilePath,L"x-arcade-nudge.txt");
+    if((settings=_wfopen(file,L"r"))){
+        if(fscanf(settings,"%d",&settle)!=1 || settle<0 || settle>100)settle=-1;
+        fclose(settings);
+    }
     if(suppression<0 || suppression>100 || recoveryMs<0 || recoveryMs>1000 ||
        maxPull<1 || maxPull>200 || nudgeGain<0 || nudgeGain>200 || smoothMs<0 || smoothMs>100 ||
        releaseMs<0 || releaseMs>500 || curvePercent<0 || curvePercent>100 ||
-       !(smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
+       !(settle>=0||smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
     if(!recoveryMs)suppression=0;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
@@ -241,12 +292,12 @@ static void startMotion(void){
     SDL_FN(freeSDL,"SDL_free")
 #undef SDL_FN
     memset(motionAxes,0,sizeof motionAxes);
-    if(smoothMs || suppression || nudgeGain!=100){
+    if(settle>=0 || smoothMs || suppression || nudgeGain!=100){
         bindMotion(ini,L"Mapping.Nudge0.AccX",0);
         bindMotion(ini,L"Mapping.Nudge0.AccY",1);
     }
     if(releaseMs || curvePercent || maxPull!=100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
-    if(smoothMs || suppression || nudgeGain!=100)report(motionAxes[0].device && motionAxes[1].device?
+    if(settle<0 && (smoothMs || suppression || nudgeGain!=100))report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
     if(releaseMs || curvePercent || maxPull!=100)report(motionAxes[2].device?
         "Plunger filter connected.":"Plunger filter missing mapped SDL position axis.");
@@ -254,6 +305,11 @@ static void startMotion(void){
     previousFilter=NULL;
     previousData=NULL;
     getFilter(&previousFilter,&previousData);
+    ringOn[0]=ringOn[1]=false;
+    if(settle>=0){
+        for(int i=0;i<2;i++)if(motionAxes[i].device){xArcadeRing(&rings[i],i,settle);ringOn[i]=true;}
+        report(ringOn[0] && ringOn[1]?"X-Arcade nudge sensor connected.":"X-Arcade nudge sensor missing one or both mapped SDL axes.");
+    }
     setFilter(filterMotion,NULL);
     filtering=true;
 }

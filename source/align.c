@@ -377,6 +377,13 @@ static XrResult XRAPI_CALL onReference(XrSession session,const XrReferenceSpaceC
 }
 
 // Average a short, continuous window. Never substitute an old pose for missing tracking.
+// Frames more than GAP apart restart the window, so replaying STILL plus one GAP always
+// contains a span of at least STILL at any frame rate that tracks continuously.
+// The sample minimum only guards against a sparse window. At 12 it could not be met
+// inside the replayed history below 32 fps, so a still pair timed out instead of locking.
+#define SAMPLE_GAP 100000000
+#define SAMPLE_STILL 300000000
+#define SAMPLE_MINIMUM 6
 static bool sample(XrTime time, Pair p, Pair *out, Pair *rawOut) {
     double span = hypot(p.right.x - p.left.x, p.right.z - p.left.z);
     if (!credible(p.left) || !credible(p.right) || span < 0.15 || span > 1.5 ||
@@ -384,7 +391,7 @@ static bool sample(XrTime time, Pair p, Pair *out, Pair *rawOut) {
         samples.count = 0;
         return false;
     }
-    if (!samples.count || time <= samples.last || time - samples.last > 100000000 ||
+    if (!samples.count || time <= samples.last || time - samples.last > SAMPLE_GAP ||
         distance(p.left, samples.anchor.left) > 0.015 || distance(p.right, samples.anchor.right) > 0.015) {
         samples = (Samples){.first = time, .anchor = p};
     }
@@ -396,7 +403,7 @@ static bool sample(XrTime time, Pair p, Pair *out, Pair *rawOut) {
         samples.sum[i][1] += hands[i].y;
         samples.sum[i][2] += hands[i].z;
     }
-    if (time - samples.first < 300000000 || samples.count < 12)
+    if (time - samples.first < SAMPLE_STILL || samples.count < SAMPLE_MINIMUM)
         return false;
     double *a = samples.sum[0], *b = samples.sum[1];
     double dx = b[0] - a[0], dz = b[2] - a[2], length = hypot(dx, dz);
@@ -468,7 +475,7 @@ static bool settled(XrSpace base,XrTime time,Pair *out,Pair *rawOut) {
     bool ok=false;
     for(int j=count;j>0;j--){
         int i=(head+192-j)%192;
-        if(time-history[i].time>350000000) continue;
+        if(time-history[i].time>SAMPLE_STILL+SAMPLE_GAP) continue;
         ok=sample(history[i].time,history[i].pair,out,rawOut);
     }
     return ok;
@@ -518,6 +525,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
         wheel=menu;
         if(wheel)loadWheel();
         armed=replaying=false;
+        SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
         visibleSince=0;
         wantRestore=wheel && assistWheel && readDock();
         if(wantRestore)report(savedStage?"Waiting for the games list to restore the dock.":"Local tracking. Dock both grips to verify the previous position or align again.");
@@ -581,6 +589,7 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
         }
         if(replaying && !active && lastFrame-pulseTime>2000000000LL){
             replaying=false;
+            SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
             report("VPX did not request wheel placement. Dock both controllers and align manually.");
         }
         // Latch loss even if VPX skips querying grips on this frame. A newly
@@ -763,10 +772,22 @@ static XrResult XRAPI_CALL onButton(XrSession session, const XrActionStateGetInf
         wantRestore=armed=false;
         // Rebind the model independently, even if the player ignores the toggle.
         setWheelAnchor(restoreBase,savedDock);
-        replaying=releaseButton=true;
+        replaying=true;
         pulseTime=lastFrame;
-        state->isActive=state->changedSinceLastSync=state->currentState=XR_TRUE;
-        report("Requesting saved wheel placement from VPX.");
+        // VPX discards OpenXR button mappings while a controller ray rests on
+        // the games list, which silently loses a synthetic thumbstick press.
+        // Where the plugin can press the calibration action directly, ask it
+        // to start positioning. Never send both, or the toggle would flip twice.
+        char request[32];
+        snprintf(request,sizeof request,"%llu",(unsigned long long)GetTickCount64());
+        if(GetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API",NULL,0) &&
+           SetEnvironmentVariableA("DOCKALIGN_MENU_START",request)){
+            report("Requesting saved wheel placement through the DockAlign plugin.");
+        }else{
+            releaseButton=true;
+            state->isActive=state->changedSinceLastSync=state->currentState=XR_TRUE;
+            report("Requesting saved wheel placement from VPX.");
+        }
     } else if ((resume || (pendingStop && GetTickCount64() >= stopAfter)) &&
                !state->currentState && !state->changedSinceLastSync) {
         state->isActive = state->changedSinceLastSync = state->currentState = XR_TRUE;
@@ -791,6 +812,7 @@ static XrResult XRAPI_CALL onCreateSession(XrInstance instance, const XrSessionC
         snprintf(marker,sizeof marker,"OpenXR session started in VPX %lu.",GetCurrentProcessId());
         report(marker);
         SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
+        SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
         currentSession=*session;
         firstFocus=0;
         placedThisSession=false;
@@ -850,6 +872,7 @@ static XrResult XRAPI_CALL onPollEvent(XrInstance instance, XrEventDataBuffer *e
                 if((stage || local) && (have ? stage==savedStage : stage==(stageSpace!=XR_NULL_HANDLE))){
                     cabinetXrClearAnchor();
                     armed=replaying=ready=false;
+                    SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
                     count=0;visibleSince=0;
                     if(active && !finished)lostTracking=true;
                     if(change->changeTime>wheelSpaceChangeTime)wheelSpaceChangeTime=change->changeTime;

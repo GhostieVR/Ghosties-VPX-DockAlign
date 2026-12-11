@@ -543,8 +543,21 @@ class ControlsTest {
             applyMotion.Invoke(dialog,new[]{presetFilters});
             Check(new[]{"Smooth","Suppression","Recovery","Release"}.Select(k=>(int)motionType.GetField(k).GetValue(presetFilters))
                 .SequenceEqual(new[]{60,60,200,83}),"playtested filters preserve plunger release");
-            foreach(string key in new[]{"Mapping.Nudge0.Type","Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
-                Check(Read(restored,key)==Read(text,key),"intent editor "+key);
+            foreach(string key in new[]{"Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
+                Check(Read(restored,key)==Read(text,key),"preset editor "+key);
+            // Ghostie's preset now selects X-Arcade Sensor mode: VPX direct mode at the model cabinet weight.
+            Check(Read(restored,"Mapping.Nudge0.Type")=="2" && Read(restored,"Mapping.Nudge0.CabWeight")=="113" &&
+                (int)tune.GetField("Settle").GetValue(result)==50,"preset selects X-Arcade Sensor at 50% settle");
+            var sensorType=dialog.Controls.OfType<ComboBox>().Single(c=>c.Items.Contains("Intent Sensor"));
+            Check(sensorType.Items.Count==3 && sensorType.SelectedIndex==2 && tips.GetToolTip(sensorType).Contains("X-Arcade tilt sensor"),"X-Arcade Sensor choice and help");
+            var settleField=(NumericUpDown)editorType.GetField("settle",Private).GetValue(dialog);
+            Check(settleField.Visible && tips.GetToolTip(settleField).Contains("50%"),"cabinet settle help");
+            foreach(string pair in new[]{"0|simulated","1|calibrated"}){
+                sensorType.SelectedIndex=pair[0]-'0';
+                Check(tips.GetToolTip(sensorType).Contains(pair.Substring(2)) && !settleField.Visible &&
+                    (int)tune.GetField("Settle").GetValue(editorType.GetMethod("Result").Invoke(dialog,null))==-1,"sensor type help "+pair);
+            }
+            sensorType.SelectedIndex=2;
             tune.GetField("Strength").SetValue(result,85m);
             ((decimal[])tune.GetField("Dead").GetValue(result))[1]=7m;
             string custom=(string)applyTune.Invoke(result,new object[]{restored,id});

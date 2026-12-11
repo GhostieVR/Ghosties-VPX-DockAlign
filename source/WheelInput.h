@@ -153,6 +153,7 @@ static unsigned char heightHeld[2];
 #endif
 static void resetWheelStop(void){
     alignmentSlot=-1;slotAction=0;waitingRelease=false;
+    SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
 #ifndef DOCKALIGN_TEST_ROOM
     memset(heightActions,0,sizeof heightActions);
     memset(heightHeld,0,sizeof heightHeld);
@@ -197,12 +198,13 @@ static void traceHeightButtons(void){
         }
     }
 }
-static bool pulseCalibration(uintptr_t player){
+static bool pulseCalibration(uintptr_t player,bool start){
     uintptr_t image=(uintptr_t)GetModuleHandleW(NULL);
     uintptr_t action=wheelAction(player+0x52188,0x168);
     unsigned char held;
     if(!action || !copyField(action+0xe8,&held,1))return false;
     if(held){
+        if(start)return false; // A physical press already owns the toggle.
         if(!waitingRelease)roomLog("Wheel placement complete. Release Align to enable height changes.");
         waitingRelease=true;return false;
     }
@@ -219,12 +221,36 @@ static bool pulseCalibration(uintptr_t player){
     return true;
 }
 #else
-static bool pulseCalibration(uintptr_t player){
-    typedef bool (*TestStop)(uintptr_t);
-    TestStop stop=(TestStop)GetProcAddress(GetModuleHandleW(NULL),"testWheelStop");
-    return stop && stop(player);
+static bool pulseCalibration(uintptr_t player,bool start){
+    typedef bool (*TestPulse)(uintptr_t);
+    TestPulse pulse=(TestPulse)GetProcAddress(GetModuleHandleW(NULL),start?"testWheelStart":"testWheelStop");
+    return pulse && pulse(player);
 }
 #endif
+// The layer asks for this when it restores the saved dock on return to the
+// games list. A synthetic OpenXR thumbstick press is discarded whenever a
+// controller ray rests on the panel, so start positioning through the same
+// direct action used to end it. Wait for the panel and for a released button.
+// The layer withdraws a request that VPX has not honored after two seconds.
+static void startWheelPlacement(void){
+    char request[32];
+    DWORD n=GetEnvironmentVariableA("DOCKALIGN_MENU_START",request,sizeof request);
+    if(!n || n>=sizeof request)return;
+    ULONGLONG age=GetTickCount64()-strtoull(request,NULL,10);
+    uintptr_t player=livePlayer(),vr=liveDevice();
+    unsigned char enabled,interactive;
+    if(age>3000 || !player || !vr || !copyField(vr+0x511,&enabled,1) ||
+       !copyField(vr+0x171,&interactive,1) || enabled){
+        SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
+        roomLog("Saved wheel placement not started. Positioning already on, unavailable or request expired.");
+        return;
+    }
+    if(interactive!=1 || !pulseCalibration(player,true))return;
+    SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
+    if(copyField(vr+0x511,&enabled,1) && enabled)
+        roomLog("Wheel positioning started for the saved dock.");
+    else roomLog("VPX did not start wheel positioning. Dock both controllers and align manually.");
+}
 static void finishWheelPlacement(void){
     char request[32];
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_MENU_STOP",request,sizeof request);
@@ -240,7 +266,7 @@ static void finishWheelPlacement(void){
         roomLog("Wheel stop cleared. Positioning already off, unavailable or request expired.");
         return;
     }
-    if(!pulseCalibration(player))return;
+    if(!pulseCalibration(player,false))return;
     SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
     waitingRelease=false;
     if(copyField(vr+0x511,&enabled,1) && !enabled)
@@ -291,6 +317,7 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
 #ifndef DOCKALIGN_TEST_ROOM
     traceHeightButtons();
 #endif
+    startWheelPlacement();
     finishWheelPlacement();
     updateWheelHeight();
     static char previous[2048],device[128];

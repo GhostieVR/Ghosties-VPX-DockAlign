@@ -18,6 +18,47 @@ static void step(int ms){
     tickMotion();
     drain();
 }
+// Still, tracked grips for the sampling window checks below.
+static XrResult XRAPI_CALL stillLocate(XrSpace space,XrSpace base,XrTime time,XrSpaceLocation *loc){
+    (void)base;(void)time;
+    loc->locationFlags=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+    loc->pose.position=(Point){space==leftSpace?-.2f:.2f,.9f,-.5f};
+    return XR_SUCCESS;
+}
+// Returns nanoseconds of stillness before the first lock, or -1 within two seconds.
+static long long lockAfter(const int *periodsMs,int periods){
+    XrSpace base=(XrSpace)7;
+    XrTime begin=1000000000,t=begin;
+    head=count=0;historyBase=XR_NULL_HANDLE;lastFrame=0;samples.count=0;
+    for(int f=0;t-begin<=2000000000LL;f++){
+        Pair out,raw;
+        collect(base,t);
+        if(settled(base,t,&out,&raw)){
+            assert(fabs(raw.left.x+.2)<1e-6 && fabs(raw.right.x-.2)<1e-6 && fabs(raw.left.y-.9)<1e-6);
+            return t-begin;
+        }
+        t+=periodsMs[f%periods]*1000000LL;
+    }
+    return -1;
+}
+static void testFrameRates(void){
+    leftSpace=(XrSpace)1;rightSpace=(XrSpace)2;locate=stillLocate;
+    // Headset rates and their reprojected fractions down to 15 fps.
+    const int rates[]={8,11,13,14,17,22,25,28,31,32,33,34,36,42,45,50,56,60,67};
+    for(size_t i=0;i<sizeof rates/sizeof *rates;i++){
+        long long ns=lockAfter(&rates[i],1);
+        assert(ns>=SAMPLE_STILL && ns<SAMPLE_STILL+rates[i]*1000000LL);
+    }
+    const int uneven[]={20,45,11,70,33};
+    long long ns=lockAfter(uneven,5);
+    assert(ns>=SAMPLE_STILL && ns<SAMPLE_STILL+70000000);
+    // A gap over 100 ms is a tracking discontinuity and must never lock.
+    const int stalled[]={101};
+    assert(lockAfter(stalled,1)<0);
+    leftSpace=rightSpace=XR_NULL_HANDLE;locate=NULL;
+    head=count=0;historyBase=XR_NULL_HANDLE;lastFrame=0;samples.count=0;tracking=false;
+    puts("PASS still grips lock after 300 ms from 120 to 15 fps, uneven pacing, never across a stall");
+}
 int wmain(int argc,wchar_t **argv){
     assert(argc==3);
     for(int deg=0;deg<360;deg+=5){
@@ -36,6 +77,7 @@ int wmain(int argc,wchar_t **argv){
     Point transformed=inNewOrigin((Point){1,3,2},origin);
     assert(distance(transformed,(Point){1,1,0})<.00001);
     puts("PASS inverse tracking-origin translation and yaw");
+    testFrameRates();
     NudgeState neutral={0};
     assert(DockAlignNudge(&neutral,.8,1,0,0,0)==.8);
     assert(DockAlignNudge(&neutral,-.3,1,0,0,0)==-.3);
