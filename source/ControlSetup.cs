@@ -317,10 +317,10 @@ sealed partial class DockAlign {
             help.SetToolTip(reset,"Restore the default actions while keeping learned inputs. Save to keep the changes.");
             help.SetToolTip(learn,"Select a row, click here, then press the physical control to identify its signal. Click again to cancel.");
             help.SetToolTip(detect,"Start with the plunger at rest. Pull fully, hold briefly and release within 12 seconds. Keep both sticks still.");
-            help.SetToolTip(pull,"Choose the axis that moves with the plunger. The XR normally uses Axis 5, shared with the right stick.");
+            help.SetToolTip(pull,"Choose the axis that moves when you pull. The XR usually shares Axis 5 with the right stick.\nFor a separate port, select Show all devices and axes. Save all and reopen VPX.\nThe VR games list uses this mapping to move the plunger on the cabinet.");
             help.SetToolTip(reverse,"Check this if the meter falls as you pull. A released plunger should read near zero.");
             help.SetToolTip(showAxes,"Show axes from every controller, including separate plungers. This only expands the list.");
-            help.SetToolTip(travel,"Preview travel after tuning. Pull slowly to check the range, then release to check zero.");
+            help.SetToolTip(travel,"Pull slowly and watch the percentage rise. Release and check that it returns to zero.\nIf it runs backward, try Reverse pull. If it stays still, try Detect plunger.\nSave all and reopen VPX to check the plunger in the VR games list.");
             help.SetToolTip(percent,help.GetToolTip(travel));
             help.SetToolTip(tunePlunger,"Adjust dead zone, travel scale and limit. Choose Save all here to keep plunger edits.");
             help.SetToolTip(analog,"Check to set up cabinet and left stick nudging with Save all.\nClear to preserve existing nudge settings. This does not turn nudging off.");
@@ -682,7 +682,8 @@ sealed partial class DockAlign {
 
         sealed class NudgeEditor : Form {
             readonly ComboBox mode=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-            readonly NumericUpDown strength,weight;
+            readonly NumericUpDown strength,weight,plumb;
+            readonly CheckBox setPlumb;
             readonly NumericUpDown[] dead=new NumericUpDown[2],scale=new NumericUpDown[2],limit=new NumericUpDown[2];
             readonly CheckBox[] reverse=new CheckBox[2];
             public readonly Label peaks=new Label();
@@ -820,17 +821,36 @@ sealed partial class DockAlign {
                     Help("Last three seconds. Center is zero. The edges are full travel.\nPurple shows the sensor. Green shows the filtered signal before VPX physics.\nIf both directions hit the edges on one slap, repeat more gently to check for clipping.",graphs[j]);
                     Help("Estimate using the axis limit, scale, direction and strength. VPX then applies its own sensor mode and table physics.",output[j]);
                 }
-                Add(new Label{ForeColor=Muted},"Slap one side once. Watch the green Side (X) trace for a second kick. Then try two deliberate taps. Hover over each filter for tuning tips.",583,514,354,90);
+                Add(new Label{ForeColor=Muted},"Watch for a second kick after one slap. Then try two deliberate taps. Hover over each filter for tips.",583,514,354,48);
+                setPlumb=Add(new CheckBox(),"Set tilt threshold (degrees)",583,568,208,29);
+                plumb=Number(790,568,15,2,.05m);
+                plumb.Minimum=.15m;plumb.AccessibleName="Plumb threshold in degrees";
+                plumb.Value=current.PlumbAngle ?? GhostieAxes().PlumbAngle.Value;
+                plumb.Enabled=false;
+                setPlumb.CheckedChanged+=(s,e)=>plumb.Enabled=setPlumb.Checked;
+                const string tiltHelp="VPX tilts when the simulated bob swings far enough to touch the ring.\n"+
+                    "Lower the angle if hard nudges rarely register. Raise it if light taps give warnings.\n"+
+                    "Try 0.25 degrees at a time on the same table. Each table handles warnings differently.\n\n"+
+                    "Standalone 7267 starts at 4 degrees. Ghostie's preset uses 2.75.\n"+
+                    "Changing just this angle keeps your nudge strength and Anti-Jiggy settings.";
+                Help("Check to enable simulated tilt and write this angle when you choose Save nudge.\n"+
+                    "Leave clear to keep the existing VPX tilt settings. Clearing it does not turn tilt off.\n"+
+                    "If VPX has no saved angle, the field suggests 2.75.\n\n"+tiltHelp,setPlumb);
+                Help(tiltHelp,plumb);
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
                 Help("Sets smoothing, rebound suppression and recovery to zero. Keeps sensor calibration, strength and plunger settings. Choose Save nudge to apply.",neutral);
                 if(xArcade){
                     var start=Add(new Button(),"Ghostie's defaults",175,617,175,34);
                     start.Click+=(s,e)=>{
-                        ShowTune(GhostieAxes());
+                        var preset=GhostieAxes();
+                        ShowTune(preset);
+                        plumb.Value=preset.PlumbAngle.Value;
+                        setPlumb.Checked=true;
                         SetMotion(GhostieFilters(new MotionSettings()));
                     };
-                    Help(GhostieSummary()+" Choose Save nudge to apply.",start);
+                    Help(GhostieSummary()+"\n\nSave nudge applies the full preset, including linked VPX settings.\n"+
+                        "To change tilt alone, skip this button and check Set tilt threshold instead.",start);
                 }
                 Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
@@ -851,7 +871,8 @@ sealed partial class DockAlign {
                 }
             }
             public NudgeTune Result(){
-                var t=new NudgeTune{Mode=mode.SelectedIndex+1,Strength=strength.Value,Weight=weight.Value};
+                var t=new NudgeTune{Mode=mode.SelectedIndex+1,Strength=strength.Value,Weight=weight.Value,
+                    PlumbAngle=setPlumb.Checked?(decimal?)plumb.Value:null};
                 for(int j=0;j<2;j++){
                     t.Dead[j]=dead[j].Value;t.Scale[j]=scale[j].Value*(reverse[j].Checked?-1:1);t.Limit[j]=limit[j].Value;
                 }

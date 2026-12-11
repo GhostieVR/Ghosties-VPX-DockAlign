@@ -76,12 +76,16 @@ sealed partial class DockAlign {
         refresh();
         Style(f,automatic);
     }
-    static RadioButton[] PositionSaveStep(Form f){
+    static RadioButton[] PositionSaveStep(Form f,ToolTip tips){
         PlaceSetup(f,new Label(),"After you align a table and adjust its position, should DockAlign save those changes automatically?",22,90,496,48);
         var choices=new[]{"Off","Current table only","All tables (cabinet defaults)"};
         var details=new[]{"Review changes and decide whether to keep them yourself.",
             "Save a separate position for each table you adjust.",
             "Update the shared position. Tables with their own saved positions keep them."};
+        var examples=new[]{
+            "Good for experimenting. Review the adjustment before starting another game.\nTurning auto-save off keeps positions you already saved.",
+            "Choose this if one table sits too high or too far away. Align, adjust it and exit without aligning again.\nThe next time you align that table, DockAlign uses its saved position.",
+            "Choose this if you moved your chair or cabinet. Adjust one table to update the shared position.\nTables with individual positions keep them. To include one, reset its position in Table profile."};
         var buttons=new RadioButton[3];
         int current=AutoMode();
         for(int i=0;i<3;i++){
@@ -90,6 +94,8 @@ sealed partial class DockAlign {
                 AccessibleDescription=details[i],Font=new Font(f.Font,FontStyle.Bold)},choices[i],22,y,496,26);
             var detail=PlaceSetup(f,new Label{Cursor=Cursors.Hand},details[i],43,y+27,466,40);
             var button=buttons[i];
+            tips.SetToolTip(button,examples[i]);tips.SetToolTip(detail,examples[i]);
+            button.AccessibleDescription=details[i]+" "+examples[i];
             detail.Click+=(s,e)=>{button.Checked=true;button.Focus();};
         }
         PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 7267 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,361,496,64);
@@ -132,6 +138,7 @@ sealed partial class DockAlign {
         while(true){
             bool xrSetup=step==2 && !generic;
             int height=step==1?524:xrSetup?560:step==3?535:step==4?430:375;
+            using(var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
             using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
                 back.Enabled=step>0;
@@ -159,10 +166,20 @@ sealed partial class DockAlign {
                             PlaceSetup(f,new Label(),"Open controls to choose your main controller and save its buttons. If your controls already work, keep them and continue below.",22,92,496,56);
                             preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
                                 "Apply Ghostie's nudge defaults when I click Next",22,215,496,30);
-                            PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
+                            var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
+                            const string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
+                                "It enables simulated tilt at 2.75 degrees. Lower angles make it easier to tilt.\n"+
+                                "Standalone 7267 starts at 4 degrees. Your buttons, plunger and table overrides stay as saved.\n\n"+
+                                "Already happy with your nudges? Leave this clear. To change tilt alone, open\n"+
+                                "Controls and nudge, choose Tune nudge and check Set tilt threshold.";
+                            tips.SetToolTip(preset,presetHelp);tips.SetToolTip(summary,presetHelp);
+                            preset.AccessibleDescription=presetHelp;
                             var deviceLabel=PlaceSetup(f,new Label(),"Main X-Arcade controller",43,328,472,23);
                             device=PlaceSetup(f,new ComboBox{Name="WizardNudgeDevice",DropDownStyle=ComboBoxStyle.DropDownList,
                                 AccessibleName="Main X-Arcade controller"},"",43,354,472,31);
+                            const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.";
+                            tips.SetToolTip(device,portHelp);tips.SetToolTip(deviceLabel,portHelp);
+                            device.AccessibleDescription=portHelp;
                             var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,90);
                             Action updatePreset=()=>{
                                 device.Enabled=deviceLabel.Enabled=preset.Checked;
@@ -208,7 +225,7 @@ sealed partial class DockAlign {
                         });
                         break;
                     case 3:
-                        saveChoices=PositionSaveStep(f);
+                        saveChoices=PositionSaveStep(f,tips);
                         break;
                     case 4:
                         PlaceSetup(f,new Label(),"Click Finish to return to DockAlign.",22,95,496,30);

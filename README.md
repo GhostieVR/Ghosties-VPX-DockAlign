@@ -21,6 +21,12 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
+## New in 1.12.1
+
+Pull your X-Arcade plunger in the VR games list and watch the knob follow your hand. Refresh **Automatic alignment** to update the plugin.
+
+Ghostie’s defaults now sets the simulated tilt threshold to **2.75°**. To keep your own nudge tuning, open **Controls and nudge → Tune nudge**, check **Set tilt threshold (degrees)** and save just that adjustment. VPX 10.9 standalone build 7267 starts at **4°**.
+
 ## New in 1.12
 
 - Check the selected table and its position above **Save and play in VR**. In **Controls and nudge**, test plunger travel and nudge input in separate sections.

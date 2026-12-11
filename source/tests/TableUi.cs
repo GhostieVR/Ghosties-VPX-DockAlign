@@ -45,6 +45,7 @@ class TableUi {
                     if(page==3){
                         var box=d.Controls["WizardGhostieNudge"] as CheckBox;
                         Check(generic?box==null:box!=null && !box.Checked,"preset is opt-in and XR only");
+                        if(!generic)Check(box.AccessibleDescription.Contains("2.75") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
                         if(!generic && !preset){
                             var list=(ComboBox)d.Controls["WizardNudgeDevice"];
                             box.Checked=true;
@@ -70,6 +71,7 @@ class TableUi {
                         var options=d.Controls.OfType<RadioButton>().ToArray();
                         Check(options.Length==3 && options[expected].Checked,"wizard remembers position scope");
                         options[choice].Checked=true;
+                        Check(options.All(o=>o.AccessibleDescription.Length>100),"position choice guidance");
                         if(choice==2)Snap(d,"wizard-position");
                     }
                     var next=Button(d,page==5?"Finish":page==4 && cancel?"Close":"Next");
@@ -289,6 +291,7 @@ class TableUi {
                 int current=mode.SelectedIndex;
                 WizardSave(current,current,false,true);
                 string saved=File.ReadAllText(ini);
+                Check(saved.Contains("PlumbThresholdAngle = 2.75") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 2.75 degrees");
                 Check(saved.Contains(id+";512;A;0.180000") && saved.Contains("Key;34") && saved.Contains("existing") &&
                       File.ReadAllText("settings/input-filters.txt").Trim()=="60 80 0 100 60 200","wizard preset preserves buttons and plunger");
                 File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id.Replace("_1","_2")+".inputs"),"");

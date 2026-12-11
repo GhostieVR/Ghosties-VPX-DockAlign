@@ -959,9 +959,13 @@ int main(int argc, char **argv) {
             assert(queryLabel("r13",lbl,64) && !lbl[0]);
             assert(queryLabel("r23",lbl,64) && !lbl[0]);
             assert(onFrame);
-            for(int phase=0;phase<4;phase++){
+            char panelConfig[2048];
+            assert(GetEnvironmentVariableA("DOCKALIGN_PANEL",panelConfig,sizeof panelConfig));
+            assert(strstr(panelConfig,"|SDLJoy_separate_plunger;516;P;0;1;1"));
+            for(int phase=0;phase<7;phase++){
                 // Read back the actual stereo targets at rest, pressed, released and in game-label mode.
-                SetEnvironmentVariableA("DOCKALIGN_KEYS",phase==1?"262241 0":phase==3?"0 1":"0 0");
+                SetEnvironmentVariableA("DOCKALIGN_KEYS",phase==1?"262241 0":phase>=3?"0 1":"0 0");
+                SetEnvironmentVariableA("DOCKALIGN_PULL",phase==4?"500":phase==5?"1000":NULL);
                 Sleep(85);
                 OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
                 vli.displayTime=ei.displayTime=fs.predictedDisplayTime;

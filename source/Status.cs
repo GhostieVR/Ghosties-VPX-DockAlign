@@ -29,7 +29,7 @@ sealed partial class DockAlign {
 
     static readonly Regex PresetName=new Regex(@"\A(?:SDLJoy_[a-f0-9]{32}_\d+\.preset|(?:arcade2tv-xr-purple-v1|generic)-SDLJoy_[a-f0-9]{32}_\d+\.inputs)\z",RegexOptions.IgnoreCase);
     static readonly Regex InputName=new Regex(@"\A(?:Mapping\.[a-z0-9_.-]+|Devices|PlungerSensorCount|NudgeSensorCount|Device\.[a-z0-9_.-]+\.(?:Type|NoAutoLayout))\z",RegexOptions.IgnoreCase);
-    static readonly string[] PlayerControls={"PlungerRetract","SimulatedPlumb"};
+    static readonly string[] PlayerControls={"PlungerRetract","SimulatedPlumb","PlumbThresholdAngle"};
     static string PrivateIni {get{return Path.Combine(InputData,"VPinballX.ini");}}
 
     static Dictionary<string,string> ControlValues(string ini){
@@ -124,7 +124,10 @@ sealed partial class DockAlign {
             int count;
             if(item.Key.EndsWith("SensorCount",StringComparison.OrdinalIgnoreCase) && value!="" &&
                (!int.TryParse(value,out count) || count<0 || count>100))throw new InvalidDataException(error);
-            if(PlayerControls.Contains(item.Key) && value!="0" && value!="1")throw new InvalidDataException(error);
+            decimal angle;
+            if(item.Key=="PlumbThresholdAngle"){
+                if(!NudgeTune.ValidAngle(value,out angle))throw new InvalidDataException(error);
+            }else if(PlayerControls.Contains(item.Key) && value!="0" && value!="1")throw new InvalidDataException(error);
         }
     }
     static void ExportBackup(string path,CabinetBackup b){

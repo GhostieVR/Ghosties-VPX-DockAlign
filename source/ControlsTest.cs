@@ -510,6 +510,9 @@ class ControlsTest {
                 if(c is NumericUpDown)foreach(Control child in c.Controls)
                     Check(tips.GetToolTip(child)==tips.GetToolTip(c),"spinner help");
             }
+            var angleField=(NumericUpDown)editorType.GetField("plumb",Private).GetValue(dialog);
+            Check(tips.GetToolTip(angleField).Contains("4 degrees") && tips.GetToolTip(angleField).Contains("0.25"),"tilt tuning guidance");
+            Check(tips.GetToolTip((Control)editorType.GetField("setPlumb",Private).GetValue(dialog)).Contains("Leave clear"),"tilt save scope");
             foreach(string pair in new[]{"smoothing|vibration","suppression|50 ms near center","recovery|150 ms"}){
                 string[] parts=pair.Split('|');
                 var field=(NumericUpDown)editorType.GetField(parts[0],Private).GetValue(dialog);
@@ -524,6 +527,11 @@ class ControlsTest {
             Console.WriteLine("PASS nudge help, spinner coverage and per-axis calculations.");
             var result=editorType.GetMethod("Result").Invoke(dialog,null);
             string restored=(string)applyTune.Invoke(result,new object[]{direct,id});
+            Check(restored.Contains("PlumbThresholdAngle = 2.75") && restored.Contains("SimulatedPlumb = 1"),"preset tilt");
+            ((CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog)).Checked=false;
+            var unchanged=editorType.GetMethod("Result").Invoke(dialog,null);
+            string customTilt=restored.Replace("PlumbThresholdAngle = 2.75","PlumbThresholdAngle = 3.35");
+            Check(((string)applyTune.Invoke(unchanged,new object[]{customTilt,id})).Contains("PlumbThresholdAngle = 3.35"),"preserve existing tilt");
             var preset=tune.GetMethod("Load").Invoke(null,new object[]{restored,id});
             Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{18,18}) &&
                 ((decimal[])tune.GetField("Scale").GetValue(preset)).SequenceEqual(new decimal[]{9.80665m,-9.80665m}) &&

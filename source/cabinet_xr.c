@@ -243,7 +243,7 @@ static char *trimSpan(char *s) {
 }
 
 static bool gameLabels;
-static float travel[CTRL_COUNT];
+static float travel[CTRL_COUNT],plungerTravel;
 static ULONGLONG lastTravel;
 static const wchar_t *gameLabel(const char *action){
     static const struct {const char *action;const wchar_t *label;} names[]={
@@ -431,7 +431,7 @@ static bool resolveLabelsFromIni(void) {
     // Read [Input] section into memory for device discovery + mapping resolution.
     char line[4096];
     bool inInput = false, sawInput = false;
-    char devLine[2048] = {0};
+    char devLine[2048] = {0},pullMapping[256]={0};
     static char mapLines[160][4096];
     char mapActions[160][64];
     int mapCount = 0;
@@ -449,6 +449,8 @@ static bool resolveLabelsFromIni(void) {
         *eq = 0;
         char *k = trimSpan(s);
         char *v = trimSpan(eq + 1);
+        if (!_stricmp(k,"Mapping.Plunger0.Position") && strlen(v)<sizeof pullMapping && !strchr(v,'|'))
+            strcpy(pullMapping,v);
         if (!_stricmp(k, "Devices")) {
             strncpy(devLine, v, sizeof devLine - 1);
         } else if (!_strnicmp(k, "Mapping.", 8) && mapCount < 160) {
@@ -553,6 +555,8 @@ static bool resolveLabelsFromIni(void) {
         char config[2048];
         snprintf(config,sizeof config,"%s|%u",devId,available);
         for(int i=0;i<CTRL_COUNT;i++){strcat(config,"|");strcat(config,sigs[i][0]?sigs[i]:"-");}
+        // Keep the mapped plunger port independent of the button device.
+        strcat(config,"|");strcat(config,pullMapping);
         SetEnvironmentVariableA("DOCKALIGN_PANEL",config);
     }
     return true;
@@ -674,6 +678,10 @@ void cabinetXrSyncEnvFlag(void) {
     GetEnvironmentVariableA("DOCKALIGN_FOLLOW_HEIGHT",follow,sizeof follow);
     DWORD len=GetEnvironmentVariableA("DOCKALIGN_PANEL_DY",dy,sizeof dy);
     panelHeightOffset=follow[0]=='1' && len && len<sizeof dy ? strtol(dy,NULL,10)*1e-6f : 0;
+    char pull[16]={0};
+    DWORD count=GetEnvironmentVariableA("DOCKALIGN_PULL",pull,sizeof pull);
+    float next=count && count<sizeof pull ? fminf(1.f,fmaxf(0.f,atoi(pull)*.001f)) : 0.f;
+    if(next!=plungerTravel){plungerTravel=next;g_meshDirty=true;}
     char keys[32]={0};unsigned mask=0;int labels=0;
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
     if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
@@ -1595,11 +1603,12 @@ static void rebuildGeometryCache(void) {
                        0.0175f, 10, 6, 0.90f, 0.12f, 0.16f, 1.0f);
         }
 
-        // Subtle front-right plunger landmark
+        // Extend the shaft toward the player while its mounting point stays fixed.
+        float shaft=.036f+.080f*plungerTravel;
         XrVector3f plBase = localToWorld(0.200f, -0.112f, fzS + 0.010f);
-        pushCylinder(&mb, plBase, vScale(tf, -1.f), tx, tu, 0.006f, 0.036f, 8,
+        pushCylinder(&mb, plBase, vScale(tf, -1.f), tx, tu, 0.006f, shaft, 8,
                      0.75f, 0.78f, 0.84f, 0.62f, 0.65f, 0.70f, 0.95f);
-        pushCylinder(&mb, vAdd(plBase, vScale(tf, -0.036f)), vScale(tf, -1.f), tx, tu, 0.016f, 0.012f, 10,
+        pushCylinder(&mb, vAdd(plBase, vScale(tf, -shaft)), vScale(tf, -1.f), tx, tu, 0.016f, 0.012f, 10,
                      0.85f, 0.88f, 0.94f, 0.58f, 0.62f, 0.68f, 0.95f);
     }
 

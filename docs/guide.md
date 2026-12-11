@@ -78,7 +78,7 @@ another so VPX can write the final position.
 
 **Setup wizard** opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
-On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
+On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
 
 ![Optional X-Arcade nudge preset](images/wizard-ghostie.png)
 
@@ -221,6 +221,9 @@ The controls editor shows table assignments, so those two can say Unassigned.
 Press a physical button to see its cap depress and turn amber. Release it
 to see it spring back. Linked positions move together because they send
 the same signal. The right stick follows its left and right inputs.
+The front plunger follows the position axis saved in VPX, including a
+separate plunger port, reversed pull, dead zone, scale and travel limit.
+Pull slowly to check the motion. Release it to see the knob return.
 These are guides to the physical controls. Pointing at the model does
 not press a button.
 
@@ -257,7 +260,7 @@ menu overlap and frame rate in your headset before relying on it.
 
 ![Simulated left eye with sample menu bindings](images/vr-cabinet.png)
 
-![The same model showing in-game bindings](images/game-controls.png)
+![The model showing in-game bindings with the plunger pulled](images/game-controls.png)
 
 ![VR wheel settings](images/wheel.png)
 
@@ -463,6 +466,13 @@ Intent Sensor at 60%, 18% dead zones, 9.80665 m/s² scale, 1.00 limits,
 normal X and reversed Y. Smoothing is 60 ms, rebound suppression is 60%
 and recovery is 200 ms. Choose **Save nudge** to apply or **Cancel** to
 discard. Updating DockAlign leaves existing tuning intact.
+
+The preset also enables simulated tilt at 2.75 degrees. A lower
+angle makes tilt easier to trigger. VPX 10.9 standalone build 7267 starts
+at 4 degrees. To keep your current filters, open Tune nudge, check Set tilt
+threshold (degrees), enter your angle and choose Save nudge. Leave the box
+clear to keep the existing VPX tilt settings. The checkbox controls what
+you save this time. Clearing it does not disable simulated tilt.
 
 **Tune nudge** shows live input and recent peaks. Release the plunger, center the left stick, and tap the cabinet. If the ball moves too much, lower strength in small steps. **Save nudge** applies those changes independently.
 

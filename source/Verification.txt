@@ -1,3 +1,16 @@
+1.12.1, December 10, 2026
+
+Two isolated runs of the installed standalone 7267 executable used fresh
+preference folders. The live physics threshold measured 4 degrees with
+no INI and 2.75 degrees with Player.PlumbThresholdAngle set to 2.75.
+The wizard and nudge editor tests check the preset, opt-in behavior,
+position guidance and hover text on the angle field and spinner arrows.
+WheelInputTest accepts an optional SDL364.dll path to exercise virtual
+main and separate reversed plunger ports. Test-Auto -Standalone109
+-CabinetOverlay checks distinct rest, partial and full stereo renders
+and an exact return to the original left-eye image. Physical fit and
+tilt feel need a cabinet playtest.
+
 1.12.0, December 10, 2026
 
 Test-Tables renders the launcher with a selected table and position overrides.

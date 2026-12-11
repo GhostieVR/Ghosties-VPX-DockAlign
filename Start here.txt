@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.12.0
+DockAlign 1.12.1
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -60,6 +60,9 @@ The controls editor shows table assignments, so those two can say Unassigned.
 Press a physical button to see its cap depress and turn amber. Release it
 to see it spring back. Linked positions move together because they send
 the same signal. The right stick follows its left and right inputs.
+The front plunger follows the position axis saved in VPX, including a
+separate plunger port, reversed pull, dead zone, scale and travel limit.
+Pull slowly to check the motion. Release it to see the knob return.
 These are guides to the physical controls. Pointing at the model does
 not press a button.
 
@@ -262,7 +265,7 @@ Random table picks another .vpx file in the selected table's folder. Click again
 
 Setup wizard opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
-On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
+On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
 
 Step 4 asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults while preserving individual table overrides. Next saves your choice. Reopening the wizard keeps your existing selection.
 
@@ -272,7 +275,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.12.0
+Updating to 1.12.1
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
@@ -520,6 +523,13 @@ saved values stay in place until you choose Save nudge. Sensor calibration,
 strength, axis direction and plunger settings stay as shown. Table overrides
 still take priority. To use rebound suppression, set both its percentage and
 recovery time above zero.
+
+The preset also enables simulated tilt at 2.75 degrees. A lower
+angle makes tilt easier to trigger. VPX 10.9 standalone build 7267 starts
+at 4 degrees. To keep your current filters, open Tune nudge, check Set tilt
+threshold (degrees), enter your angle and choose Save nudge. Leave the box
+clear to keep the existing VPX tilt settings. The checkbox controls what
+you save this time. Clearing it does not disable simulated tilt.
 
 The X-Arcade XR profile offers Ghostie’s defaults with 60 ms smoothing,
 60% rebound suppression and 200 ms recovery. Choose Save nudge to apply. The preset uses Intent

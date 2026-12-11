@@ -168,6 +168,9 @@ sealed partial class DockAlign {
                     current=Put(current,"Input","Mapping."+kind+slot+"."+field,Read(saved,"Input",src+field));
                 string key=nudge?"SimulatedPlumb":"PlungerRetract";
                 current=Put(current,"Player",key,Read(saved,"Player",key));
+                decimal angle;
+                if(nudge && NudgeTune.ValidAngle(Read(saved,"Player","PlumbThresholdAngle"),out angle))
+                    current=Put(current,"Player","PlumbThresholdAngle",angle.ToString(Inv));
                 break;
             }
         }

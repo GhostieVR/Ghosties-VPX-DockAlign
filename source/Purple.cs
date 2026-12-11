@@ -78,10 +78,17 @@ sealed partial class DockAlign {
     // Native VPX 5436 sensor values. Scale is signed m/s² at full input.
     sealed class NudgeTune {
         public int Mode=1;
+        // A null angle leaves both VPX profiles untouched on an ordinary nudge save.
+        public decimal? PlumbAngle;
+        public static bool ValidAngle(string value,out decimal angle){
+            return decimal.TryParse(value,NumberStyles.Float,Inv,out angle) && angle>=.15m && angle<=15m;
+        }
         public decimal Strength=60,Weight=113;
         public decimal[] Dead={15,15},Scale={9.80665m,-9.80665m},Limit={.85m,.85m};
         public static NudgeTune Load(string text,string id){
             var t=new NudgeTune();
+            decimal angle;
+            if(ValidAngle(Read(text,"Player","PlumbThresholdAngle"),out angle))t.PlumbAngle=angle;
             int count;
             int.TryParse(Read(text,"Input","NudgeSensorCount"),out count);
             for(int i=0;i<count && i<100;i++){
@@ -125,6 +132,12 @@ sealed partial class DockAlign {
             bool marked=text.StartsWith(bom,StringComparison.Ordinal);
             if(marked)text=text.Substring(bom.Length);
             text=Sensor(text,id,true,0,false);
+            if(PlumbAngle.HasValue){
+                decimal angle=PlumbAngle.Value;
+                if(angle<.15m || angle>15m)throw new ArgumentException("Invalid plumb threshold.");
+                text=Put(text,"Player","SimulatedPlumb","1");
+                text=Put(text,"Player","PlumbThresholdAngle",angle.ToString("0.######",Inv));
+            }
             return (marked?bom:"")+WriteSlot(text,id);
         }
     }

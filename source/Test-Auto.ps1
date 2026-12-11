@@ -60,6 +60,7 @@ if($Standalone109){
         @(
             '[Input]'
             'Devices = SDLJoy_0300fa665e0400008e02000000000000_1'
+            'Mapping.Plunger0.Position = SDLJoy_separate_plunger;516;P;0;1;1'
             'Mapping.Start = SDLJoy_0300fa665e0400008e02000000000000_1;7'
             'Mapping.LaunchBall = SDLJoy_0300fa665e0400008e02000000000000_1;258'
             'Mapping.UIUp = SDLJoy_0300fa665e0400008e02000000000000_1;2'
@@ -109,8 +110,10 @@ if($proc.ExitCode){throw "Automatic load failed in $dir"}
 if(!(Select-String -Path "$dir\settings\alignment.log" -Pattern 'Automatic DockAlign enabled')){throw 'Plugin missing'}
 if($FirstHeight){return}
 if($CabinetOverlay){
-    $pixels=0..3 | ForEach-Object {(Get-FileHash "$dir/panel-$_.bmp").Hash}
+    $pixels=0..6 | ForEach-Object {(Get-FileHash "$dir/panel-$_.bmp").Hash}
     if($pixels[0] -eq $pixels[1] -or $pixels[0] -ne $pixels[2] -or $pixels[0] -eq $pixels[3]){throw 'Button press, release or game labels missing in stereo readback'}
+    if(($pixels[3..5] | Sort-Object -Unique).Count -ne 3 -or $pixels[3] -ne $pixels[6]){throw 'Plunger travel or return missing'}
+    'PASS rendered partial pull, full pull and exact return to rest'
     'PASS rendered press, exact release and changed game labels'
 }
 if($BackToBack){

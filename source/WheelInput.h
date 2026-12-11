@@ -5,8 +5,15 @@ static unsigned wheelFrameId;
 static bool menuRunning,showGameLabels;
 static unsigned previousMask;
 static bool sampled;
+static int lastPull;
+static void publishPull(int value){
+    if(value==lastPull)return;
+    lastPull=value;
+    char text[16];sprintf(text,"%d",value);
+    SetEnvironmentVariableA("DOCKALIGN_PULL",value?text:NULL);
+}
 static void resetWheelInput(void){
-    sampled=false;previousMask=0;showGameLabels=false;
+    sampled=false;previousMask=0;showGameLabels=false;publishPull(0);
     SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
 }
 static int otherIndex(int count,int current){
@@ -69,6 +76,41 @@ static uint32_t findWheelDevice(const char *wanted){
         if(!_stricmp(name,wanted)){result=ids[i];break;}
     }
     wheelFree(ids);return result;
+}
+// Display only. Read the same signed physical axis and calibration as the
+// cabinet travel meter, without injecting input or changing table physics.
+typedef struct {
+    char device[128];
+    int axis;
+    double dead,scale,limit;
+    uint32_t joystick;
+    ULONGLONG retry;
+} WheelPull;
+static WheelPull parsePull(const char *mapping){
+    WheelPull p={0};int code;char extra;
+    if(!mapping || sscanf(mapping,"%127[^;];%d;P;%lf;%lf;%lf%c",p.device,&code,&p.dead,&p.scale,&p.limit,&extra)!=5 ||
+       _strnicmp(p.device,"SDLJoy_",7) || code<512 || code>767 ||
+       !(p.dead>=0 && p.dead<1 && isfinite(p.scale) && p.limit>=0 && p.limit<=1))
+        return (WheelPull){0};
+    p.axis=code-512;
+    return p;
+}
+static int pullPosition(const WheelPull *p,int16_t raw){
+    double signedPull=raw*(p->scale<0?-1.:1.)/32768.;
+    double usable=fmax(0.,signedPull-p->dead)/(1.-p->dead);
+    return (int)(1000.*fmin(1.,fmin(p->limit,usable)*fabs(p->scale))+.5);
+}
+static int readPull(WheelPull *p,const char *mainDevice,void *joy,ULONGLONG now){
+    if(!p->device[0])return 0;
+    if(_stricmp(mainDevice,p->device)){
+        if(!p->joystick && now>=p->retry){
+            p->joystick=findWheelDevice(p->device);
+            p->retry=now+750;
+        }
+        joy=p->joystick?wheelJoy(p->joystick):NULL;
+        if(!joy){p->joystick=0;return 0;}
+    }
+    return pullPosition(p,wheelAxis(joy,p->axis));
 }
 typedef struct {int code,sign,threshold;} WheelSignal;
 static WheelSignal parseSignal(const char *s){
@@ -253,6 +295,7 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
     updateWheelHeight();
     static char previous[2048],device[128];
     static WheelSignal signals[22];
+    static WheelPull pull;
     static unsigned shortcuts;
     static uint32_t joystick;
     static ULONGLONG retry;
@@ -260,12 +303,13 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_PANEL",config,sizeof config);
     if(!n || n>=sizeof config){if(sampled)resetWheelInput();return;}
     if(strcmp(previous,config)){
-        strcpy(previous,config);joystick=0;retry=0;sampled=false;
+        publishPull(0);strcpy(previous,config);joystick=0;retry=0;sampled=false;
         char *cursor=NULL,*token=strtok_s(config,"|",&cursor);
         if(!token || strlen(token)>=sizeof device){previous[0]=0;return;}
         strcpy(device,token);
         token=strtok_s(NULL,"|",&cursor);shortcuts=token?strtoul(token,NULL,10):0;
         for(int i=0;i<22;i++){token=strtok_s(NULL,"|",&cursor);signals[i]=parseSignal(token?token:"");}
+        pull=parsePull(strtok_s(NULL,"|",&cursor));
     }
     ULONGLONG now=GetTickCount64();
     if(!joystick && now>=retry){joystick=findWheelDevice(device);retry=now+750;}
@@ -273,5 +317,6 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
     if(!joy){joystick=0;if(sampled)resetWheelInput();return;}
     unsigned mask=0;
     for(int i=0;i<22;i++)if(pressed(joy,signals[i]))mask|=1u<<i;
+    publishPull(readPull(&pull,device,joy,now));
     applyMask(mask,shortcuts);
 }
