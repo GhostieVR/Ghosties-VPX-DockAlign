@@ -356,7 +356,7 @@ sealed partial class DockAlign {
             "Off lets you review and save the changes yourself.\n"+
             "Current table only saves a position for the table you are playing.\n"+
             "Cabinet defaults updates the shared position. Saved table positions still take priority.\n\n"+
-            "VPX 10.9 standalone build 7267 saves when you quit the table.\n"+
+            "VPX 10.9 standalone saves when you quit the table.\n"+
             "Other supported builds save when you exit VPX.";
         var autoSaveLabel=new Label{AccessibleDescription=autoSaveHelp};
         Add(autoSaveLabel,"Auto-save position",24,459,273,26);
@@ -394,7 +394,7 @@ sealed partial class DockAlign {
     void ReviewPosition(){
         waiting=false;offered=null;keepPosition.Visible=keepScope.Visible=false;
         positionNote.Width=keepPosition.Right-positionNote.Left;
-        string guide="Align once and adjust X, Y or Z. Close the table without recentering. Standalone 10.9 build 7267 can save between games. Otherwise exit VPX.";
+        string guide="Align once and adjust X, Y or Z. Close the table without recentering. Standalone 10.9 can save between games. Otherwise exit VPX.";
         try{
             RefreshPositionCount();Sync();RefreshTable();
             if(!File.Exists(LockPath)){positionNote.Text=guide;return;}

@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <math.h>
 #include <strsafe.h>
+#include <stdlib.h>
+#include <string.h>
 
 #ifndef HOST_HASH
 #define HOST_HASH "0FADE422A9F6A0AEEFA743220B3C13CB631BF73826DC8D39BC6A015B0469634D"
@@ -19,6 +21,8 @@
 static wchar_t path[N], home[N], old[N], value[N], profile[N], logFile[N];
 // One decision path for the settings window, private launch and automatic plugin.
 // 0 incompatible, 1 verified, 2 undecided, 3 allowed, 4 skipped.
+// ask -1 returns the profile family (108 or 109) instead.
+// ask -2 returns 1 when the games list features can run on this executable.
 static bool fingerprint(const wchar_t *path,char hex[65]) {
     FILE *f=_wfopen(path,L"rb");
     if (!f) return false;
@@ -40,6 +44,7 @@ static bool fingerprint(const wchar_t *path,char hex[65]) {
     for(int i=0;i<32;i++) sprintf(hex+2*i,"%02X",digest[i]);
     return true;
 }
+#include "Layout.h"
 static bool candidate(const wchar_t *exe,DWORD *ms,DWORD *ls){
     FILE *f=_wfopen(exe,L"rb");
     if(!f)return false;
@@ -83,21 +88,38 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     bool verified=!strcmp(hex,HOST_HASH) ||
         !strcmp(hex,"11CE7185CADC2048940E5FE1AB0E5FAEF3D86ED1E29A7E9598D066A8F7BAEDD4");
     DWORD ms=0,ls=0;
-    // Both official 7267 packages. Standalone lacks Windows version resources.
-    bool standalone=!strcmp(hex,STANDALONE_7267_HASH);
+    // Both official 7267 packages (standalone lacks Windows version resources)
+    // and the standalone Beta 2 player, build 7328.
+    bool beta2=!strcmp(hex,STANDALONE_7328_HASH);
+    bool standalone=!strcmp(hex,STANDALONE_7267_HASH) || beta2;
     if(standalone ||
        !strcmp(hex,"A7D39992FBE8230CAFE84C4F841547973CA5F5730220A3755FAB3B2BB9916309")){
         ms=MAKELONG(9,10);
-        ls=MAKELONG(7267,0);
+        ls=MAKELONG(beta2?7328:7267,0);
     }else if(!verified && !candidate(exe,&ms,&ls))return 0;
     if(ask==-1)return ms==MAKELONG(9,10)?109:108;
-    if(verified || standalone)return 1;
-    wchar_t file[N],message[768];
+    if(ask!=-2 && (verified || standalone))return 1;
+    static wchar_t file[N];
+    wchar_t message[768];
     if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings\\compat-%hs.txt",root,hex)))return 0;
     FILE *f=_wfopen(file,L"rb");
     char decision[16]={0};
     if(f){fread(decision,1,sizeof(decision)-1,f);fclose(f);}
     int state=!strcmp(decision,"allow")?3:!strcmp(decision,"skip")?4:2;
+    if(ask==-2){
+        // Games list features: a verified standalone player (7267, 7328), or any later
+        // 10.9 standalone player the owner allowed whose own PDB supplies the layout.
+        if(standalone)return 1;
+#ifdef DOCKALIGN_TEST_ROOM
+        return 0;
+#else
+        if(verified || state!=3 || ms!=MAKELONG(9,10) || editorEdition(exe))return 0;
+        Layout found;
+        char why[256];
+        if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings",root)))return 0;
+        return layoutFor(exe,hex,file,&found,why,sizeof why)?1:0;
+#endif
+    }
     if(!ask || (ask==1 && state!=2))return state;
     StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u has not been verified with Ghostie's DockAlign.\n\n"
         L"Try VR alignment with this build? Tracking or table placement may be wrong if VPX changed its controller handling.\n\n"
@@ -283,49 +305,73 @@ static const PlayerAPI *queryPlayer(void){
     const PlayerV1 *api=raw;
     return api->version==1 ? &api->functions : NULL;
 }
-// VPX 7267 broadcasts OnGameEnd before replacing the table or destroying VRDevice.
-// Its public API does not expose room coordinates. Only use this read-only layout
-// for the exact standalone image. Offsets from its matching Microsoft PDB:
-// g_pplayer RVA, Player::m_vrDevice, VRDevice::m_roomYaw then m_roomOffset.xyz.
-// Never infer compatibility from a version number or a user-approved trial.
-static bool exactRoomHost(void){
+// VPX broadcasts OnGameEnd before replacing the table or destroying VRDevice.
+// Its public API does not expose room coordinates or the games list. Read them
+// through the layout of this exact executable: a verified built-in table, or
+// names looked up in the PDB shipped with the running build (Layout.h).
+// Never infer a layout from a version number or from another build.
+static Layout host;
+static int hostSource,hostChecked; // hostChecked: 0 pending, 1 confirmed live, -1 refused
+static void roomLog(const char *msg){
+    FILE *f=_wfopen(logFile,L"a");
+    if(f){fprintf(f,"%s\n",msg);fclose(f);}
+}
+static bool hostLayout(void){
     static wchar_t exe[N];
     char hash[65];
+    hostSource=hostChecked=0;
     DWORD n=GetModuleFileNameW(NULL,exe,N);
     if(!n || n>=N || !fingerprint(exe,hash))return false;
 #ifdef DOCKALIGN_TEST_ROOM
-    return !strcmp(hash,STANDALONE_7267_HASH);
+    if(strcmp(hash,STANDALONE_7267_HASH))return false;
+    host=layout7267;hostSource=1;
 #else
-    return !strcmp(hash,ROOM_LAYOUT_7267_HASH);
+    static wchar_t settings[N];
+    char why[256],line[400];
+    wchar_t *slash;
+    if(FAILED(StringCchCopyW(settings,N,logFile)) || !(slash=wcsrchr(settings,L'\\')))return false;
+    *slash=0;
+    hostSource=layoutFor(exe,hash,settings,&host,why,sizeof why);
+    if(!hostSource){
+        snprintf(line,sizeof line,"Games list features are off for this VPX build. %s",why);
+        roomLog(line);
+        return false;
+    }
 #endif
+    return true;
 }
 static bool copyField(uintptr_t address,void *dst,size_t len){
     SIZE_T got=0;
     return address && ReadProcessMemory(GetCurrentProcess(),(void*)address,dst,len,&got) && got==len;
+}
+// A looked-up function must still sit in executable memory of the player image.
+static void *hostCall(uint32_t rva){
+    uintptr_t image=(uintptr_t)GetModuleHandleW(NULL);
+    MEMORY_BASIC_INFORMATION region;
+    if(!rva || !VirtualQuery((void*)(image+rva),&region,sizeof region) || (uintptr_t)region.AllocationBase!=image ||
+       region.State!=MEM_COMMIT || !(region.Protect & (PAGE_EXECUTE|PAGE_EXECUTE_READ)))return NULL;
+    return (void*)(image+rva);
 }
 static uintptr_t livePlayer(void){
     uintptr_t player=0;
 #ifdef DOCKALIGN_TEST_ROOM
     uintptr_t slot=(uintptr_t)GetProcAddress(GetModuleHandleW(NULL),"testPlayer");
 #else
-    uintptr_t slot=(uintptr_t)GetModuleHandleW(NULL)+0x186bcb8;
+    uintptr_t slot=hostSource?(uintptr_t)GetModuleHandleW(NULL)+host.player:0;
 #endif
     return copyField(slot,&player,sizeof player)?player:0;
 }
 static uintptr_t liveDevice(void){
     uintptr_t player=livePlayer(),device=0;
-    if(!player || !copyField(player+0x520d0,&device,sizeof device))return 0;
+    if(!hostSource || !player || !copyField(player+host.vrDevice,&device,sizeof device))return 0;
     return device;
 }
 static bool readRoom(float room[4]){
     uintptr_t device=liveDevice();
-    if(!device || !copyField(device+0x38,room,4*sizeof(float)))return false;
+    if(!device || !copyField(device+host.roomYaw,room,sizeof(float)) ||
+       !copyField(device+host.roomOffset,room+1,3*sizeof(float)))return false;
     for(int i=0;i<4;i++)if(!isfinite(room[i]) || fabsf(room[i])>(i?1000.f:360.f))return false;
     return true;
-}
-static void roomLog(const char *msg){
-    FILE *f=_wfopen(logFile,L"a");
-    if(f){fprintf(f,"%s\n",msg);fclose(f);}
 }
 #include "WheelInput.h"
 static void ended(unsigned id,void *ctx,void *data){
@@ -339,7 +385,8 @@ static void ended(unsigned id,void *ctx,void *data){
     unsigned long long key=wcstoull(token,&end,10);
     if(!key || *end)return;
     float room[4];
-    if(!readRoom(room)){
+    // A verified built-in table needs no live check to read the room. A looked-up one does.
+    if((hostSource!=1 && !hostConfirmed()) || !readRoom(room)){
         roomLog("Live room unavailable. Exit VPX before starting another game to capture this adjustment.");
         return;
     }
@@ -423,7 +470,8 @@ static void started(unsigned id,void *ctx,void *data){
         bool menu=info.path && !*info.path;
         SetEnvironmentVariableW(L"DOCKALIGN_MENU",menu?L"1":NULL);
         menuRunning=menu;
-        if(menu && wheelFrameId && canStopWheel())SetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API","1");
+        if(menu && wheelFrameId)hostConfirmed();
+        if(menu && wheelFrameId && hostSource && canStopWheel())SetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API","1");
         if(menu){
             FILE *log=_wfopen(logFile,L"a");
             if(log){fputs("VPX menu or unnamed session. Align VR view centers the panel from the headset.\n",log);fclose(log);}
@@ -456,13 +504,15 @@ static void watchTable(unsigned session,const void *api){
     endpoint=session;
     startId=messages->id("VPX",versionedMessages?"OnGameStart:1":"OnGameStart");
     messages->subscribe(session,startId,started,NULL);
-    if(versionedMessages && GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0) && exactRoomHost()){
+    if(versionedMessages && GetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",NULL,0) && hostLayout()){
         wheelFrameId=messages->id("VPX","OnPrepareFrame:1");
         messages->subscribe(session,wheelFrameId,wheelFrame,NULL);
         SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED","1");
         endId=messages->id("VPX","OnGameEnd:1");
         messages->subscribe(session,endId,ended,NULL);
-        roomLog("VPX game-end room capture enabled for standalone 7267.");
+        roomLog(hostSource==1?"VPX game-end room capture enabled for a verified standalone build.":
+                hostSource==2?"VPX game-end room capture enabled. Layout saved earlier from this build's VPX symbols.":
+                "VPX game-end room capture enabled. Layout read from this build's VPX symbols.");
     }
     registerCabinetSetting(session);
 }
@@ -504,10 +554,9 @@ __declspec(dllexport) void DockAlignPluginLoad(uint32_t session,const void *api)
         return;
     }
     if(DockAlignCheckBuild(value,home,-1)==109){
-        // An unnamed editor table can also have an empty filename. Only the
-        // verified standalone host uses the wheel geometry adjustment.
-        char hash[65];
-        bool standalone=fingerprint(value,hash) && !strcmp(hash,STANDALONE_7267_HASH);
+        // An unnamed editor table can also have an empty filename. Only a
+        // standalone host with a known layout uses the wheel geometry adjustment.
+        bool standalone=DockAlignCheckBuild(value,home,-2)==1;
         if(!SetEnvironmentVariableW(L"DOCKALIGN_WHEEL_SUPPORTED",standalone?L"1":NULL))return;
         DWORD size=ExpandEnvironmentStringsW(L"%APPDATA%\\VPinballX\\10.9\\VPinballX.ini",old,N);
         if(!size || size>N || !SetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",old) ||

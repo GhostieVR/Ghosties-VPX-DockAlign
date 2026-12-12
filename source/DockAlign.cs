@@ -518,7 +518,7 @@ sealed partial class DockAlign : Form {
                 game.Dispose();game=null;
                 // Re-read after exit so even a short session has its final marker.
                 bool started=File.Exists(Log) && File.ReadLines(Log).Contains("OpenXR session started in VPX "+launchedPid.ToString(Inv)+".");
-                bool standalone=started && Is109(launchedFolder) && Compatibility(Path.Combine(launchedFolder,PlayerExe),0)==1;
+                bool standalone=started && Is109(launchedFolder) && Compatibility(Path.Combine(launchedFolder,PlayerExe),QueryGamesList)==1;
                 if(!ShouldReturnToFrontend(standalone,exitCode,started,ReadWheelReturn(),launchedViaCli)){
                     CompleteExit("VPX closed. "+(lastMessage??""));return;
                 }

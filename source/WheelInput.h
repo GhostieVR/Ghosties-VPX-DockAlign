@@ -1,6 +1,6 @@
-// Standalone 7267 only. Called on VPX's logic thread during OnPrepareFrame.
-// The matching PDB identifies the embedded FrontendUI and its normal selection
-// method. Never patch the catalog, synthesize navigation keys or launch a game.
+// Standalone 10.9 only. Called on VPX's logic thread during OnPrepareFrame.
+// The host layout (Layout.h) identifies the embedded FrontendUI and its normal
+// selection method. Never patch the catalog, synthesize navigation keys or launch a game.
 static unsigned wheelFrameId;
 static bool menuRunning,showGameLabels;
 static unsigned previousMask;
@@ -28,23 +28,25 @@ static int otherIndex(int count,int current){
     int pick=(int)(draw%range);
     return pick>=current?pick+1:pick;
 }
+static bool hostConfirmed(void);
 static bool randomWheel(void){
     uintptr_t image=(uintptr_t)GetModuleHandleW(NULL),player=0,ui=0,owner=0,range[3];
     int current;
 #ifdef DOCKALIGN_TEST_ROOM
     return false;
 #endif
-    if(!copyField(image+0x186bcb8,&player,8) || !player ||
-       !copyField(player+0x52050,&ui,8) || !ui)return false;
-    uintptr_t wheel=ui+0x1b98;
-    if(!copyField(wheel+0x1d8,&owner,8) || owner!=ui ||
-       !copyField(wheel,range,sizeof range) || !range[0] || range[1]<range[0] ||
+    typedef void (*Select)(void*,int,bool);
+    Select select=(Select)hostCall(host.select);
+    if(!hostConfirmed() || !select || !copyField(image+host.player,&player,8) || !player ||
+       !copyField(player+host.liveUI,&ui,8) || !ui)return false;
+    uintptr_t wheel=ui+host.frontend;
+    if(!copyField(wheel+host.owner,&owner,8) || owner!=ui ||
+       !copyField(wheel+host.viewOrder,range,sizeof range) || !range[0] || range[1]<range[0] ||
        range[2]<range[1] || (range[1]-range[0])%4 || range[1]-range[0]>4000000 ||
-       !copyField(wheel+0x2b4,&current,4))return false;
+       !copyField(wheel+host.selected,&current,4))return false;
     int count=(int)((range[1]-range[0])/4),pick=otherIndex(count,current);
     if(pick<0)return false;
-    typedef void (*Select)(void*,int,bool);
-    ((Select)(image+0x664010))((void*)wheel,pick,true);
+    select((void*)wheel,pick,true);
     char line[128];
     snprintf(line,sizeof line,"Random wheel selection %d -> %d of %d.",current+1,pick+1,count);
     roomLog(line);
@@ -140,7 +142,7 @@ static void applyMask(unsigned mask,unsigned shortcuts){
     SetEnvironmentVariableA("DOCKALIGN_KEYS",value);
 }
 
-// Exact standalone 7267 only, on the player logic thread. VPX ignores
+// Standalone 10.9 with a known layout only, on the player logic thread. VPX ignores
 // OpenXR button mappings while pointing at the menu. End one-press placement
 // through the normal calibration action, after the physical button is up.
 // Never toggle an already stopped player or send input to a table.
@@ -174,11 +176,32 @@ static uintptr_t wheelAction(uintptr_t input,unsigned offset){
     uintptr_t actions[2],action;
     unsigned id,actual;
     if(!copyField(input+offset,&id,4) || id>=1024 ||
-       !copyField(input+0x90,actions,sizeof actions) || !actions[0] ||
+       !copyField(input+host.actions,actions,sizeof actions) || !actions[0] ||
        actions[1]<actions[0] || (actions[1]-actions[0])/8<=id ||
        !copyField(actions[0]+8*id,&action,8) || !action ||
-       !copyField(action+0x100,&actual,4) || actual!=id)return 0;
+       !copyField(action+host.actionId,&actual,4) || actual!=id)return 0;
     return action;
+}
+// A layout says where each value lives, not that this build still uses it the
+// same way. Before the first use, check it against the running player: the
+// games list must point back at its owner, the three VR actions must carry
+// their own ids and the three functions must be code in the player image.
+// Not ready is not a failure: the player and its UI appear during startup.
+static bool hostConfirmed(void){
+    if(hostChecked)return hostChecked>0;
+    uintptr_t player=livePlayer(),ui=0,owner=0;
+    if(!hostSource || !player || !copyField(player+host.liveUI,&ui,8) || !ui)return false;
+    uintptr_t input=player+host.input;
+    bool ok=copyField(ui+host.frontend+host.owner,&owner,8) && owner==ui &&
+        wheelAction(input,host.viewUp) && wheelAction(input,host.viewDown) && wheelAction(input,host.centering) &&
+        hostCall(host.select) && hostCall(host.newSlot) && hostCall(host.setSlot);
+    hostChecked=ok?1:-1;
+    if(!ok){
+        hostSource=0;
+        SetEnvironmentVariableA("DOCKALIGN_MENU_STOP_API",NULL);
+        roomLog("Games list layout does not match the running VPX. Games list features are off. Table alignment is unaffected.");
+    }else if(hostSource!=1)roomLog("Games list layout confirmed against the running VPX.");
+    return ok;
 }
 // Record transitions only. This distinguishes missing VPX input from a
 // placement lock and from a panel that moved without its overlay.
@@ -186,11 +209,11 @@ static void traceHeightButtons(void){
     uintptr_t vr=liveDevice();
     if(!vr)return;
     for(int i=0;i<2;i++){
-        if(!heightActions[i])heightActions[i]=wheelAction(livePlayer()+0x52188,i?0x154:0x150);
+        if(!heightActions[i])heightActions[i]=wheelAction(livePlayer()+host.input,i?host.viewDown:host.viewUp);
         unsigned char held,placing;
-        if(!heightActions[i] || !copyField(heightActions[i]+0xe8,&held,1) || held==heightHeld[i])continue;
+        if(!heightActions[i] || !copyField(heightActions[i]+host.pressed,&held,1) || held==heightHeld[i])continue;
         heightHeld[i]=held;
-        if(held && copyField(vr+0x511,&placing,1)){
+        if(held && copyField(vr+host.positioning,&placing,1)){
             char line[128];
             snprintf(line,sizeof line,"VPX height %s pressed. Positioning %s, cabinet follow %s.",
                      i?"down":"up",placing?"active":"off",getFollowHeight()?"on":"off");
@@ -199,28 +222,29 @@ static void traceHeightButtons(void){
     }
 }
 static bool pulseCalibration(uintptr_t player,bool start){
-    uintptr_t image=(uintptr_t)GetModuleHandleW(NULL);
-    uintptr_t action=wheelAction(player+0x52188,0x168);
+    typedef int (*NewSlot)(void*);
+    typedef void (*SetSlot)(void*,int,bool);
+    NewSlot newSlot=(NewSlot)hostCall(host.newSlot);
+    SetSlot set=(SetSlot)hostCall(host.setSlot);
+    uintptr_t action=wheelAction(player+host.input,host.centering);
     unsigned char held;
-    if(!action || !copyField(action+0xe8,&held,1))return false;
+    if(!newSlot || !set || !action || !copyField(action+host.pressed,&held,1))return false;
     if(held){
         if(start)return false; // A physical press already owns the toggle.
         if(!waitingRelease)roomLog("Wheel placement complete. Release Align to enable height changes.");
         waitingRelease=true;return false;
     }
-    typedef int (*NewSlot)(void*);
-    typedef void (*SetSlot)(void*,int,bool);
     if(slotAction!=action || alignmentSlot<0){
-        alignmentSlot=((NewSlot)(image+0x2bb9f0))((void*)action);
+        alignmentSlot=newSlot((void*)action);
         slotAction=action;
     }
     if(alignmentSlot<0)return false;
-    SetSlot set=(SetSlot)(image+0x2bba20);
     set((void*)action,alignmentSlot,true);
     set((void*)action,alignmentSlot,false);
     return true;
 }
 #else
+static bool hostConfirmed(void){return hostSource!=0;}
 static bool pulseCalibration(uintptr_t player,bool start){
     typedef bool (*TestPulse)(uintptr_t);
     TestPulse pulse=(TestPulse)GetProcAddress(GetModuleHandleW(NULL),start?"testWheelStart":"testWheelStop");
@@ -239,15 +263,15 @@ static void startWheelPlacement(void){
     ULONGLONG age=GetTickCount64()-strtoull(request,NULL,10);
     uintptr_t player=livePlayer(),vr=liveDevice();
     unsigned char enabled,interactive;
-    if(age>3000 || !player || !vr || !copyField(vr+0x511,&enabled,1) ||
-       !copyField(vr+0x171,&interactive,1) || enabled){
+    if(age>3000 || !player || !vr || !copyField(vr+host.positioning,&enabled,1) ||
+       !copyField(vr+host.interactive,&interactive,1) || enabled){
         SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
         roomLog("Saved wheel placement not started. Positioning already on, unavailable or request expired.");
         return;
     }
     if(interactive!=1 || !pulseCalibration(player,true))return;
     SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
-    if(copyField(vr+0x511,&enabled,1) && enabled)
+    if(copyField(vr+host.positioning,&enabled,1) && enabled)
         roomLog("Wheel positioning started for the saved dock.");
     else roomLog("VPX did not start wheel positioning. Dock both controllers and align manually.");
 }
@@ -259,8 +283,8 @@ static void finishWheelPlacement(void){
     if(age<120)return; // Allow the render thread to consume the grip pair.
     uintptr_t player=livePlayer(),vr=liveDevice();
     unsigned char enabled,interactive;
-    if(age>15000 || !player || !vr || !copyField(vr+0x511,&enabled,1) ||
-       !copyField(vr+0x171,&interactive,1) || interactive!=1 || enabled!=1){
+    if(age>15000 || !player || !vr || !copyField(vr+host.positioning,&enabled,1) ||
+       !copyField(vr+host.interactive,&interactive,1) || interactive!=1 || enabled!=1){
         SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
         waitingRelease=false;
         roomLog("Wheel stop cleared. Positioning already off, unavailable or request expired.");
@@ -269,12 +293,12 @@ static void finishWheelPlacement(void){
     if(!pulseCalibration(player,false))return;
     SetEnvironmentVariableA("DOCKALIGN_MENU_STOP",NULL);
     waitingRelease=false;
-    if(copyField(vr+0x511,&enabled,1) && !enabled)
+    if(copyField(vr+host.positioning,&enabled,1) && !enabled)
         roomLog("Wheel positioning ended. Height adjustments enabled.");
     else roomLog("VPX did not end wheel positioning. Press Align again to exit positioning.");
 }
 
-// Only subscribed for the exact standalone 7267 image. Its public API has
+// Only subscribed for a standalone image with a known layout. Its public API has
 // no panel pose. Sample the applied height, including holds and custom bindings,
 // independently of SDL discovery. Never write to the player or saved dock.
 static bool havePanel;
@@ -289,11 +313,12 @@ static void updateWheelHeight(void){
     // pose valid, width and continuous controller positioning.
     unsigned char flags[2],valid,positioning;
     float pose[7],width;
-    if(!vr || !copyField(vr+0x171,flags,2) || flags[0]!=1 || flags[1] ||
-       !copyField(vr+0x1f0,&valid,1) || valid!=1 ||
-       !copyField(vr+0x511,&positioning,1) || positioning ||
-       !copyField(vr+0x1d4,pose,sizeof pose) || !isfinite(pose[5]) ||
-       !copyField(vr+0x488,&width,4) || !isfinite(width) || width<=0){
+    if(!vr || !copyField(vr+host.interactive,flags,1) || flags[0]!=1 ||
+       !copyField(vr+host.reanchor,flags+1,1) || flags[1] ||
+       !copyField(vr+host.poseValid,&valid,1) || valid!=1 ||
+       !copyField(vr+host.positioning,&positioning,1) || positioning ||
+       !copyField(vr+host.pose,pose,sizeof pose) || !isfinite(pose[5]) ||
+       !copyField(vr+host.width,&width,4) || !isfinite(width) || width<=0){
         if(havePanel)resetWheelHeight();
         return;
     }
@@ -314,12 +339,14 @@ static void updateWheelHeight(void){
 static void wheelFrame(unsigned id,void *ctx,void *data){
     (void)id;(void)ctx;(void)data;
     if(!menuRunning)return;
+    if(hostConfirmed()){
 #ifndef DOCKALIGN_TEST_ROOM
-    traceHeightButtons();
+        traceHeightButtons();
 #endif
-    startWheelPlacement();
-    finishWheelPlacement();
-    updateWheelHeight();
+        startWheelPlacement();
+        finishWheelPlacement();
+        updateWheelHeight();
+    }
     static char previous[2048],device[128];
     static WheelSignal signals[22];
     static WheelPull pull;

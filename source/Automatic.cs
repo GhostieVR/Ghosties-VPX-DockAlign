@@ -18,6 +18,9 @@ sealed partial class DockAlign {
     delegate int CheckBuild(string exe,string root,int ask);
     // Standalone has no version resource. Use the same fingerprints as the plugin.
     const int QueryProfileFamily=-1;
+    // 1 when the games list features can run: a verified standalone (7267, 7328), or an allowed
+    // later 10.9 standalone player whose own PDB supplies the layout.
+    const int QueryGamesList=-2;
     static int Compatibility(string exe,int ask){
         exe=Path.GetFullPath(exe);
         if(!File.Exists(exe))return 0;
@@ -40,7 +43,7 @@ sealed partial class DockAlign {
     static int RequireBuild(string exe){
         int state=Compatibility(exe,0);
         if(state==2)state=Compatibility(exe,1);
-        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, a supported 10.8.1 build or the official 10.9.0 build 7267. You can still launch VPX directly.");
+        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, a supported 10.8.1 build or a 10.9.0 beta. You can still launch VPX directly.");
         if(state!=1 && state!=3)throw new Exception("Alignment is off for this build. Open VPX directly to play, or select this executable under Automatic alignment and choose Compatibility settings.");
         return state;
     }
@@ -262,7 +265,7 @@ sealed partial class DockAlign {
                 }
                 bool newer=Is109(folder);
                 if(newer && version=="0.0.0.0")version="10.9.0.7267";
-                cabinet.Enabled=newer && !GenericMode && state==1;
+                cabinet.Enabled=newer && !GenericMode && Compatibility(path.Text,QueryGamesList)==1;
                 cabinet.Checked=cabinet.Enabled && ReadWheelCabinet(folder);
                 disable.Enabled=state!=0 && EnabledForNormal(GlobalProfile(newer));
                 title.Text="VPX BGFX  "+version+"     /     "+BuildLabel(state)+"     /     "+PermissionLabel(state);

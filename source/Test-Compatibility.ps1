@@ -1,4 +1,4 @@
-param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[string]$Table)
+param([string]$Compiler,[string]$OpenXRInclude,[string]$TestDirectory,[string]$Table,[string]$Standalone109,[string]$Editor109)
 $ErrorActionPreference='Stop'
 $cc=(Resolve-Path $Compiler).Path
 $rc=Join-Path (Split-Path $cc) 'x86_64-w64-mingw32-windres.exe'
@@ -126,6 +126,7 @@ Expect 4
 RunHost skip
 [IO.File]::WriteAllText($decision,'allow')
 Expect 3
+if($check.Invoke($null,@($exe,-2)) -ne 0){throw 'Games list enabled without VPX symbols'}
 $start=$app.GetMethod('Configure',$flags).Invoke($null,@((Resolve-Path $Table).Path,"$dir/settings",'70'))
 if($start.EnvironmentVariables['DOCKALIGN_TRIAL'] -ne '1'){throw 'Private launch did not enable trial'}
 RunHost missing
@@ -134,3 +135,46 @@ $stream=[IO.File]::Open($exe,'Append')
 try{$stream.WriteByte(0)}finally{$stream.Dispose()}
 Expect 2
 Write-Output 'PASS older and unrelated hosts, skip, approved trial, native fallback, private launch and changed build reset.'
+# Optional folders of a later official 10.9 package, each with its PDB.
+# Games list support must come from that build's own symbols, only after the
+# owner allows the build, and never for the editor edition.
+function Games($player){$check.Invoke($null,@($player,-2))}
+if($Standalone109){
+    $folder=(New-Item -ItemType Directory "$dir/standalone").FullName
+    $player="$folder\VPinballX_BGFX64.exe"
+    Copy-Item (Join-Path $Standalone109 'VPinballX_BGFX64.exe'),(Join-Path $Standalone109 'VPinballX_BGFX64.pdb') $folder
+    if((Get-FileHash $player).Hash -eq 'EEB68B1D3EE965D2D81BCA545597D1F8DC2E27E6149E9453710872E55508A157'){
+        # Verified Beta 2 (7328): no prompt, and its built-in layout needs no PDB.
+        $bare=(New-Item -ItemType Directory "$dir/beta2").FullName
+        Copy-Item $player $bare
+        if($check.Invoke($null,@("$bare\VPinballX_BGFX64.exe",0)) -ne 1 -or (Games "$bare\VPinballX_BGFX64.exe") -ne 1){throw 'Verified Beta 2 standalone rejected'}
+        'PASS verified Beta 2 standalone: no prompt, games list features without its PDB'
+        # One appended byte makes an unverified copy that still matches its PDB.
+        $stream=[IO.File]::Open($player,'Append')
+        try{$stream.WriteByte(0)}finally{$stream.Dispose()}
+    }
+    $hash=(Get-FileHash $player).Hash
+    $choice="$dir/settings/compat-$hash.txt"
+    $layout="$dir/settings/layout-$hash.txt"
+    if($check.Invoke($null,@($player,0)) -ne 2 -or $check.Invoke($null,@($player,-1)) -ne 109){throw 'Later standalone not offered as a 10.9 trial'}
+    if((Games $player) -ne 0 -or (Test-Path $layout)){throw 'Games list enabled before the build was allowed'}
+    [IO.File]::WriteAllText($choice,'allow')
+    if((Games $player) -ne 1 -or !(Test-Path $layout)){throw 'Allowed standalone did not resolve its layout'}
+    $saved=Get-Content $layout -Raw
+    Remove-Item "$folder\VPinballX_BGFX64.pdb"
+    if((Games $player) -ne 1 -or (Get-Content $layout -Raw) -ne $saved){throw 'Saved layout not reused'}
+    Remove-Item $layout
+    if((Games $player) -ne 0 -or (Test-Path $layout)){throw 'Games list enabled without symbols or a saved layout'}
+    [IO.File]::WriteAllText($layout,$saved)
+    [IO.File]::WriteAllText($choice,'skip')
+    if((Games $player) -ne 0){throw 'Games list enabled for a skipped build'}
+    "PASS later standalone: trial first, layout from its PDB, saved layout reused, off without symbols or when skipped"
+}
+if($Editor109){
+    $folder=(New-Item -ItemType Directory "$dir/editor").FullName
+    $player="$folder\VPinballX_BGFX64.exe"
+    Copy-Item (Join-Path $Editor109 'VPinballX_BGFX64.exe'),(Join-Path $Editor109 'VPinballX_BGFX64.pdb') $folder
+    [IO.File]::WriteAllText("$dir/settings/compat-$((Get-FileHash $player).Hash).txt",'allow')
+    if($check.Invoke($null,@($player,0)) -ne 3 -or (Games $player) -ne 0){throw 'Editor edition must stay a trial without games list features'}
+    'PASS later editor edition: trial only, no games list features'
+}

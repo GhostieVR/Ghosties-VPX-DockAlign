@@ -1,3 +1,46 @@
+1.13.1, December 12, 2026
+
+VPX 10.9.0 Beta 2 (v10.9.0-7328-01908a0fb) moved g_pplayer, all three called
+functions, Player::m_pininput, LiveUI::m_frontendUI and FrontendUI::m_liveUI
+and m_selected. Beta 1 downloads were withdrawn. Layout.h now looks up every
+private item by name in the PDB shipped beside the player and checks its type
+or signature. The 7267 table stays built in. A lookup is cached in
+settings/layout-<SHA-256>.txt. Before first use the plugin checks the layout
+against the running player (hostConfirmed in WheelInput.h) and turns the games
+list features off if it fails. After the owner's headset session (below), the
+Beta 2 standalone hash was added to the verified list with a built-in table
+(layout7328) equal to its PDB lookup. Builds after 7328 stay a trial. The setup
+wizard's controller label no longer disables, which drew it dark on dark.
+
+LayoutTest.c: the lookup on the installed 7267 PDB equals the hand-verified
+table in all 25 fields. Beta 2 standalone and editor resolve. 10.8.1, a missing
+PDB and another build's PDB are refused. --cache covers the saved file.
+Test-Compatibility with -Standalone109 and -Editor109 (official Beta 2 folders)
+checks trial first, lookup after allow, reuse of the saved layout, off without
+symbols or when skipped, and never for the editor edition. WheelInputTest and
+ten Test-Auto configurations pass unchanged on the built-in table.
+
+The real Beta 2 standalone player ran twice on the desktop with a private
+-PrefPath and no headset. It logged "Games list layout confirmed against the
+running VPX." With 7267's FrontendUI::m_liveUI offset written into the saved
+layout it logged "does not match", turned the features off and kept running.
+Those desktop runs did not exercise random selection, the height actions,
+one-press placement or room capture at game end. The owner then played this
+build on Beta 2 in a headset on December 12, 2026 and reported it good. No
+per-feature results were recorded. MotionTest,
+ControlsTest, Test-Tables, Test-Preferences, Test-Return and Build-Test were
+not run; their code did not change.
+
+This version also takes the re-measured Arcade2TV-XR model and draws it
+3 cm higher (CAB_BASE_UP_M, three 1 cm VPX height steps). Ten Test-Auto
+configurations pass after that change. The owner's Beta 2 session used this
+model.
+
+Test-Compatibility and Test-Preferences load DockAlign.exe into PowerShell.
+A second load in the same session returns the first copy with its old folder,
+which gave "Expected build state 3, got 2". Run each suite in a new
+powershell.exe process.
+
 1.13.0, December 11, 2026
 
 X-Arcade Sensor mode was tuned from recordings of one X-Arcade2TV-XR tilt

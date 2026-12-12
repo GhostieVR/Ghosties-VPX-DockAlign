@@ -104,7 +104,7 @@ sealed partial class DockAlign {
             button.AccessibleDescription=details[i]+" "+examples[i];
             detail.Click+=(s,e)=>{button.Checked=true;button.Focus();};
         }
-        PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 7267 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,361,496,64);
+        PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 10.9 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,361,496,64);
         PlaceSetup(f,new Label{ForeColor=Teal},"Next saves your choice. Change it later under Auto-save position.",22,432,496,44);
         return buttons;
     }
@@ -197,8 +197,11 @@ sealed partial class DockAlign {
                                 var type=PlaceSetup(f,new Label{ForeColor=i==0?WizardAccent:Muted},types[i],22,494+i*46,496,44);
                                 tips.SetToolTip(type,"Change the sensor type any time: open Controls and nudge, choose Tune nudge,\nand hover over Nudge sensor type for the full description of each.");
                             }
+                            var deviceLabelColor=deviceLabel.ForeColor;
                             Action updatePreset=()=>{
-                                device.Enabled=deviceLabel.Enabled=preset.Checked;
+                                // A disabled Label draws in the system's dark grey, unreadable on this background.
+                                device.Enabled=preset.Checked;
+                                deviceLabel.ForeColor=preset.Checked?deviceLabelColor:Muted;
                                 next.Enabled=!preset.Checked || device.SelectedIndex>=0;
                                 note.Text=!preset.Checked?"Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge.":
                                     device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":
