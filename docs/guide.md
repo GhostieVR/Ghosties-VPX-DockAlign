@@ -83,6 +83,8 @@ another so VPX can write the final position.
 
 On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
 
+On the same page, check **X-Arcade plunger filter** to stop VPX 10.9 launching the ball when you bring the plunger home by hand. Save your plunger in Open controls first and close VPX. Next applies it. **Tune plunger** has the same checkbox.
+
 ![Optional X-Arcade nudge preset](images/wizard-ghostie.png)
 
 Step 4 asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults while preserving individual table overrides. Next saves your choice. Reopening the wizard keeps your existing selection.
@@ -140,8 +142,8 @@ wheel this centers the menu. During play with menus closed it moves the room.
 On standalone build 7267 or 7328, the cabinet alignment button and left stick click
 can now place the games list with one press. Wake both controllers, hold
 them steady or dock them, tap once and wait for the lock cue. VPX uses the
-grip spacing for panel width. DockAlign starts at 140% of that width and
-raises the center 36 cm above its usual position. Resizing keeps the center
+grip spacing for panel width. DockAlign starts at 160% of that width and
+raises the center 40 cm above its usual position. Resizing keeps the center
 in place. Previously saved wheel settings take priority.
 
 Open VR wheel on the main screen to adjust height and size independently.
@@ -300,7 +302,7 @@ Cabinet defaults apply wherever a table has no position override. The defaults f
 | Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
 | Table away | −32 cm | Moves the table farther from you |
-| Raise player | −6 cm | Makes you feel taller by lowering the table |
+| Raise player | −10 cm | Makes you feel taller by lowering the table |
 
 At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
 
@@ -442,6 +444,7 @@ The line shows how far the virtual plunger travels for each physical pull. The d
 - Lower **Travel limit** to cap deep pulls. A 75% limit leaves a half pull unchanged at default scale. Scale applies after the cap.
 - Raise **Sensitivity curve** for finer skill shots. At 100%, half a pull gives 25% travel while full pull still reaches 100% with other settings at defaults.
 - Increase **Full release time** to slow a fast return. Try 80 ms. A slow physical release may already take longer.
+- Check **X-Arcade plunger filter** if you bring the plunger home by hand (VPX 10.9). VPX treats any return faster than about one stroke a second as a release: the plunger on screen jitters and the ball is launched. With this on, a guided plunger pushes the ball only as fast as it arrives, and a plunger you let go launches as usual. DockAlign sends the plunger's speed to VPX on the other axis of the same stick, so the plunger must be on a stick axis and that axis must not be a nudge sensor. Buttons on it keep working. It applies in VR, where DockAlign runs. In desktop play with this on, a released plunger pushes the ball more softly. Leave it off for a plunger that reports its own speed, such as a Pinscape.
 - Older profiles with reduced **Maximum virtual pull** retain it as **Previous maximum pull**. It applies before the dead zone and limit. Set it to 100% and save to retire it.
 
 Choose **Use settings**, then **Save all** in cabinet controls. **Save buttons only** leaves plunger changes unsaved.

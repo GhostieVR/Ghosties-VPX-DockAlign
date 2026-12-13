@@ -67,6 +67,9 @@ typedef struct {
     uint64_t last;
     int sent;
     NudgeState nudge;
+    // Plunger feed, see plungerFeed.
+    double rampFrom,rampTo,rampMs,reportMs;
+    uint64_t rampAt,reported;
 } MotionAxis;
 static MotionAxis motionAxes[3];
 static int nudgeGain=100;
@@ -106,6 +109,122 @@ __declspec(dllexport) double DockAlignXArcadeNudge(int axis,int settle,double ra
     preview[axis].in=raw;
     return preview[axis].out;
 }
+// Plunger feed.
+// VPX rebuilds a plunger position every millisecond from the reports it is
+// given. When none arrives for 10 ms it repeats the last one as if it were
+// new (PlungerSensor::StepOneMillisecond). A controller that reports every
+// 30 ms, like the X-Arcade, is therefore read as moving, stopping and jumping,
+// and the plunger on screen jitters while the hand moves steadily.
+// With a speed axis connected (see Plunger speed), the feed gives VPX a
+// position every frame: a straight line from the travel
+// already sent to each new report, taking as long as reports have been taking
+// to arrive. The plunger follows the hand one report late and VPX sees steady
+// motion. A controller that reports every few milliseconds is hardly changed.
+#define FEED_GAP_MS 60
+static double plungerFeed(const MotionAxis *m,uint64_t now){
+    double done=m->rampMs>0?(now-m->rampAt)/1e6/m->rampMs:1;
+    return done>=1?m->rampTo:m->rampFrom+(m->rampTo-m->rampFrom)*done;
+}
+
+// Plunger speed.
+// With only a position to go on, VPX decides the plunger was let go as soon as
+// it comes in more than 10% of its travel within 100 ms, about one stroke a
+// second. It then drives the plunger on screen ahead of the hand at launch
+// speed and hits the ball with a launch from the highest point of the last
+// 100 ms (PlungerSensor::GetHitVelocity). A plunger guided home by hand passes
+// that speed easily, so the plunger lurches and the ball is launched.
+// VPX leaves the rule out when the plunger also has a speed axis mapped
+// (Mapping.Plunger0.Velocity) and takes the launch from that axis instead.
+// DockAlign drives the axis: 0 while the plunger is guided, so the ball is
+// pushed at the speed the plunger really arrives with, and VPX's own launch
+// speed for the height it fell from when it was let go.
+// Let go means it came most of the way in and most of the fall of the last
+// quarter second happened within one spring stroke, 50 ms and a report. A
+// spring takes the same time from any height. A hand takes longer the further
+// it comes.
+// A plunger that is let go seldom reports rest first. It bounces: 100, 67, 4,
+// 50, 0 is a typical run of reports. So the fall is judged at the first report
+// well below where it started, and until the launch is over the travel sent
+// stays at rest. A bounce sent to VPX would pull the plunger on screen back
+// before it reached the ball.
+#define SPEED_REPORTS 64
+#define SPEED_STROKE_MS 50
+#define SPEED_LOOK_MS 250
+#define SPEED_HOLD_MS 120
+#define SPEED_AGAIN_MS 300
+#define SPEED_REST .02
+#define SPEED_LOW .35
+#define SPEED_LEAST .05
+typedef struct { uint64_t at; double pull; } PullReport;
+static PullReport pullReports[SPEED_REPORTS];
+static int pullHead,pullCount;
+static uint32_t speedDevice;
+static int speedAxis,speedValue,speedSent;
+static double speedScale,speedDead,speedLimit;
+static uint64_t speedUntil;
+static double plungerPull(const MotionAxis *m,int raw){
+    double pull=raw*m->sign,full=m->sign>0?32767:32768;
+    if(pull<=0)return pull/full;
+    return fmin(1,pull*(1.0-curvePercent*0.01*(1.0-pull/full))*maxPull*0.01/full);
+}
+static const PullReport *pullBack(int i){return &pullReports[(pullHead-1-i+2*SPEED_REPORTS)%SPEED_REPORTS];}
+// Highest pull since a moment, counting where the plunger was at that moment.
+static double pullSince(uint64_t when){
+    double top=0;
+    for(int i=0;i<pullCount;i++){
+        const PullReport *r=pullBack(i);
+        if(r->at>when){top=fmax(top,r->pull);continue;}
+        double at=r->pull;
+        if(i){
+            const PullReport *next=pullBack(i-1);
+            if(next->at-r->at<=FEED_GAP_MS*1000000ULL)at+=(next->pull-at)*(when-r->at)/(next->at-r->at);
+        }
+        return fmax(top,at);
+    }
+    return top;
+}
+static bool plungerLetGo(MotionAxis *m,int raw,uint64_t now){
+    double pull=plungerPull(m,raw),before=pullCount?pullBack(0)->pull:0;
+    pullReports[pullHead]=(PullReport){now,pull};
+    pullHead=(pullHead+1)%SPEED_REPORTS;
+    if(pullCount<SPEED_REPORTS)pullCount++;
+    if(!speedDevice || pull>=before || now<speedUntil+(SPEED_AGAIN_MS-SPEED_HOLD_MS)*1000000ULL)return false;
+    uint64_t stroke=(uint64_t)((SPEED_STROKE_MS+m->reportMs)*1e6),look=SPEED_LOOK_MS*1000000ULL;
+    double top=pullSince(now>stroke?now-stroke:0),from=fmax(top,pullSince(now>look?now-look:0));
+    double low=fmax(0,pull),fell=top-low;
+    if(fell<SPEED_LEAST || low>fmax(SPEED_REST,SPEED_LOW*from))return false;
+    // How much of the height it had a quarter second ago it still had one
+    // stroke ago. A steady hand never has more than 56%.
+    double share=fmin(1,fmax(0,(top/from-.6)/.25));
+    if(share<=0)return false;
+    fell=top;
+    // VPX's launch speed for a pull, in strokes a second, as the axis value
+    // its dead zone, limit and scale turn back into that speed.
+    double axis=fmin(speedLimit,100/13.0*fell*share/fabs(speedScale));
+    axis=speedDead+(1-speedDead)*axis;
+    speedValue=(int)lround(fmax(-32768,fmin(32767,(speedScale<0?32768:-32768)*axis)));
+    speedUntil=now+SPEED_HOLD_MS*1000000ULL;
+    return true;
+}
+static void plungerReport(MotionAxis *m,int raw,uint64_t now){
+    // Rest for as long as the launch lasts, whatever the plunger bounces to.
+    if((plungerLetGo(m,raw,now) || now<speedUntil) && raw*m->sign>0){
+        m->rampFrom=m->rampTo=0;
+        m->rampAt=m->reported=now;
+        return;
+    }
+    m->rampFrom=plungerFeed(m,now);
+    double gap=(now-m->reported)/1e6;
+    // After a pause the gap says nothing about the report rate.
+    if(gap>=1 && gap<=FEED_GAP_MS)m->reportMs=m->reportMs?m->reportMs+.25*(gap-m->reportMs):gap;
+    // The usual gap, not this one: reports reach the filter a frame apart
+    // or two, and a line drawn to each gap would speed up and slow down.
+    m->rampMs=m->reportMs;
+    m->rampTo=raw;
+    m->rampAt=now;
+    m->reported=now;
+}
+
 static NudgeRing *ringAxis(const MotionAxis *m){
     int i=(int)(m-motionAxes);
     return i>=0 && i<2 && ringOn[i]?&rings[i]:NULL;
@@ -174,7 +293,15 @@ static bool filterMotion(void *unused,MotionEvent *event){
         MotionAxis *m=&motionAxes[i];
         if(!m->device || event->a.device!=m->device || event->a.axis!=m->axis)continue;
         // Re-evaluate under the lock in case hardware moved while the frame queued a tail.
-        int value=tail?motionValue(m):sampleMotion(m,event->a.value,ticksNS());
+        int value;
+        if(m->sign && speedDevice && !tail){
+            // A report only steers the feed. The frame sends the travel.
+            uint64_t now=ticksNS();
+            int raw=event->a.value;
+            plungerReport(m,raw,now);
+            double fed=plungerFeed(m,now);
+            value=sampleMotion(m,(int)lround(fed),now);
+        }else value=tail?motionValue(m):sampleMotion(m,event->a.value,ticksNS());
         keep=value!=m->sent;
         event->a.value=(int16_t)value;
         m->sent=value;
@@ -190,7 +317,10 @@ static void tickMotion(void){
         AcquireSRWLockExclusive(&motionLock);
         MotionAxis *m=&motionAxes[i];
         if(m->device){
-            advanceMotion(m,ticksNS());
+            uint64_t now=ticksNS();
+            if(m->sign && speedDevice){
+                sampleMotion(m,(int)lround(plungerFeed(m,now)),now);
+            }else advanceMotion(m,now);
             if(motionValue(m)!=m->sent){
                 event.a.type=0x600;
                 event.a.reserved=MOTION_TAIL;
@@ -198,6 +328,23 @@ static void tickMotion(void){
                 event.a.axis=(uint8_t)m->axis;
                 event.a.time=m->last;
             }
+        }
+        ReleaseSRWLockExclusive(&motionLock);
+        if(event.a.type)pushEvent(&event);
+    }
+    if(speedDevice){
+        MotionEvent event={0};
+        AcquireSRWLockExclusive(&motionLock);
+        uint64_t now=ticksNS();
+        int want=now<speedUntil?speedValue:0;
+        if(want!=speedSent){
+            speedSent=want;
+            event.a.type=0x600;
+            event.a.reserved=MOTION_TAIL;
+            event.a.device=speedDevice;
+            event.a.axis=(uint8_t)speedAxis;
+            event.a.value=(int16_t)want;
+            event.a.time=now;
         }
         ReleaseSRWLockExclusive(&motionLock);
         if(event.a.type)pushEvent(&event);
@@ -233,6 +380,31 @@ static void bindMotion(const wchar_t *ini,const wchar_t *key,int index){
     for(int j=0;j<index;j++)
         if(m->device==motionAxes[j].device && m->axis==motionAxes[j].axis)m->device=0;
 }
+// The speed axis VPX reads for the plunger, when one is mapped.
+static void bindSpeed(const wchar_t *ini){
+    wchar_t mapping[512],device[80],kind;
+    int axis;
+    double dead,scale,limit;
+    speedDevice=0;
+    speedSent=speedValue=0;
+    speedUntil=0;
+    pullHead=pullCount=0;
+    GetPrivateProfileStringW(L"Input",L"Mapping.Plunger0.Velocity",L"",mapping,512,ini);
+    if(!motionAxes[2].device || swscanf(mapping,L"%79l[^;];%d;%lc;%lf;%lf;%lf",device,&axis,&kind,&dead,&scale,&limit)!=6 ||
+       axis<512 || axis>767 || kind!=L'V' || !(dead>=0 && dead<1) || !scale || !(limit>0)){
+        report("Plunger speed axis not usable. VPX's own release rule applies.");return;
+    }
+    uint32_t id=motionDevice(device);
+    for(int j=0;j<3;j++)
+        if(id==motionAxes[j].device && axis-512==motionAxes[j].axis)id=0;
+    if(!id){report("Plunger speed axis missing or shared with another filter. VPX's own release rule applies.");return;}
+    speedAxis=axis-512;
+    speedScale=scale;
+    speedDead=dead;
+    speedLimit=fmin(1,limit);
+    speedDevice=id;
+    report("Plunger speed axis connected.");
+}
 static void stopMotion(void){
     if(!filtering)return;
     EventFilter current=NULL;
@@ -264,6 +436,16 @@ static void startMotion(void){
         if(fields!=4)return;
         report("Using table nudge settings.");
     }
+    // settings/plunger-speed.txt holds "on" while DockAlign drives the speed
+    // axis mapped for the plunger. Without it a mapped speed axis belongs to
+    // the plunger's own hardware and is left alone.
+    bool softPlunger=false;
+    siblingPath(file,profilePath,L"plunger-speed.txt");
+    if((settings=_wfopen(file,L"r"))){
+        char word[4]="";
+        softPlunger=fscanf(settings,"%3s",word)==1 && !strcmp(word,"on");
+        fclose(settings);
+    }
     int settle=-1;
     siblingPath(file,profilePath,L"x-arcade-nudge.txt");
     if((settings=_wfopen(file,L"r"))){
@@ -273,7 +455,7 @@ static void startMotion(void){
     if(suppression<0 || suppression>100 || recoveryMs<0 || recoveryMs>1000 ||
        maxPull<1 || maxPull>200 || nudgeGain<0 || nudgeGain>200 || smoothMs<0 || smoothMs>100 ||
        releaseMs<0 || releaseMs>500 || curvePercent<0 || curvePercent>100 ||
-       !(settle>=0||smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100))return;
+       !(settle>=0||smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100||softPlunger))return;
     if(!recoveryMs)suppression=0;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
@@ -296,12 +478,17 @@ static void startMotion(void){
         bindMotion(ini,L"Mapping.Nudge0.AccX",0);
         bindMotion(ini,L"Mapping.Nudge0.AccY",1);
     }
-    if(releaseMs || curvePercent || maxPull!=100)bindMotion(ini,L"Mapping.Plunger0.Position",2);
+    // The speed axis needs the plunger's position even with no plunger filter set.
+    bool plungerFilter=releaseMs || curvePercent || maxPull!=100;
+    if(plungerFilter || softPlunger)bindMotion(ini,L"Mapping.Plunger0.Position",2);
+    speedDevice=0;
+    if(softPlunger)bindSpeed(ini);
+    if(!plungerFilter && !speedDevice)motionAxes[2].device=0;
     if(settle<0 && (smoothMs || suppression || nudgeGain!=100))report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
-    if(releaseMs || curvePercent || maxPull!=100)report(motionAxes[2].device?
+    if(plungerFilter)report(motionAxes[2].device?
         "Plunger filter connected.":"Plunger filter missing mapped SDL position axis.");
-    if(!(motionAxes[0].device || motionAxes[1].device || motionAxes[2].device))return;
+    if(!(motionAxes[0].device || motionAxes[1].device || motionAxes[2].device)){speedDevice=0;return;}
     previousFilter=NULL;
     previousData=NULL;
     getFilter(&previousFilter,&previousData);

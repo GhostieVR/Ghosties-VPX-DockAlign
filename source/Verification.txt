@@ -1,3 +1,53 @@
+1.13.2, December 12, 2026
+
+X-Arcade plunger filter (Motion.h, Plunger.cs, ControlSetup.cs, Setup.cs).
+VPX 10.9 with only a plunger position decides the plunger was let go once it
+comes in more than 10% of travel within 100 ms (PlungerSensor::GetHitVelocity,
+identical in Beta 2 and master on December 12). It then drives the plunger on
+screen at launch speed and launches the ball. With a speed axis mapped it uses
+that axis instead. DockAlign maps Mapping.Plunger0.Velocity to the other axis
+of the plunger's stick (scale 20, limit 0.45) and drives it: 0 while guided,
+VPX's launch speed for the height fallen from when let go. It acts only while
+settings/plunger-speed.txt holds "on", so a plunger's own speed sensor is left
+alone. While on, each plunger report also becomes a per-frame line to VPX
+(the feed) and the travel sent stays at rest for the 120 ms of a launch.
+
+MotionTest (built with the layer's compiler, run with the Beta 2 SDL364.dll
+and a simulated clock): every earlier check; steady frame steps from 30 ms
+reports at 90, 72 and 45 fps; no speed at 0.2, 1.3 and 3 strokes a second;
+VPX's launch speed when let go from 80%; about 52% after guiding to 50%; a
+full launch from a recorded bounce (100, 67, 4, 50, 0); the speed axis with no
+plunger filter set; nothing without plunger-speed.txt. ControlsTest checks the
+mapping: partner axis, off, a plunger with its own speed sensor, a trigger
+axis, an axis used by nudge, a button under 45% and no saved plunger.
+Build-Test, Test-Tables (with the Beta 2 standalone folder) and
+Test-Preferences pass. Test-Auto, Test-Compatibility, Test-Return, Test-Scale,
+LayoutTest and WheelInputTest were not rerun.
+
+The owner played four test builds of the layer on VPX 10.9.0 Beta 2 in a
+headset on an Arcade2TV-XR on December 12, 2026, with the mapping added by
+hand. Recordings from those sessions, replayed through a port of VPX's plunger
+code, showed the release rule firing on nearly every guided return before the
+change. On the last test build the owner reported no jitter, gentle guided
+moves and reliable launches from quick pulls and small taps. The release build
+differs from it: the recorder and per-launch log lines are removed, and the
+feed runs only with the speed axis on. The owner then installed the release
+build, saw step 3 of the setup wizard, turned the option on from the app
+(settings/plunger-speed.txt read "on" afterwards, with the hand-added mapping
+already in the profile) and reported the build good. No per-feature results
+were recorded for the release build, and the app has not written the mapping
+into a profile that lacked it outside ControlsTest. VPX 10.8.1 was not
+examined; the option is offered for 10.9 only.
+
+The wizard's Main X-Arcade controller label drew dark on dark with the preset
+checked: the 1.13.1 fix restored a colour read before the theme was applied.
+It now uses the theme's light colour. The nudge preset checkbox says "recommended for X-Arcade users" and the
+plunger one reads "X-Arcade plunger filter (recommended)".
+
+New installations start the games list at 40 cm and 160% (align.c,
+DockAlign.cs) and Raise player at -10 cm (Capture.cs). A wheel-lift.txt that
+holds a height alone keeps 140%. Saved values are unchanged.
+
 1.13.1, December 12, 2026
 
 VPX 10.9.0 Beta 2 (v10.9.0-7328-01908a0fb) moved g_pplayer, all three called

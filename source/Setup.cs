@@ -143,7 +143,7 @@ sealed partial class DockAlign {
         string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Auto-save table position?","Setup complete"};
         while(true){
             bool xrSetup=step==2 && !generic;
-            int height=step==1?524:xrSetup?694:step==3?535:step==4?430:375;
+            int height=step==1?524:xrSetup?768:step==3?535:step==4?430:375;
             using(var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
             using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
@@ -152,7 +152,7 @@ sealed partial class DockAlign {
                 var next=PlaceSetup(f,new Button(),step==4?"Finish":"Next",398,height-59,120,36);
                 Button primary=next;
                 RadioButton[] saveChoices=null;
-                CheckBox preset=null;
+                CheckBox preset=null,soft=null;
                 ComboBox device=null;
                 Action refreshDevices=null;
                 switch(step){
@@ -171,7 +171,7 @@ sealed partial class DockAlign {
                         if(xrSetup){
                             PlaceSetup(f,new Label(),"Open controls to choose your main controller and save its buttons. If your controls already work, keep them and continue below.",22,92,496,56);
                             preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
-                                "Apply Ghostie's nudge defaults when I click Next",22,215,496,30);
+                                "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
                             var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
                             const string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
                                 "It enables simulated tilt at 2.75 degrees. Lower angles make it easier to tilt.\n"+
@@ -197,11 +197,18 @@ sealed partial class DockAlign {
                                 var type=PlaceSetup(f,new Label{ForeColor=i==0?WizardAccent:Muted},types[i],22,494+i*46,496,44);
                                 tips.SetToolTip(type,"Change the sensor type any time: open Controls and nudge, choose Tune nudge,\nand hover over Nudge sensor type for the full description of each.");
                             }
-                            var deviceLabelColor=deviceLabel.ForeColor;
+                            soft=PlaceSetup(f,new CheckBox{Name="WizardSoftPlunger",ForeColor=WizardAccent,Checked=SoftPlunger && Is109(Root),Enabled=Is109(Root)},
+                                "X-Arcade plunger filter (recommended)",22,634,496,28);
+                            var softNote=PlaceSetup(f,new Label{ForeColor=Muted},Is109(Root)?
+                                "Guiding the plunger home pushes the ball softly. Letting go launches as usual. Close VPX and save your plunger in Open controls first.":
+                                "Available with VPX 10.9.",43,662,472,42);
+                            tips.SetToolTip(soft,SoftPlungerHelp);tips.SetToolTip(softNote,SoftPlungerHelp);
+                            soft.AccessibleDescription=SoftPlungerHelp;
                             Action updatePreset=()=>{
                                 // A disabled Label draws in the system's dark grey, unreadable on this background.
+                                // Set the lit colour by name: the theme has not been applied to the label yet.
                                 device.Enabled=preset.Checked;
-                                deviceLabel.ForeColor=preset.Checked?deviceLabelColor:Muted;
+                                deviceLabel.ForeColor=preset.Checked?Light:Muted;
                                 next.Enabled=!preset.Checked || device.SelectedIndex>=0;
                                 note.Text=!preset.Checked?"Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge.":
                                     device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":
@@ -263,6 +270,8 @@ sealed partial class DockAlign {
                         var selected=device.SelectedItem as WizardController;
                         ApplyWizardNudge(selected==null?null:selected.Id);
                     }
+                    if(step==2 && xrSetup && soft.Checked!=(SoftPlunger && Is109(Root)))
+                        using(Guard())ApplySoftPlunger(soft.Checked);
                     if(step==3)ApplyPositionSaveStep(saveChoices);
                     if(step==1 && Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0)==0)
                         throw new IOException("Click Browse to choose a supported VPX BGFX folder.");

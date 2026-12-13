@@ -1,9 +1,92 @@
 ﻿using System;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 sealed partial class DockAlign {
+    // X-Arcade plunger filter. DockAlign drives a speed axis for the plunger so VPX
+    // stops reading a hand-guided return as a release: see "Plunger speed" in Motion.h.
+    // The layer acts on it only while settings/plunger-speed.txt holds "on", so a
+    // speed axis mapped by the plunger's own hardware is never taken over.
+    static string PlungerSpeedFile {get{return Path.Combine(Data,"plunger-speed.txt");}}
+    static bool SoftPlunger {get{return File.Exists(PlungerSpeedFile) && File.ReadAllText(PlungerSpeedFile).Trim()=="on";}}
+    // Full input is 20 strokes a second. VPX's full launch is 7.7, so DockAlign
+    // sends at most 38% and VPX reads at most 45%: clear of buttons at 50%.
+    const string SpeedTail="V;0.000000;20.000000;0.450000";
+    const string SoftPlungerHelp=
+        "Named for the X-Arcade and useful on any plunger you guide home by hand. VPX 10.9 treats any return faster than\n"+
+        "about one stroke a second as a release: the plunger on screen jitters and the\n"+
+        "ball is launched. With this on, a guided plunger pushes the ball only as fast\n"+
+        "as it arrives, and a plunger you let go launches as usual.\n\n"+
+        "DockAlign sends the plunger's speed to VPX on the other axis of the same stick.\n"+
+        "Buttons on that axis keep working. It applies in VR, where DockAlign runs.\n"+
+        "In desktop play with this on, a released plunger pushes the ball more softly.";
+    static bool OwnSpeed(string mapping){
+        string[] parts=mapping.Split(';');
+        return parts.Length==6 && String.Join(";",parts.Skip(2))==SpeedTail;
+    }
+    // Returns the settings with the speed axis mapped or cleared for the cabinet plunger.
+    // Lenient leaves settings without a usable plunger unchanged instead of failing.
+    static string SoftPlungerMapping(string text,bool on,bool lenient=false){
+        const string key="Mapping.Plunger0.Velocity";
+        string speed=Read(text,"Input",key);
+        if(!on)return OwnSpeed(speed)?Put(text,"Input",key,""):text;
+        string[] position=Read(text,"Input","Mapping.Plunger0.Position").Split(';');
+        int axis;
+        try{
+            if(position.Length!=6 || position[2]!="P" || !position[0].StartsWith("SDLJoy_",StringComparison.OrdinalIgnoreCase) ||
+               !int.TryParse(position[1],NumberStyles.None,Inv,out axis))
+                throw new Exception("Save a plunger axis in controls first, then turn on the X-Arcade plunger filter.");
+            // Sticks rest at zero. Triggers rest at one end and would read as a constant speed.
+            int partner=axis==512?513:axis==513?512:axis==515?516:axis==516?515:0;
+            if(partner==0)
+                throw new Exception("The X-Arcade plunger filter needs the plunger on a stick axis (Axis 1, 2, 4 or 5).");
+            if(speed.Length>0 && !OwnSpeed(speed))
+                throw new Exception("This plunger already reports its own speed to VPX. Leave the X-Arcade plunger filter off.");
+            string own=position[0]+";"+partner.ToString(Inv)+";";
+            foreach(System.Text.RegularExpressions.Match line in System.Text.RegularExpressions.Regex.Matches(text,
+                @"(?im)^[ \t]*Mapping\.(Nudge|Plunger)\d+\.\w+[ \t]*=[ \t]*([^\r\n]*)")){
+                if(line.Value.TrimStart().StartsWith(key,StringComparison.OrdinalIgnoreCase))continue;
+                if(line.Groups[2].Value.StartsWith(own,StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("The other axis of the plunger's stick is already a nudge or plunger sensor. The X-Arcade plunger filter needs it free.");
+            }
+            foreach(System.Text.RegularExpressions.Match button in System.Text.RegularExpressions.Regex.Matches(text,
+                System.Text.RegularExpressions.Regex.Escape(own)+@"[ox];(-?[0-9.]+)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)){
+                decimal threshold;
+                if(decimal.TryParse(button.Groups[1].Value,NumberStyles.Float,Inv,out threshold) && Math.Abs(threshold)<0.45m)
+                    throw new Exception("A button on the other axis of the plunger's stick triggers below 45%. Raise its threshold in VPX or leave the X-Arcade plunger filter off.");
+            }
+            return Put(text,"Input",key,own+SpeedTail);
+        }catch(Exception){
+            if(lenient)return text;
+            throw;
+        }
+    }
+    static void ApplySoftPlunger(bool on){
+        if(on && !Is109(Root))throw new Exception("The X-Arcade plunger filter needs VPX 10.9.");
+        RequireInputTarget();
+        RequireClosed();
+        string ini=PrivateIni,old=InitialSettings(ini);
+        bool sync=OwnsNormal();
+        string normal=sync?File.ReadAllText(Normal,Bytes):null;
+        // VPX 10.9 reads the linked profile. The private copy follows when it has the plunger.
+        bool direct=sync && Is109(Root);
+        string next=SoftPlungerMapping(old,on,direct),merged=sync?SoftPlungerMapping(normal,on,!direct):null;
+        string stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
+        Directory.CreateDirectory(Data);
+        Write(Path.Combine(Data,"before-plunger-private-"+stamp+".ini"),old,Bytes);
+        if(sync)Write(Path.Combine(Data,"before-plunger-normal-"+stamp+".ini"),normal,Bytes);
+        RequireClosed();
+        if(InitialSettings(ini)!=old || (sync && File.ReadAllText(Normal,Bytes)!=normal))
+            throw new IOException("Settings changed during save. Try again.");
+        var changes=new System.Collections.Generic.Dictionary<string,string>{{ini,next},{PlungerSpeedFile,on?"on":"off"}};
+        if(sync)changes[Normal]=merged;
+        var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
+        SaveControlFiles(changes,originals);
+    }
+
     struct PlungerTune {
         public static readonly PlungerTune Default=new PlungerTune(0,1,1);
         public readonly decimal DeadZone,Scale,Limit;
@@ -82,8 +165,10 @@ sealed partial class DockAlign {
         readonly ResponseGraph graph=new ResponseGraph();
         readonly PullPreview preview=new PullPreview();
         public readonly MotionSettings Motion;
+        readonly CheckBox soft=new CheckBox{Name="SoftPlunger"};
+        public bool Soft {get{return soft.Checked;}}
 
-        public PlungerEditor(string axis,PlungerTune current,MotionSettings motion,Func<double?> readInput){
+        public PlungerEditor(string axis,PlungerTune current,MotionSettings motion,Func<double?> readInput,bool softOn=false,bool softAvailable=false){
             this.readInput=readInput;
             Motion=MotionSettings.Parse(motion.Encode());
             Text=Brand+"   /   Plunger tuning";Font=new Font("Segoe UI",10);
@@ -118,9 +203,12 @@ sealed partial class DockAlign {
             Add(mappedBar,"",500,385,228,17);
             Add(mappedReadout,"",740,380,63,25);
             Add(new Label{ForeColor=Muted},"The dashed line shows equal physical and virtual travel.",390,410,405,43);
-            Add(new Label{ForeColor=Muted},"Choose Use settings, then Save all in cabinet controls.",22,415,334,42);
+            Add(soft,softAvailable?"X-Arcade plunger filter":"X-Arcade plunger filter (VPX 10.9)",22,Motion.LegacyPull<100?399:370,334,26);
+            soft.Checked=softOn && softAvailable;soft.Enabled=softAvailable;
+            tips.SetToolTip(soft,SoftPlungerHelp);soft.AccessibleDescription=SoftPlungerHelp;
+            Add(new Label{ForeColor=Muted},"Choose Use settings, then Save all in cabinet controls.",22,Motion.LegacyPull<100?427:415,334,34);
             var reset=Add(new Button(),"Restore defaults",22,461,157,34);
-            reset.Click+=(s,e)=>{dead.Value=0;scale.Value=1;limit.Value=100;curve.Value=release.Value=0;if(legacy!=null)legacy.Value=100;};
+            reset.Click+=(s,e)=>{dead.Value=0;scale.Value=1;limit.Value=100;curve.Value=release.Value=0;if(legacy!=null)legacy.Value=100;soft.Checked=false;};
             var cancel=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",548,461,108,34);
             save=Add(new Button{DialogResult=DialogResult.OK},"Use settings",669,461,126,34);
             tips.SetToolTip(reset,"Reset this draft to straight, full travel with no dead zone or release delay. Choose Use settings and Save all to keep it.");

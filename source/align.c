@@ -496,11 +496,13 @@ static void loadWheel(void){
         assistWheel=false;
         return;
     }
-    int cm=36, percent=140;
+    int cm=40, percent=160;
     FILE *f=_wfopen(file,L"r");
     assistWheel=true;
     if(f){
-        // Earlier files contain just a height or the word native.
+        // Earlier files contain just a height or the word native. A height
+        // alone keeps the 140% it was saved with.
+        percent=140;
         assistWheel=fscanf(f,"%d %d",&cm,&percent)>=1 && cm>=-100 && cm<=150 && percent>=50 && percent<=200;
         fclose(f);
     }

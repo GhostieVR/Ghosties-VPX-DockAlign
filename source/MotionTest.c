@@ -4,19 +4,124 @@
 static uint64_t simulated;
 static uint64_t testClock(void){return simulated;}
 static int last[6];
+static uint32_t padId;
 static void (*pump)(void);
 static int (*peep)(MotionEvent*,int,int,uint32_t,uint32_t);
 static void drain(void){
     MotionEvent e;
     pump();
     while(peep(&e,1,2,0,65535)>0)
-        if(e.a.type==0x600 && e.a.device==motionAxes[0].device && e.a.axis<6)
+        if(e.a.type==0x600 && e.a.device==padId && e.a.axis<6)
             last[e.a.axis]=e.a.value;
 }
 static void step(int ms){
     simulated+=ms*1000000ULL;
     tickMotion();
     drain();
+}
+// A controller that reports the plunger every 30 ms, read by VPX once a frame.
+static void *plungerPad;
+static bool (*plungerAxis)(void*,int,int16_t);
+static void testPlungerFeed(int frameMs){
+    // Hold at 80%, then bring it in at half a stroke a second.
+    int from=(int)(.8*32767),t=0,sent[4000],frames=0,report=from;
+    plungerAxis(plungerPad,4,(int16_t)from);drain();step(200);
+    assert(last[4]==from);
+    for(t=1;t<=1600+300;t++){
+        simulated+=1000000ULL;
+        if((t%30==0 && t<1600) || t==1600)plungerAxis(plungerPad,4,(int16_t)(report=from-from*t/1600));
+        if(t%frameMs==0){drain();tickMotion();drain();sent[frames++]=last[4];}
+    }
+    assert(last[4]==0);
+    // Steady motion in: none backs up, none jumps, at most 1 frame in 50 stands still.
+    int moving=0,worst=0,idle=0,lagWorst=0;
+    for(int i=1;i<frames;i++){
+        int stepDown=sent[i-1]-sent[i];
+        assert(stepDown>=0);
+        double hand=from-from*fmin(1600,(i+1)*frameMs)/1600.0;
+        if((i+1)*frameMs>120 && (i+1)*frameMs<1560){
+            moving++;
+            if(stepDown>worst)worst=stepDown;
+            if(!stepDown)idle++;
+            if(sent[i]-hand>lagWorst)lagWorst=(int)(sent[i]-hand);
+        }
+    }
+    double even=from*frameMs/1600.0;
+    printf("Plunger feed at %d ms frames: frame step %.0f expected, %d worst, %d of %d frames idle, at most %.1f%% of travel behind the hand\n",
+        frameMs,even,worst,idle,moving,100.0*lagWorst/32767);fflush(stdout);
+    assert(worst<=1.5*even+2 && idle*50<=moving && lagWorst<=from*(30+30+frameMs)/1600+300);
+    // Letting go from 80%: a quarter cycle of the spring, 40 ms. The travel
+    // sent is at rest within 40 + 30 report + 30 release + two frames.
+    plungerAxis(plungerPad,4,(int16_t)from);drain();step(300);
+    for(t=1;t<=40+30+30+2*frameMs;t++){
+        simulated+=1000000ULL;
+        if(t%30==0 || t==40)plungerAxis(plungerPad,4,(int16_t)(t>=40?0:from*cos(3.141592653589793/2*t/40)));
+        if(t%frameMs==0){drain();tickMotion();drain();}
+    }
+    assert(last[4]==0);
+    // Let the launch that follows a let-go run out.
+    step(100);step(100);assert(last[3]==0);
+}
+// With a speed axis mapped, a guided plunger sends no speed and a plunger that
+// is let go sends VPX's launch speed for the height it fell from.
+static void bringIn(int from,int to,double strokesPerSecond,int frameMs,bool finish){
+    int ms=(int)((from-to)/32767.0/strokesPerSecond*1000);
+    for(int t=1;t<=ms;t++){
+        simulated+=1000000ULL;
+        if((t%30==0 && t<ms) || (t==ms && finish))plungerAxis(plungerPad,4,(int16_t)(from-(from-to)*(double)t/ms));
+        if(t%frameMs==0){drain();tickMotion();drain();assert(last[3]==0);}
+    }
+}
+static int letGoFrom(int from,int frameMs){
+    int speed=0;
+    for(int t=1;t<=260;t++){
+        simulated+=1000000ULL;
+        if((t%30==0 && t<40) || t==40)plungerAxis(plungerPad,4,(int16_t)(t>=40?0:from*cos(3.141592653589793/2*t/40)));
+        if(t%frameMs==0){drain();tickMotion();drain();if(last[3]<speed)speed=last[3];}
+        if(t==40+2*frameMs)assert(last[3]<0);
+        if(t>=40+30+2*frameMs)assert(last[4]==0);
+    }
+    assert(last[3]==0 && last[4]==0);
+    return speed;
+}
+static void testPlungerSpeed(int frameMs){
+    int full=32767,high=(int)(.8*32767),half=32767/2;
+    const double speeds[]={.2,1.3,3};
+    for(int i=0;i<3;i++){
+        plungerAxis(plungerPad,4,(int16_t)full);drain();step(400);
+        bringIn(full,0,speeds[i],frameMs,true);
+        drain();for(int j=0;j<6;j++){step(50);assert(last[3]==0);}
+        assert(last[4]==0);
+    }
+    // Scale 20: an axis value of -32768 is 20 strokes a second.
+    plungerAxis(plungerPad,4,(int16_t)high);drain();step(400);
+    int speed=letGoFrom(high,frameMs),want=(int)lround(100/13.0*.8/20*32768);
+    printf("Plunger speed at %d ms frames: let go from 80%% sends %d, %d wanted",frameMs,-speed,want);
+    assert(abs(-speed-want)<=4);
+    // Guided halfway in, then let go.
+    plungerAxis(plungerPad,4,(int16_t)full);drain();step(400);
+    bringIn(full,half,.5,frameMs,false);
+    speed=letGoFrom(half,frameMs);
+    printf(", from 50%% after guiding %d",-speed);
+    assert(-speed>=(int)(100/13.0*.45/20*32768) && -speed<=(int)(100/13.0*.6/20*32768));
+    // Recorded on the cabinet: a full pull let go never reports rest before it
+    // bounces. Full launch at the first low report, travel at rest throughout.
+    const double bounce[]={.67,.04,.5,0,.22,0};
+    plungerAxis(plungerPad,4,(int16_t)full);drain();step(400);
+    speed=0;
+    for(int t=1;t<=400;t++){
+        simulated+=1000000ULL;
+        if(t%30==0 && t<=180)plungerAxis(plungerPad,4,(int16_t)(bounce[t/30-1]*full));
+        if(t%frameMs==0){
+            drain();tickMotion();drain();
+            if(last[3]<speed)speed=last[3];
+            if(t>=60+2*frameMs && t<=170)assert(last[3]<0);
+            if(t>=60+30+2*frameMs)assert(last[4]<=full/50);
+        }
+    }
+    assert(last[3]==0 && last[4]==0);
+    printf(", bounced from 100%% %d\n",-speed);fflush(stdout);
+    assert(abs(-speed-(int)lround(100/13.0/20*32768))<=4);
 }
 // Still, tracked grips for the sampling window checks below.
 static XrResult XRAPI_CALL stillLocate(XrSpace space,XrSpace base,XrTime time,XrSpaceLocation *loc){
@@ -125,6 +230,7 @@ int wmain(int argc,wchar_t **argv){
     desc[12]=6;
     desc[14]=11;
     uint32_t id=attach(desc);
+    padId=id;
     void *pad=openPad(id);
     assert(pad);
     MotionGuid guid=joystickGuid(id);
@@ -174,6 +280,56 @@ int wmain(int argc,wchar_t **argv){
     axis(pad,4,0);drain();step(120);assert(last[4]==0);
     stopMotion();
     axis(pad,4,16384);drain();assert(last[4]==16384);
+    axis(pad,4,0);drain();
+    // The cabinet's own setting: 30 ms release, straight curve.
+    f=_wfopen(path,L"w");assert(f);fputs("0 30 0 100",f);fclose(f);
+    // The feed and the speed axis work together: map a speed axis on a spare axis of the pad.
+    axis(pad,3,0);drain();
+    static wchar_t iniPath[32768];
+    siblingPath(iniPath,profilePath,L"test.ini");
+    f=_wfopen(iniPath,L"a");assert(f);
+    fprintf(f,"Mapping.Plunger0.Velocity = %s_1;515;V;0;20;0.45\n",name);fclose(f);
+    // A speed axis mapped without DockAlign's own setting is the plunger's hardware: left alone.
+    startMotion();
+    assert(filtering && !speedDevice);
+    stopMotion();
+    siblingPath(path,profilePath,L"plunger-speed.txt");
+    f=_wfopen(path,L"w");assert(f);fputs("on",f);fclose(f);
+    plungerPad=pad;plungerAxis=axis;
+    const int frameTimes[]={11,14,22};
+    for(int i=0;i<3;i++){
+        startMotion();
+        assert(filtering && releaseMs==30 && speedDevice);
+        simulated=motionAxes[2].last;
+        ticksNS=testClock;
+        testPlungerFeed(frameTimes[i]);
+        stopMotion();
+    }
+    puts("PASS plunger feed with a speed axis: 30 ms reports become steady frame steps at 90, 72 and 45 fps, let-go reaches rest");
+    const int speedFrames[]={7,11,14,22};
+    for(int i=0;i<4;i++){
+        startMotion();
+        assert(filtering && speedDevice);
+        simulated=motionAxes[2].last;
+        ticksNS=testClock;
+        testPlungerSpeed(speedFrames[i]);
+        stopMotion();
+    }
+    puts("PASS plunger speed: none at 0.2, 1.3 and 3 strokes a second, VPX's launch speed when let go, at 144 to 45 fps");
+    // The speed axis alone, with no plunger filter set, still connects.
+    siblingPath(path,profilePath,L"input-filters.txt");
+    f=_wfopen(path,L"w");assert(f);fputs("0 0 0 100",f);fclose(f);
+    startMotion();
+    assert(filtering && speedDevice && motionAxes[2].device && !motionAxes[0].device);
+    simulated=motionAxes[2].last;
+    ticksNS=testClock;
+    testPlungerSpeed(11);
+    stopMotion();
+    _wremove(path);
+    siblingPath(path,profilePath,L"plunger-speed.txt");
+    _wremove(path);
+    siblingPath(path,profilePath,L"input-filters.txt");
+    puts("PASS plunger speed with no plunger filter set, off without settings/plunger-speed.txt");
     f=_wfopen(path,L"w");assert(f);fputs("0 0 0 100 60 180",f);fclose(f);
     startMotion();
     assert(filtering && suppression==60 && !smoothMs);

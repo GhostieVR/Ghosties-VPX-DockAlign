@@ -151,7 +151,7 @@ class TableUi {
                 var enabled=(CheckBox)d.Controls["WheelOnePress"];
                 var cabinet=(CheckBox)d.Controls["WheelCabinet"];
                 var ret=(CheckBox)d.Controls["WheelReturnToFrontend"];
-                Check(enabled.Checked && cm.Value==36 && size.Value==140 && cabinet.Checked && cabinet.Enabled && ret.Checked,"wheel starts at 36 cm and 140 percent with cabinet and return on");
+                Check(enabled.Checked && cm.Value==40 && size.Value==160 && cabinet.Checked && cabinet.Enabled && ret.Checked,"wheel starts at 40 cm and 160 percent with cabinet and return on");
                 Snap(d,"wheel");cm.Value=42;size.Value=117;cabinet.Checked=false;ret.Checked=false;Button(d,"Save").PerformClick();
             });
             Check(File.ReadAllText("settings/wheel-lift.txt")=="42 117","wheel height and size saved");

@@ -578,6 +578,7 @@ sealed partial class DockAlign {
         readonly PullPreview pullPreview=new PullPreview();
         readonly MotionSettings plungerMotion=MotionSettings.Load();
         bool motionEdited;
+        bool softPlunger=SoftPlunger && Is109(Root);
         void UpdateInputs() {
             var pressed = SDL.Pressed(handle, rest,Selected.Number,preview);
             for(int axis=0;axis<2;axis++){
@@ -669,10 +670,11 @@ sealed partial class DockAlign {
                 return;
             }
             using(var editor=new PlungerEditor(input.ToString(),input.Tune,plungerMotion,
-                ()=>SDL.SDL_JoystickConnected(input.Handle)==0?(double?)null:RawPull(input))){
+                ()=>SDL.SDL_JoystickConnected(input.Handle)==0?(double?)null:RawPull(input),softPlunger,Is109(Root))){
                 if(editor.ShowDialog(this)!=DialogResult.OK || SDL.SDL_JoystickConnected(input.Handle)==0)return;
                 plungerMotion.CopyPlunger(editor.Motion);
                 motionEdited=true;
+                softPlunger=editor.Soft;
                 input.Tune=editor.Result();
                 input.TuningEdited=true;
             }
@@ -1036,8 +1038,9 @@ sealed partial class DockAlign {
                     text=Put(text,"Input","Mapping.Plunger0.Position","");
                     text=Put(text,"Input","Mapping.Plunger0.Velocity","");
                 }
-                return MapCabinet(text,id,rows,before,analog.Checked,Pull.Device.Id,Pull.Index,reverse.Checked,model.Name,
-                    Pull.TuningEdited?Pull.Tune:(PlungerTune?)null);
+                // The speed axis follows the plunger to whichever stick it is saved on.
+                return SoftPlungerMapping(MapCabinet(text,id,rows,before,analog.Checked,Pull.Device.Id,Pull.Index,reverse.Checked,model.Name,
+                    Pull.TuningEdited?Pull.Tune:(PlungerTune?)null),softPlunger);
             };
             string stamp=DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
             string old=InitialSettings(ini),next=update(old);
@@ -1050,6 +1053,7 @@ sealed partial class DockAlign {
                 motion.CopyPlunger(plungerMotion);
                 changes[FilterFile]=motion.Encode();
             }
+            if(all && softPlunger!=SoftPlunger)changes[PlungerSpeedFile]=softPlunger?"on":"off";
             changes[ini]=next;
             changes[model.SignalFile(id)]=SignalText(rows);
             changes[marker]=all?Pull.Device.Id:previous;

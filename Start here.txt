@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.1
+DockAlign 1.13.2
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -153,8 +153,8 @@ wheel this centers the menu. During play with menus closed it moves the room.
 On standalone build 7267 or 7328, the cabinet alignment button and left stick click
 can now place the games list with one press. Wake both controllers, hold
 them steady or dock them, tap once and wait for the lock cue. VPX uses the
-grip spacing for panel width. DockAlign starts at 140% of that width and
-raises the center 36 cm above its usual position. Resizing keeps the center
+grip spacing for panel width. DockAlign starts at 160% of that width and
+raises the center 40 cm above its usual position. Resizing keeps the center
 in place. Previously saved wheel settings take priority.
 
 Open VR wheel on the main screen to adjust height and size independently.
@@ -252,6 +252,7 @@ The line shows how far the virtual plunger travels for each physical pull. The d
 - Lower Travel limit to cap deep pulls. A 75% limit leaves a half pull unchanged at default scale. Scale applies after the cap.
 - Raise Sensitivity curve for finer skill shots. At 100%, half a pull gives 25% travel while full pull still reaches 100% with other settings at defaults.
 - Increase Full release time to slow a fast return. Try 80 ms. A slow physical release may already take longer.
+- Check X-Arcade plunger filter if you bring the plunger home by hand (VPX 10.9). VPX treats any return faster than about one stroke a second as a release: the plunger on screen jitters and the ball is launched. With this on, a guided plunger pushes the ball only as fast as it arrives, and a plunger you let go launches as usual. DockAlign sends the plunger's speed to VPX on the other axis of the same stick, so the plunger must be on a stick axis and that axis must not be a nudge sensor. Buttons on it keep working. It applies in VR, where DockAlign runs. In desktop play with this on, a released plunger pushes the ball more softly. Leave it off for a plunger that reports its own speed, such as a Pinscape.
 - Older profiles with reduced Maximum virtual pull retain it as Previous maximum pull. It applies before the dead zone and limit. Set it to 100% and save to retire it.
 
 Choose Use settings, then Save all in cabinet controls. Save buttons only leaves plunger changes unsaved.
@@ -270,6 +271,8 @@ Setup wizard opens on a fresh normal launch. Reopen it from the main window to s
 
 On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
 
+On the same page, check X-Arcade plunger filter to stop VPX 10.9 launching the ball when you bring the plunger home by hand. Save your plunger in Open controls first and close VPX. Next applies it. Tune plunger has the same checkbox.
+
 Step 4 asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults while preserving individual table overrides. Next saves your choice. Reopening the wizard keeps your existing selection.
 
 Generic cabinet gives you 40 learnable rows without the XR button layout. Choose a device in Controls and nudge, select a row, click Learn selected input, release controls and press the desired button. Use Change actions to assign it. Include VR controller calibration. Repeat for the other buttons. Choose Save buttons only for a cabinet without a plunger. You can save nudging separately in Tune nudge if axes 1 and 2 are cabinet X and Y. For a plunger, detect or select its axis, check direction and choose Save all. Generic mode supports SDL joystick inputs. Alignment still needs two tracked VR controllers. The illustrated cabinet map belongs to the XR preset.
@@ -278,12 +281,18 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.1
+Updating to 1.13.2
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For VPX 10.9.0 Beta 2, browse to the new VPinballX_BGFX64.exe first. A beta later than Beta 2 asks once under Compatibility settings and needs VPinballX_BGFX64.pdb beside it.
+
+X-Arcade owners: turn on the X-Arcade plunger filter (VPX 10.9)
+
+Close VPX, then either run the Setup wizard and tick X-Arcade plunger filter on step 3, or open Controls and nudge, choose Tune plunger, check X-Arcade plunger filter, choose Use settings and Save all. See Tuning a physical plunger below.
+
+New installations start the VR games list at 40 cm and 160% and Raise player at -10 cm. Updating keeps the values you saved.
 
 X-Arcade owners: turn on the new nudge mode
 
@@ -305,7 +314,7 @@ is on. Controls and nudge gives access to the map, button assignments and
 sensor settings. Save cabinet defaults stores your scale percentage and offsets.
 
 New installations start with 100% scale, Table right at 0 cm,
-Table away at -32 cm and Raise player at -6 cm. This brings the table
+Table away at -32 cm and Raise player at -10 cm. This brings the table
 32 cm closer and raises it 6 cm relative to the dock midpoint. Adjust
 these values for your cabinet. Existing saved measurements take priority.
 

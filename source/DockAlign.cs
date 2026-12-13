@@ -403,8 +403,9 @@ sealed partial class DockAlign : Form {
     }
     void WheelOptions(){
         string file=Path.Combine(Data,"wheel-lift.txt");
-        string[] values=(File.Exists(file)?File.ReadAllText(file):"36 140").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-        int cm=36,percent=140;
+        // A file from before the size setting holds a height alone and keeps the 140% it had.
+        string[] values=(File.Exists(file)?File.ReadAllText(file):"40 160").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        int cm=40,percent=140;
         bool enabled=values.Length>0 && int.TryParse(values[0],out cm) && cm>=-100 && cm<=150 &&
             (values.Length==1 || int.TryParse(values[1],out percent)) && percent>=50 && percent<=200;
         bool cabChecked=ReadWheelCabinet();
@@ -414,9 +415,9 @@ sealed partial class DockAlign : Form {
             StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
             MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)}){
             var single=new CheckBox{Name="WheelOnePress",Text="Lock the games list after one alignment press",Checked=enabled,Bounds=new Rectangle(20,16,470,32)};
-            var height=new NumericUpDown{Minimum=-100,Maximum=150,Value=enabled?cm:36,Enabled=enabled,
+            var height=new NumericUpDown{Minimum=-100,Maximum=150,Value=enabled?cm:40,Enabled=enabled,
                 AccessibleName="Extra wheel height in centimetres",Bounds=new Rectangle(336,62,145,30)};
-            var size=new NumericUpDown{Name="WheelSize",Minimum=50,Maximum=200,Value=enabled?percent:140,Enabled=enabled,
+            var size=new NumericUpDown{Name="WheelSize",Minimum=50,Maximum=200,Value=enabled?percent:160,Enabled=enabled,
                 AccessibleName="Wheel size in percent",Bounds=new Rectangle(336,106,145,30)};
             var cabinet=new CheckBox{Name="WheelCabinet",Text="Always show X-Arcade in the VR games list",
                 Checked=cabChecked,Enabled=!GenericMode,Bounds=new Rectangle(20,150,340,32)};
@@ -434,7 +435,7 @@ sealed partial class DockAlign : Form {
             f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
                 new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,290,28)},
                 new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,290,28)},
-                new Label{Text="Start with 36 cm and 140%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts.",Bounds=new Rectangle(22,232,462,152)}});
+                new Label{Text="Start with 40 cm and 160%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts.",Bounds=new Rectangle(22,232,462,152)}});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
             if(f.ShowDialog(this)!=DialogResult.OK)return;

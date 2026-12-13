@@ -331,16 +331,39 @@ class ControlsTest {
         Check(Read(fresh, "Mapping.Plunger0.Position").Contains(";516;P;") &&
                   Read(fresh, "NudgeSensorCount") == "",
               "physical pull independent of nudge");
+        // X-Arcade plunger filter: the speed rides on the other axis of the plunger's stick.
+        Func<string,bool,string> soft=(softText,on)=>{
+            try{return (string)app.GetMethod("SoftPlungerMapping",Static).Invoke(null,new object[]{softText,on,false});}
+            catch(TargetInvocationException e){return "error: "+e.InnerException.Message;}
+        };
+        string speed=id+";515;V;0.000000;20.000000;0.450000";
+        string gentle=soft(fresh,true);
+        Check(Read(gentle,"Mapping.Plunger0.Velocity")==speed,"plunger filter maps the speed axis beside the plunger: "+gentle.Substring(0,Math.Min(80,gentle.Length)));
+        Check(Read(gentle,"Mapping.Plunger0.Position")==Read(fresh,"Mapping.Plunger0.Position") && soft(gentle,true)==gentle,"plunger filter keeps the position and repeats cleanly");
+        string cleared=soft(gentle,false);
+        Check(Read(cleared,"Mapping.Plunger0.Velocity")=="" && Read(cleared,"Mapping.Plunger0.Position")==Read(fresh,"Mapping.Plunger0.Position") &&
+            soft(fresh,false)==fresh,"plunger filter off clears the speed axis and nothing else");
+        Func<string,string,string,string> withInput=(softText,key,value)=>(string)app.GetMethod("Put",Static).Invoke(null,new object[]{softText,"Input",key,value});
+        string hardware=withInput(fresh,"Mapping.Plunger0.Velocity",id+";515;V;0.000000;1.000000;1.000000");
+        Check(soft(hardware,true).StartsWith("error: This plunger already reports its own speed") && soft(hardware,false)==hardware,
+            "a plunger with its own speed sensor is refused and never cleared");
+        Check(soft(withInput(fresh,"Mapping.Plunger0.Position",id+";514;P;0.000000;1.000000;1.000000"),true).StartsWith("error: The X-Arcade plunger filter needs the plunger on a stick axis"),
+            "plunger filter refuses a trigger axis");
+        string nudged=soft(withInput(fresh,"Mapping.Nudge0.AccX",id+";515;A;0.000000;9.806650;1.000000"),true);
+        Check(nudged.StartsWith("error: The other axis"),"plunger filter refuses an axis used by nudge: "+nudged.Substring(0,Math.Min(300,nudged.Length)));
+        Check(soft(withInput(fresh,"Mapping.Test",id+";515;x;-0.300000"),true).StartsWith("error: A button on the other axis"),
+            "plunger filter refuses a button that triggers below 45%");
+        Check(soft("",true).StartsWith("error: Save a plunger axis"),"plunger filter needs a saved plunger");
         using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
             var defaults=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
-            var startingPosition=new decimal[]{65,0,-32,-6};
+            var startingPosition=new decimal[]{65,0,-32,-10};
             Check(defaults.Select(f=>f.Value).SequenceEqual(startingPosition),"fresh cabinet defaults");
             var snapshot=app.GetMethod("Snapshot",Static).Invoke(null,new object[]{null});
             Check(((decimal[])snapshot.GetType().GetField("Position").GetValue(snapshot)).SequenceEqual(startingPosition),
                 "first-run settings export uses the same cabinet defaults");
             app.GetMethod("SaveProfile",Private).Invoke(home,null);
             var initial=File.ReadAllText((string)app.GetField("Profile",Static).GetValue(null)).Trim().Split(' ');
-            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.32m,.06m}),"fresh native offsets");
+            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.32m,.10m}),"fresh native offsets");
             Check(home.Text=="Ghostie's DockAlign","branded main window");
             Render(home,Path.Combine(dir,"home.png"));
             CheckBanner(home);
