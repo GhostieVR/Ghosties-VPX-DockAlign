@@ -42,7 +42,9 @@ examined; the option is offered for 10.9 only.
 The wizard's Main X-Arcade controller label drew dark on dark with the preset
 checked: the 1.13.1 fix restored a colour read before the theme was applied.
 It now uses the theme's light colour. The nudge preset checkbox says "recommended for X-Arcade users" and the
-plunger one reads "X-Arcade plunger filter (recommended)".
+plunger one reads "X-Arcade plunger filter (recommended)" on VPX 10.9. On
+other versions it is disabled and reads "(needs VPX 10.9)"; that state was
+not seen on screen.
 
 New installations start the games list at 40 cm and 160% (align.c,
 DockAlign.cs) and Raise player at -10 cm (Capture.cs). A wheel-lift.txt that

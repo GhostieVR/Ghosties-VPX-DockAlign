@@ -198,10 +198,10 @@ sealed partial class DockAlign {
                                 tips.SetToolTip(type,"Change the sensor type any time: open Controls and nudge, choose Tune nudge,\nand hover over Nudge sensor type for the full description of each.");
                             }
                             soft=PlaceSetup(f,new CheckBox{Name="WizardSoftPlunger",ForeColor=WizardAccent,Checked=SoftPlunger && Is109(Root),Enabled=Is109(Root)},
-                                "X-Arcade plunger filter (recommended)",22,634,496,28);
+                                Is109(Root)?"X-Arcade plunger filter (recommended)":"X-Arcade plunger filter (needs VPX 10.9)",22,634,496,28);
                             var softNote=PlaceSetup(f,new Label{ForeColor=Muted},Is109(Root)?
                                 "Guiding the plunger home pushes the ball softly. Letting go launches as usual. Close VPX and save your plunger in Open controls first.":
-                                "Available with VPX 10.9.",43,662,472,42);
+                                "Not available for this VPX version. It needs VPX 10.9.",43,662,472,42);
                             tips.SetToolTip(soft,SoftPlungerHelp);tips.SetToolTip(softNote,SoftPlungerHelp);
                             soft.AccessibleDescription=SoftPlungerHelp;
                             Action updatePreset=()=>{
