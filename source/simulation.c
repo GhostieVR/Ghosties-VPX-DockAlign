@@ -31,6 +31,8 @@ typedef struct {
     XrStructureType lastLayerType;
     XrCompositionLayerFlags lastLayerFlags;
     uint32_t lastLayerViewCount;
+    // Where the headset sits in the room origin. Angle of the line between the eyes.
+    float headX,headZ,headYaw;
 } Input;
 #ifdef MOCK
 static Input input;
@@ -297,6 +299,16 @@ static XrResult XRAPI_CALL space(XrSession s, const XrActionSpaceCreateInfo *i, 
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL locate(XrSpace s, XrSpace b, XrTime t, XrSpaceLocation *o) {
+    if (s == (XrSpace)6) { // The layer's own VIEW space: the headset itself.
+        o->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
+            XR_SPACE_LOCATION_POSITION_TRACKED_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+        // Yaw first, then the same downward pitch the eye views report.
+        float sy = sinf(-input.headYaw/2), cy = cosf(-input.headYaw/2);
+        float px = input.lookDown ? -0.4617486f : 0.f, pw = input.lookDown ? 0.8870108f : 1.f;
+        o->pose.orientation = (XrQuaternionf){cy*px, sy*pw, -sy*px, cy*pw};
+        o->pose.position = (XrVector3f){input.headX, 1.73f, input.headZ};
+        return XR_SUCCESS;
+    }
     int hand = s == (XrSpace)2;
     o->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT;
     if (input.tracked & (1 << hand))
@@ -308,10 +320,12 @@ static XrResult XRAPI_CALL views(XrSession s, const XrViewLocateInfo *i, XrViewS
                                  uint32_t *c, XrView *out) {
     (void)s; (void)i;
     *c = 2;
-    if (v) v->viewStateFlags = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    if (v) v->viewStateFlags = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT |
+        XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
     for (uint32_t k = 0; k < n && k < 2; k++) {
-        out[k].pose.orientation = (XrQuaternionf){0.f, 0.f, 0.f, 1.f};
-        out[k].pose.position = (XrVector3f){k ? 0.032f : -0.032f, 1.73f, 0.f};
+        float eye = k ? 0.032f : -0.032f;
+        out[k].pose.orientation = (XrQuaternionf){0.f, sinf(-input.headYaw/2), 0.f, cosf(-input.headYaw/2)};
+        out[k].pose.position = (XrVector3f){input.headX + eye*cosf(input.headYaw), 1.73f, input.headZ + eye*sinf(input.headYaw)};
         out[k].fov = (XrFovf){-0.7f, 0.7f, 0.7f, -0.7f};
         if(input.lookDown){
             out[k].pose.orientation=(XrQuaternionf){-0.4617486f,0,0,0.8870108f};
@@ -327,7 +341,7 @@ static XrResult XRAPI_CALL button(XrSession s, const XrActionStateGetInfo *i, Xr
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL reference(XrSession s,const XrReferenceSpaceCreateInfo *ci,XrSpace *out){
-    *out=(XrSpace)5;
+    *out=(XrSpace)(uintptr_t)(ci->referenceSpaceType==XR_REFERENCE_SPACE_TYPE_VIEW?6:5);
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFunction *fn) {
@@ -922,7 +936,7 @@ int main(int argc, char **argv) {
             assert(fabs(output[0].y-input->p[0].y)<.00001);
             puts("PASS optional native two-press wheel");
         }else{
-            int cm=36,pct=140;
+            int cm=40,pct=160;
             if(setting)sscanf(setting,"%d %d",&cm,&pct);
             double dx=input->p[1].x-input->p[0].x,dz=input->p[1].z-input->p[0].z;
             double extra=(pct/100.-1)/2;
@@ -1118,7 +1132,7 @@ int main(int argc, char **argv) {
         XrActionStateGetInfo click={XR_TYPE_ACTION_STATE_GET_INFO};
         click.action=(XrAction)3;
         XrActionStateBoolean value={XR_TYPE_ACTION_STATE_BOOLEAN};
-        XrVector3f expected[2]={output[0],output[1]};
+        XrVector3f expected[2]={output[0],output[1]},first[2]={output[0],output[1]};
         input->checkPixels=1;
         OK(pWait(sess,&wi,&fs));OK(pBegin(sess,&bi));
         vli.displayTime=ei.displayTime=fs.predictedDisplayTime;
@@ -1140,6 +1154,46 @@ int main(int argc, char **argv) {
             strcpy(tablePath,"another.vpx");onStart(1,NULL,NULL);
             frame(0);
             OK(button(sess,&click,&value));assert(!value.currentState);
+            if(cycle==0 && !native){
+                // The runtime moves the room origin under a running table and does
+                // not say where to. A step across paused frames is the player
+                // moving. A step between neighbouring frames is the origin.
+                char text[256];
+                unsigned long pid;int kind;float was[6],now[6];
+                assert(GetEnvironmentVariableA("DOCKALIGN_WHEEL_DOCK_V1",text,sizeof text));
+                assert(sscanf(text,"%lu %d %f %f %f %f %f %f",&pid,&kind,was,was+1,was+2,was+3,was+4,was+5)==8 && kind==1);
+                const float drift=.05f,jx=.3f,jz=-.2f,jt=.5f;
+                for(int k=0;k<5;k++)frame(0);
+                for(int back=0;back<2;back++){
+                    input->earlyReset=1;input->localReset=0;input->queueSpaceReset=1;
+                    XrEventDataBuffer moved={XR_TYPE_EVENT_DATA_BUFFER};
+                    OK(pPoll(instance,&moved));
+                    input->earlyReset=0;
+                    if(!back){
+                        timeNs+=300000000;input->headX=drift;frame(0);
+                        assert(GetEnvironmentVariableA("DOCKALIGN_WHEEL_DOCK_V1",text,sizeof text));
+                        assert(sscanf(text,"%lu %d %f %f %f %f %f %f",&pid,&kind,now,now+1,now+2,now+3,now+4,now+5)==8);
+                        for(int k=0;k<6;k++)assert(now[k]==was[k]);
+                        input->headX=drift+jx;input->headZ=jz;input->headYaw=jt;frame(0);
+                    }else{
+                        input->headX=drift;input->headZ=0;input->headYaw=0;frame(0);
+                        timeNs+=300000000;input->headX=0;frame(0);
+                    }
+                    assert(GetEnvironmentVariableA("DOCKALIGN_WHEEL_DOCK_V1",text,sizeof text));
+                    assert(sscanf(text,"%lu %d %f %f %f %f %f %f",&pid,&kind,now,now+1,now+2,now+3,now+4,now+5)==8 && kind==1);
+                    for(int h=0;h<2;h++){
+                        double x=was[h*3]-drift,z=was[h*3+2],c=cos(jt),s=sin(jt);
+                        double ex=back?was[h*3]:drift+jx+x*c-z*s,ez=back?was[h*3+2]:jz+x*s+z*c;
+                        assert(fabs(now[h*3]-ex)<.00001 && fabs(now[h*3+2]-ez)<.00001 && fabs(now[h*3+1]-was[h*3+1])<.00001);
+                    }
+                    for(int k=0;k<5;k++)frame(0);
+                }
+                for(int k=0;k<200;k++)frame(0);
+                puts("PASS running origin reset: paused step ignored, one-frame jump followed there and back");
+            }
+            // The player keeps moving after the app's last frame of the session.
+            // Kept small: the LOCAL cycle below accepts live grips only within 4 cm.
+            if(cycle==1 && !native){input->headX=.013f;input->headZ=-.012f;input->headYaw=.026f;}
             OK(closeSession(sess));
             if(cycle==1){
                 // A full loader teardown also discards layer globals.
@@ -1149,6 +1203,21 @@ int main(int argc, char **argv) {
             }
             tablePath[0]=0;onStart(1,NULL,NULL);
             OK(session(instance,&sci,&sess));
+            // First return: the player has moved 1 cm, -1 cm and 0.02 rad and the
+            // runtime announces no new origin. The dock must not follow the headset.
+            // Second return: a new origin is announced and the same headset reads
+            // zero again. Every number moves by that difference, the dock included.
+            if(!native && cycle<2){
+                const float mx=.01f,mz=-.01f,turn=.02f;
+                input->headX=cycle?0:mx;input->headZ=cycle?0:mz;input->headYaw=cycle?0:turn;
+                for(int h=0;h<2;h++){
+                    // The bridge starts from the headset as it was when the session ended.
+                    double ex=cycle?.013f:mx,ez=cycle?-.012f:mz,et=cycle?.026f:turn;
+                    double x=first[h].x-ex,z=first[h].z-ez,c=cos(-et),s=sin(-et);
+                    expected[h].x=cycle?(float)(x*c-z*s):first[h].x;
+                    expected[h].z=cycle?(float)(x*s+z*c):first[h].z;
+                }
+            }
             if(cycle==1){
                 OK(actionSet(instance,&aci,&set));
                 for(int j=0;j<3;j++){
@@ -1168,7 +1237,7 @@ int main(int argc, char **argv) {
             OK(attach(sess,&ai));
             frame(0);
             input->earlyReset=1;
-            for(int type=0;type<2;type++){
+            for(int type=0;type<2 && (native || cycle);type++){
                 input->localReset=type;input->queueSpaceReset=1;
                 XrEventDataBuffer notice={XR_TYPE_EVENT_DATA_BUFFER};
                 OK(pPoll(instance,&notice));
@@ -1182,6 +1251,8 @@ int main(int argc, char **argv) {
             OK(pPoll(instance,&focus));
             for(int k=0;k<80;k++)frame(0);
             if(cycle==2 && !native){
+                // LOCAL trusts only live grips, which sit where they always did.
+                expected[0]=first[0];expected[1]=first[1];
                 OK(button(sess,&click,&value));assert(!value.currentState);
                 input->tracked=3;
                 input->p[0].x+=.2f;input->p[1].x+=.2f;
@@ -1210,11 +1281,21 @@ int main(int argc, char **argv) {
             OK(pEnd(sess,&ei));assert(input->lastLayerCount==2 && !input->checkPixels);
             // The first controller alignment and every return must render
             // at the same depth. The headset preview also stays consistent.
-            assert(fabs(input->disparity-dockDisparity)<.1);
-            if(cycle)assert(fabs(input->disparity-returnedDisparity)<.1);
+            // Only the last return has the headset and the dock where they began.
+            if(cycle==2)assert(fabs(input->disparity-dockDisparity)<.1);
+            (void)returnedDisparity;
             returnedDisparity=input->disparity;
+            // No grips on the first return. On the next, stable grips far
+            // from both candidates must not validate or move the saved dock.
+            if(cycle==1){
+                input->tracked=3;
+                input->p[0].x+=.4f;input->p[1].x+=.4f;
+                for(int k=0;k<80;k++)frame(0);
+                input->tracked=0;
+                input->p[0].x-=.4f;input->p[1].x-=.4f;
+            }
         }
-        puts(native?"PASS native mode never requests restore":"PASS recreated sessions, focus gate, sleeping STAGE grips, LOCAL mismatch and recovery, exact wheel pose and stereo cabinet");
+        puts(native?"PASS native mode never requests restore":"PASS recreated sessions, focus gate, sleeping STAGE grips held through a headset move and carried across a moved origin, LOCAL mismatch and recovery, exact wheel pose and stereo cabinet");
         // 5. Wait for the new origin, then recreate a preview without a fresh grip lock.
         input->localReset=1;
         input->queueSpaceReset = 1;

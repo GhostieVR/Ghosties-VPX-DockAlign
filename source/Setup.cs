@@ -143,7 +143,7 @@ sealed partial class DockAlign {
         string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Auto-save table position?","Setup complete"};
         while(true){
             bool xrSetup=step==2 && !generic;
-            int height=step==1?524:xrSetup?768:step==3?535:step==4?430:375;
+            int height=step==1?524:xrSetup?768:step==3?535:step==4?550:375;
             using(var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
             using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
@@ -259,6 +259,8 @@ sealed partial class DockAlign {
                         PlaceSetup(f,new Label(),"2.  Wake both controllers and place them in their holders.",22,188,496,44);
                         PlaceSetup(f,new Label(),"3.  With both controllers docked, immediately press your alignment button or click the left thumbstick. Keep both controllers in their holders until alignment finishes.",22,235,496,75);
                         PlaceSetup(f,new Label{ForeColor=WizardAccent},"Quest 3 controllers can fall asleep within seconds of docking.",22,319,496,44);
+                        PlaceSetup(f,new Label{ForeColor=WizardAccent},"Quest with Virtual Desktop (recommended)",22,365,496,24);
+                        PlaceSetup(f,new Label{Name="WizardStageTracking"},"Use a room-scale boundary if space allows. In the headset, open Virtual Desktop > Streaming > Advanced Options and enable Center to play space (Stage tracking). This helps keep the games list aligned when you move.",22,393,496,94);
                         break;
                 }
                 next.Click+=(s,e)=>Try(()=>{

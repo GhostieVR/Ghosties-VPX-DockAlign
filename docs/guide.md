@@ -101,6 +101,14 @@ The tested builds of 5436 and 6935 appear as **Verified**. An amber warning mean
 
 VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting room height at alignment and uses the change when you exit. Build 5436 keeps its original position format. After upgrading, start a table, wake and dock both controllers, then press alignment before using your height buttons. Exit without aligning again. Older captures lack the starting room height.
 
+### Quest and Virtual Desktop
+
+For the most consistent games list placement, use a **room-scale boundary** if your space allows. In the headset, open **Virtual Desktop > Streaming > Advanced Options** and enable **Center to play space (Stage tracking)**. The wizard shows this recommendation on its last page. You make the change in the headset.
+
+After changing your boundary, restart VPX and align the games list once with both controllers in their holders. Keep VPX open between tables. If you use a stationary boundary, adjusting the headset can shift the room origin. See [Returning from a table](#returning-from-a-table) for recovery steps.
+
+![Final setup wizard page with the recommended Quest tracking settings](images/wizard-stage.png)
+
 ## Getting started with the Arcade2TV-XR
 
 1. Extract the DockAlign package. Keep DockAlign inside your own vPinball folder, for example `C:\vPinball\DockAlign`. Another permanent writable location works too. Keep the `layer` and `plugin` folders beside `DockAlign.exe`.
@@ -244,11 +252,13 @@ the model back there too. Wheel height, size and cabinet trim still apply.
 Later manual panel nudges are not recorded. A fresh wheel alignment
 replaces the remembered position. Table positions stay separate.
 
-DockAlign keeps the last dock through the tracking notices VPX can send
-as the menu starts. It assumes the physical room stayed in place during
-the switch. If you moved or recentered during loading, align again.
+When the room stays in place, DockAlign reuses the saved dock even if
+you move. If the room recenters, it uses headset tracking to estimate
+where the dock belongs. With a stationary boundary, try to stay still
+during the switch. Movement during a tracking gap can shift the list.
+If it looks wrong, wake both docked controllers and press Align again.
 
-With room-scale STAGE tracking, the controllers can be asleep on return.
+With STAGE tracking, the controllers can be asleep on return.
 With LOCAL tracking, wake and dock both controllers. Automatic placement
 requires both grips to settle within 4 cm of their earlier positions.
 If the room moved, tracking reset, or either object looks wrong, align
@@ -259,6 +269,14 @@ needs its own first alignment. Native two-press positioning stays manual.
 For troubleshooting, check settings/alignment.log for "Requesting saved
 wheel placement" and "Restored games list". The latter means VPX read
 the pair of positions. Check placement and pointer accuracy in the headset.
+
+**Reading the alignment log**
+
+- `Dock replayed unchanged` means no new room origin was reported. `Dock carried across` reports the estimated correction distance. Neither measures accuracy.
+- `Dock check with live grips` compares the saved and corrected positions with the controller grips. For a meaningful check, leave both controllers in the holders. The height figures are part of the total error.
+- `Dock check unmeasured` explains why a return could not be checked before a new placement or the end of the session. Sleeping controllers are normal. A late check requires both grips to settle within 15 cm of their respective positions in the same saved or corrected pair. A rejected sample never moves the list. An unmeasured return has no accuracy result.
+
+For troubleshooting, put `off` in `settings/dock-bridge.txt` and restart VPX to disable the headset correction. The log may still show an estimated position for comparison. Remove the file and restart VPX to restore the default.
 
 The preview uses a separate stereo layer. Check physical fit, readability,
 menu overlap and frame rate in your headset before relying on it.

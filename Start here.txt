@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.2
+DockAlign 1.13.3
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -10,6 +10,15 @@ The Windows editor edition still requires a trial under Compatibility settings.
 Standalone Beta 2 (build 7328) is verified too. Later 10.9 standalone betas start as a trial: allow the build once under Compatibility settings. DockAlign then reads that build's layout from the VPinballX_BGFX64.pdb file shipped beside the player, so the games list cabinet, one-press alignment, height buttons and saving at table close keep working without a DockAlign update. Keep the .pdb file. Without it, or if a build changes too much, those features turn off and table alignment still works. settings/alignment.log says which.
 
 Refresh each VPX installation you use after updating DockAlign.
+
+Quest and Virtual Desktop
+
+For the most consistent games list placement, use a room-scale boundary
+if your space allows. In the headset, open Virtual Desktop > Streaming >
+Advanced Options and turn on Center to play space (Stage tracking).
+After changing your boundary, restart VPX and align the games list once
+with both controllers docked. A stationary boundary also works, but
+adjusting the headset can move the room origin.
 
 VR cabinet preview
 
@@ -81,11 +90,13 @@ the model back there too. Wheel height, size and cabinet trim still apply.
 Later manual panel nudges are not recorded. A fresh wheel alignment
 replaces the remembered position. Table positions stay separate.
 
-DockAlign keeps the last dock through the tracking notices VPX can send
-as the menu starts. It assumes the physical room stayed in place during
-the switch. If you moved or recentered during loading, align again.
+When the room stays in place, DockAlign reuses the saved dock even if
+you move. If the room recenters, it uses headset tracking to estimate
+where the dock belongs. With a stationary boundary, try to stay still
+during the switch. Movement during a tracking gap can shift the list.
+If it looks wrong, wake both docked controllers and press Align again.
 
-With room-scale STAGE tracking, the controllers can be asleep on return.
+With STAGE tracking, the controllers can be asleep on return.
 With LOCAL tracking, wake and dock both controllers. Automatic placement
 requires both grips to settle within 4 cm of their earlier positions.
 If the room moved, tracking reset, or either object looks wrong, align
@@ -96,6 +107,8 @@ needs its own first alignment. Native two-press positioning stays manual.
 For troubleshooting, check settings/alignment.log for "Requesting saved
 wheel placement" and "Restored games list". The latter means VPX read
 the pair of positions. Check placement and pointer accuracy in the headset.
+"Dock check unmeasured" means no reliable comparison was available.
+Sleeping controllers are normal. See docs/guide.md for log details.
 
 The preview uses a separate stereo layer. Check physical fit, readability,
 menu overlap and frame rate in your headset before relying on it.
@@ -281,7 +294,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.2
+Updating to 1.13.3
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.

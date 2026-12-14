@@ -1,3 +1,49 @@
+1.13.3, December 14, 2026
+
+Run Test-Return, Test-Scale and Test-Compatibility in separate, fresh
+PowerShell processes. They load different copies of DockAlign.exe with
+the same assembly identity. Sharing a process can invalidate the test.
+
+Setup.cs and tests/TableUi.cs cover the optional Quest room-scale guidance.
+Test-Auto with Standalone109 and CabinetOverlay checks the unmeasured
+return log for sleeping grips and a settled pair 40 cm away. Neither case
+may change placement. The late comparison still requires a settled pair
+near the saved or bridged dock.
+
+Quest 3 / Virtual Desktop, December 14, before this diagnostic update.
+With Stage tracking enabled, five of seven stationary returns reported
+a new origin. None of six room-scale returns did. The larger grip errors
+for the room-scale run were 1.1, 5.2, 1.2, 1.4, 0.7 and 1.3 cm. The
+5.2 cm reading included 4.6 cm of height error. The owner lifted the
+headset on each test and aligned between trials. One cabinet only.
+
+Games list position across re-centred rooms (align.c).
+Virtual Desktop can place the STAGE origin on the headset at many session starts
+(announced by a reference space notice with no pose) and when the headset is
+adjusted during a session. The saved dock is in STAGE numbers, so it moved with
+the player. The layer now keeps its own VIEW and STAGE spaces and
+- at an announced origin change on session start, carries the dock by the
+  rigid xz transform between the headset at the end of the old session (read
+  as late as the runtime answers) and its first frame in the new one;
+- leaves the dock alone when no change is announced;
+- on a notice during a running session, follows a headset step that is faster
+  than a head moves (frames at most 100 ms apart, over 2 m/s or 500 deg/s),
+  including its height, and keeps the dock when it sees none.
+settings/dock-bridge.txt holding "off" restores the 1.13.2 behaviour with the
+new lines still logged.
+
+Simulation: the session test moves the headset after the last frame, announces
+a new origin and expects the dock carried from the later pose; a table test
+announces a running reset, checks that a step across a paused frame is not
+followed and that a one-frame jump is, there and back. Run Test-Auto with -Standalone109 -CabinetOverlay.
+
+The owner tested development builds on VPX 10.9.0 Beta 2 over Virtual Desktop
+on December 13, 2026. Measured against grips woken by the Align press:
+session-start changes 0.5 to 1.9 cm off after turns up to 30 degrees, about
+12 cm when turning through the scene change; six headset adjustments in
+tables all found as one jump, three of five returns within about 1 cm, one
+4 to 7 cm (mostly height, unexplained).
+
 1.13.2, December 12, 2026
 
 X-Arcade plunger filter (Motion.h, Plunger.cs, ControlSetup.cs, Setup.cs).

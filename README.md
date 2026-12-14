@@ -21,6 +21,14 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
+## New in 1.13.3
+
+DockAlign now uses headset tracking to help restore the VR games list when Virtual Desktop recenters the room. If the room stays in place, DockAlign reuses the saved dock even when you move. Saved table positions remain separate.
+
+On **Quest with Virtual Desktop**, use a **room-scale boundary** if space allows. In the headset, open **Virtual Desktop > Streaming > Advanced Options** and enable **Center to play space (Stage tracking)**. Restart VPX after changing the boundary and align the games list once. With STAGE tracking, the controllers can sleep between games.
+
+Stationary boundaries still work. If the room recenters while you move, the estimate can be off. Wake both docked controllers and press Align if needed. The [setup guide](docs/guide.md#quest-and-virtual-desktop) shows the wizard recommendation. The [return guide](docs/guide.md#returning-from-a-table) explains the new log messages.
+
 ## New in 1.13.2
 
 Guiding the plunger home by hand no longer launches the ball in VPX 10.9. VPX treated any return faster than about one stroke a second as a release, so the plunger on screen jittered and the ball shot up the lane. Check **X-Arcade plunger filter** under **Controls and nudge → Tune plunger**, or tick it on step 3 of the setup wizard. A guided plunger then pushes the ball only as fast as it arrives, and a plunger you let go launches as usual.

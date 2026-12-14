@@ -74,6 +74,13 @@ class TableUi {
                         Check(options.All(o=>o.AccessibleDescription.Length>100),"position choice guidance");
                         if(choice==2)Snap(d,"wizard-position");
                     }
+                    if(page==5){
+                        var hint=d.Controls["WizardStageTracking"] as Label;
+                        Check(hint!=null && hint.Text.Contains("room-scale") && hint.Text.Contains("Center to play space (Stage tracking)") &&
+                            hint.Bottom<=Button(d,"Finish").Top && hint.GetPreferredSize(new Size(hint.Width,0)).Height<=hint.Height,
+                            "room-scale guidance fits above Finish");
+                        if(preset)Snap(d,"wizard-stage");
+                    }
                     var next=Button(d,page==5?"Finish":page==4 && cancel?"Close":"Next");
                     next.PerformClick();
                     timer.Start();

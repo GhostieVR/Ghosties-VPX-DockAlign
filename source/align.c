@@ -364,6 +364,356 @@ static bool readDock(void){
     return credible(*a) && credible(*b) && span>=.15 && span<=1.5 && fabs(a->y-b->y)<=.12;
 }
 
+// The runtime may put the STAGE origin somewhere new for every session (Virtual
+// Desktop announces a new one at each session start). The saved dock is then
+// replayed relative to wherever that origin landed. The headset is the only
+// thing tracked on both sides of the change: take its pose in the last frame of
+// one session and in the first frame of the next, assume the player did not
+// move in between, and carry the dock across. Yaw comes from the line between
+// the eyes, which stays level while the player looks down at the cabinet.
+#define DOCK_TRACE "DOCKALIGN_DOCK_TRACE_V1"
+typedef struct { Point p; double yaw; ULONGLONG tick; bool valid; } HeadMark;
+// plain: the dock as every earlier build would replay it. bridged: the same dock
+// carried across each session change. head: the headset at the end of the session
+// that both pairs are expressed in.
+// headTime: the OpenXR time the head pose was read for.
+typedef struct { Pair plain, bridged; HeadMark head; XrTime headTime; bool valid; } DockTrace;
+static DockTrace trace, beforeBridge;
+static Pair dockBeforeBridge;
+static HeadMark liveHead, startHead;
+static bool bridgeOn=true, bridgeDone, bridgeMoved, measuredLive, replayedThisSession, lateLogged;
+// The runtime announced a new STAGE origin during this session.
+static bool originMoved;
+// Layer-owned VIEW and STAGE spaces read the headset between the app's frames:
+// after its last frame of a session, and on both sides of an origin change.
+static XrSpace ownView, ownStage;
+static XrTime markTime, originChangeTime;
+static LARGE_INTEGER markQpc;
+static HeadMark frameHead;
+static bool headOriginOk, ownOk, viewChecked, altValid;
+static Pair altDock;
+
+static void saveTrace(void){
+    if(!trace.valid){SetEnvironmentVariableA(DOCK_TRACE,NULL);return;}
+    char buf[512];
+    const Pair *a=&trace.plain,*b=&trace.bridged;
+    snprintf(buf,sizeof buf,"%lu %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %.9g %.9g %.9g %.9g %llu %lld",
+        GetCurrentProcessId(),a->left.x,a->left.y,a->left.z,a->right.x,a->right.y,a->right.z,
+        b->left.x,b->left.y,b->left.z,b->right.x,b->right.y,b->right.z,
+        trace.head.valid,trace.head.p.x,trace.head.p.y,trace.head.p.z,trace.head.yaw,
+        (unsigned long long)trace.head.tick,(long long)trace.headTime);
+    SetEnvironmentVariableA(DOCK_TRACE,buf);
+}
+
+static void readTrace(void){
+    char buf[512];
+    unsigned long pid; int have; unsigned long long tick; long long headTime=0;
+    DockTrace t={0};
+    Pair *a=&t.plain,*b=&t.bridged;
+    trace=t;
+    DWORD n=GetEnvironmentVariableA(DOCK_TRACE,buf,sizeof buf);
+    if(!n || n>=sizeof buf || sscanf(buf,"%lu %f %f %f %f %f %f %f %f %f %f %f %f %d %f %f %f %lf %llu %lld",&pid,
+        &a->left.x,&a->left.y,&a->left.z,&a->right.x,&a->right.y,&a->right.z,
+        &b->left.x,&b->left.y,&b->left.z,&b->right.x,&b->right.y,&b->right.z,
+        &have,&t.head.p.x,&t.head.p.y,&t.head.p.z,&t.head.yaw,&tick,&headTime)!=20 || pid!=GetCurrentProcessId())return;
+    t.head.valid=have==1;t.head.tick=tick;t.headTime=headTime;
+    t.valid=credible(a->left) && credible(a->right) && credible(b->left) && credible(b->right);
+    if(t.valid)trace=t;
+}
+
+static void forgetTrace(void){
+    trace.valid=false;
+    SetEnvironmentVariableA(DOCK_TRACE,NULL);
+}
+
+// A freshly measured dock in the current STAGE origin replaces both pairs.
+static void measuredDock(XrSpace base,Pair raw){
+    trace.valid=base!=XR_NULL_HANDLE && base==stageSpace;
+    trace.plain=trace.bridged=raw;
+    trace.head.valid=false;
+    altValid=false;
+    bridgeDone=true;bridgeMoved=false;
+    beforeBridge.valid=false; // Never undo back past a pair measured in this session.
+    saveTrace();
+}
+
+static Point bridgePoint(Point p,HeadMark from,HeadMark to){
+    double turn=to.yaw-from.yaw,c=cos(turn),s=sin(turn);
+    double x=p.x-from.p.x,z=p.z-from.p.z;
+    // STAGE height is measured from the floor in every session. Keep it.
+    return (Point){(float)(to.p.x+x*c-z*s),p.y,(float)(to.p.z+x*s+z*c)};
+}
+
+static bool ownHead(XrTime t,HeadMark *out){
+    if(!ownView || !ownStage || !locate || t<=0)return false;
+    XrSpaceLocation l={XR_TYPE_SPACE_LOCATION};
+    const XrSpaceLocationFlags need=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT|
+        XR_SPACE_LOCATION_POSITION_TRACKED_BIT|XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+    if(locate(ownView,ownStage,t,&l)!=XR_SUCCESS || (l.locationFlags&need)!=need)return false;
+    XrQuaternionf q=l.pose.orientation;
+    double dx=1-2*(q.y*q.y+q.z*q.z),dz=2*(q.x*q.z-q.w*q.y);
+    if(hypot(dx,dz)<.5)return false;
+    HeadMark m={{l.pose.position.x,l.pose.position.y,l.pose.position.z},atan2(dz,dx),GetTickCount64(),true};
+    if(!credible(m.p))return false;
+    *out=m;
+    return true;
+}
+
+static double turnDeg(double from,double to){
+    return remainder(to-from,6.283185307179586)*57.29577951308232;
+}
+
+// The app stops drawing some time before the session ends, and the player keeps
+// moving. Take the headset once more as late as the old origin still answers.
+static void lateHead(void){
+    if(!trace.valid || !trace.head.valid || !headOriginOk || !ownOk || !markTime || !ownView || !ownStage)return;
+    LARGE_INTEGER now,f;
+    QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
+    double seconds=(double)(now.QuadPart-markQpc.QuadPart)/(double)f.QuadPart;
+    if(seconds<0 || seconds>30)return;
+    HeadMark m;
+    char msg[240];
+    XrTime when=markTime+(XrTime)(seconds*1e9);
+    if(!ownHead(when,&m)){
+        snprintf(msg,sizeof msg,"Headset pose unavailable at session end, %.2f s after the last frame.",seconds);
+        report(msg);
+        return;
+    }
+    double cm=hypot(m.p.x-frameHead.p.x,m.p.z-frameHead.p.z)*100;
+    snprintf(msg,sizeof msg,"Headset at session end, %.2f s after the last frame: moved %.1f cm and %.1f deg since.",
+        seconds,cm,turnDeg(frameHead.yaw,m.yaw));
+    report(msg);
+    if(cm>150)return;
+    trace.head=m;
+    trace.headTime=when;
+    saveTrace();
+}
+
+static bool readDock(void);
+static void rememberDock(XrSpace base,Pair p);
+// Once per session, and only once a dock from an earlier session is needed.
+static void applyBridge(void){
+    if(bridgeDone || !startHead.valid || !trace.valid || !trace.head.valid || !stageSpace)return;
+    bridgeDone=true;
+    HeadMark from=trace.head,to=startHead;
+    double seconds=(double)(to.tick-from.tick)/1000;
+    char msg[400];
+    if(to.tick<from.tick || seconds>120){
+        snprintf(msg,sizeof msg,"Dock bridge skipped. %.0f s between the last and first headset pose.",seconds);
+        report(msg);
+        return;
+    }
+    beforeBridge=trace;
+    bridgeMoved=false;
+    // Without an announced origin change the saved numbers still mean the same
+    // place. Measured on the owner's cabinet: 0.3 and 0.9 cm off unbridged. The
+    // headset difference is then only the player moving.
+    if(!originMoved){
+        snprintf(msg,sizeof msg,"Session change with no new room origin. Dock replayed unchanged. Headset moved %.1f cm and %.1f deg in %.1f s.",
+            hypot(to.p.x-from.p.x,to.p.z-from.p.z)*100,remainder(to.yaw-from.yaw,6.283185307179586)*57.29577951308232,seconds);
+        report(msg);
+        return;
+    }
+    // Virtual Desktop answers pose requests for past times in the CURRENT origin
+    // (seen 0.66 s back on the owner's cabinet). Asking the new session where the
+    // headset was at the very instant of the old session's last reading gives both
+    // origins one shared instant, so movement during the change drops out.
+    // Log only: the one grip-checked return on the owner's cabinet had it 2.5 to 2.9 cm
+    // off where the frame-to-frame dock was 0.5 to 0.8 cm off.
+    Pair moved={bridgePoint(trace.bridged.left,from,to),bridgePoint(trace.bridged.right,from,to)};
+    altValid=false;
+    if(trace.headTime>0 && markTime>trace.headTime){
+        HeadMark then={0};
+        double back=(double)(markTime-trace.headTime)/1e9;
+        if(back<10 && ownHead(trace.headTime,&then)){
+            Pair exact={bridgePoint(trace.bridged.left,from,then),bridgePoint(trace.bridged.right,from,then)};
+            double apart=fmax(distance(exact.left,moved.left),distance(exact.right,moved.right));
+            bool trust=apart<.20;
+            snprintf(msg,sizeof msg,"Headset history %.2f s back: then %.0f cm from the new origin facing %.0f deg, first frame %.0f cm facing %.0f deg. "
+                "Same-instant dock is %.1f cm from the frame-to-frame dock. %s.",back,
+                hypot(then.p.x,then.p.z)*100,then.yaw*57.29577951308232,hypot(to.p.x,to.p.z)*100,to.yaw*57.29577951308232,
+                apart*100,trust?"Logged only":"Too far apart");
+            report(msg);
+            if(trust){altDock=exact;altValid=true;}
+        }else{
+            snprintf(msg,sizeof msg,"Headset history %.2f s back unreadable. Using the first frame.",back);
+            report(msg);
+        }
+    }
+    double shift=fmax(distance(moved.left,trace.bridged.left),distance(moved.right,trace.bridged.right));
+    trace.bridged=moved;
+    bool use=bridgeOn && readDock() && savedStage;
+    if(use){
+        dockBeforeBridge=savedDock;
+        savedDock=moved;
+        rememberDock(stageSpace,moved);
+        bridgeMoved=true;
+    }
+    saveTrace();
+    snprintf(msg,sizeof msg,"Session change, %.1f s between headset poses. Headset was %.0f cm from the room origin facing %.0f deg, "
+        "now %.0f cm facing %.0f deg: %.1f cm and %.1f deg apart in numbers. Dock %s %.1f cm.",
+        seconds,hypot(from.p.x,from.p.z)*100,from.yaw*57.29577951308232,
+        hypot(to.p.x,to.p.z)*100,to.yaw*57.29577951308232,
+        hypot(to.p.x-from.p.x,to.p.z-from.p.z)*100,remainder(to.yaw-from.yaw,6.283185307179586)*57.29577951308232,
+        use?"carried across by":"would be carried across by (bridge off)",shift*100);
+    report(msg);
+}
+
+// A new origin was announced after the bridge used a pose from the old one.
+static void undoBridge(void){
+    if(!bridgeDone || !beforeBridge.valid)return;
+    trace=beforeBridge;
+    if(bridgeMoved){savedDock=dockBeforeBridge;rememberDock(stageSpace,savedDock);}
+    bridgeDone=bridgeMoved=false;
+    beforeBridge.valid=false;
+    saveTrace();
+}
+
+// Close the session's books: both pairs and the last headset pose share its origin.
+static void resolveJump(void);
+// Only observe STAGE returns. Never use rejected grip samples for placement.
+static enum { CHECK_NONE, CHECK_WAITING, CHECK_TRACKED, CHECK_FAR, CHECK_NO_TRACE } dockCheck;
+static void finishDockCheck(const char *reason){
+    if(dockCheck==CHECK_NONE)return;
+    const char *detail=dockCheck==CHECK_FAR?"Settled grips outside the 15 cm check radius.":
+        dockCheck==CHECK_TRACKED?"No settled pair in the saved tracking space.":
+        dockCheck==CHECK_NO_TRACE?"Saved comparison unavailable.":
+        "No tracked pair available for comparison.";
+    char msg[240];
+    snprintf(msg,sizeof msg,"Dock check unmeasured. %s %s",detail,reason);
+    report(msg);
+    dockCheck=CHECK_NONE;
+}
+
+static void endSessionTrace(void){
+    finishDockCheck("Session ended.");
+    resolveJump();
+    applyBridge();
+    if(trace.valid && liveHead.valid){
+        trace.head=liveHead;
+        trace.headTime=markTime;
+        saveTrace();
+    }
+    lateHead();
+    liveHead.valid=startHead.valid=false;
+    // Later frames of this session share its origin. Never bridge between them.
+    bridgeDone=true;
+}
+
+// Recent headset poses. When the runtime moves the room origin under a running
+// session without saying where to (Virtual Desktop after the headset is adjusted
+// or taken off), the headset itself appears to jump between two frames. That
+// jump is the origin change, and the saved dock follows it.
+// Measured on the owner's cabinet: the real change is one step between frames
+// 4 to 8 ms apart (4 to 59 cm). The notice can arrive a second or more before
+// it, while frames are paused; a step across such a pause is the player moving
+// and must not be followed (doing so left the dock 4 to 13 cm off).
+#define TRAIL 512
+static HeadMark trail[TRAIL];
+static XrTime trailTime[TRAIL];
+static unsigned trailCount, trailChecked;
+static bool jumpPending;
+static XrTime jumpNoticed, watchUntil;
+static int jumpsFollowed;
+
+// Faster than a head can move: over 2 m/s or 500 deg/s between close frames.
+static bool followStep(unsigned k){
+    HeadMark a=trail[(k-1)%TRAIL],b=trail[k%TRAIL];
+    XrTime ta=trailTime[(k-1)%TRAIL],tb=trailTime[k%TRAIL];
+    if(tb<=ta)return false;
+    double cm=hypot(b.p.x-a.p.x,b.p.z-a.p.z)*100,up=(b.p.y-a.p.y)*100,deg=turnDeg(a.yaw,b.yaw),ms=(double)(tb-ta)/1e6;
+    if(ms>100 || !((cm>=1 && cm/ms>.2) || (fabs(deg)>=1 && fabs(deg)/ms>.5) || (fabs(up)>=1 && fabs(up)/ms>.2)))return false;
+    if(!readDock() || !savedStage)return false;
+    // Both poses are the same headset at the same moment, so the height
+    // difference is the floor moving too.
+    float lift=(float)(b.p.y-a.p.y);
+    savedDock.left=bridgePoint(savedDock.left,a,b);savedDock.right=bridgePoint(savedDock.right,a,b);
+    savedDock.left.y+=lift;savedDock.right.y+=lift;
+    rememberDock(stageSpace,savedDock);
+    if(trace.valid){
+        trace.plain.left=bridgePoint(trace.plain.left,a,b);trace.plain.right=bridgePoint(trace.plain.right,a,b);
+        trace.bridged.left=bridgePoint(trace.bridged.left,a,b);trace.bridged.right=bridgePoint(trace.bridged.right,a,b);
+        trace.plain.left.y+=lift;trace.plain.right.y+=lift;trace.bridged.left.y+=lift;trace.bridged.right.y+=lift;
+        trace.head.valid=false;
+        saveTrace();
+    }
+    if(!bridgeDone)startHead.valid=false;
+    jumpsFollowed++;
+    // A jump after the games list was already put back: place it again.
+    if(!jumpPending)wantRestore=wheel && assistWheel;
+    char msg[240];
+    snprintf(msg,sizeof msg,"Room origin moved while running. Headset jumped %.1f cm, %.1f deg and %.1f cm in height between two frames %.0f ms apart. Dock carried with it.",
+        cm,deg,up,ms);
+    report(msg);
+    return true;
+}
+
+// Steps not looked at yet, no older than the given time.
+static void followTrail(XrTime since){
+    unsigned n=trailCount<TRAIL?trailCount:TRAIL,first=trailCount-n+1;
+    if(trailChecked>first)first=trailChecked;
+    for(unsigned k=first;k<trailCount;k++)if(trailTime[k%TRAIL]>since)followStep(k);
+    trailChecked=trailCount;
+}
+
+// The games list waits this long after a notice before it is put back.
+static void resolveJump(void){
+    if(!jumpPending)return;
+    jumpPending=false;
+    followTrail(jumpNoticed-1000000000LL);
+    if(!jumpsFollowed)report("No headset jump seen around the origin notice yet. Dock kept as it was.");
+    wantRestore=wheel && assistWheel && readDock();
+}
+
+static void noteHead(XrSpace base,XrTime time,const XrView *v){
+    if(!stageSpace || base!=stageSpace)return;
+    double dx=v[1].pose.position.x-v[0].pose.position.x,dz=v[1].pose.position.z-v[0].pose.position.z;
+    if(hypot(dx,dz)<.01){
+        XrQuaternionf q=v[0].pose.orientation;
+        dx=1-2*(q.y*q.y+q.z*q.z);dz=2*(q.x*q.z-q.w*q.y);
+        if(hypot(dx,dz)<.5)return;
+    }
+    HeadMark m={{(v[0].pose.position.x+v[1].pose.position.x)/2,(v[0].pose.position.y+v[1].pose.position.y)/2,
+        (v[0].pose.position.z+v[1].pose.position.z)/2},atan2(dz,dx),GetTickCount64(),true};
+    if(!credible(m.p))return;
+    trail[trailCount%TRAIL]=m;trailTime[trailCount%TRAIL]=time;trailCount++;
+    if(watchUntil && time<watchUntil)followTrail(jumpNoticed-1000000000LL);
+    else if(watchUntil){watchUntil=0;trailChecked=trailCount;}
+    if(jumpPending && time-jumpNoticed>=1500000000LL)resolveJump();
+    if(wheelSpaceChangeTime && time<wheelSpaceChangeTime)return;
+    liveHead=frameHead=m;
+    markTime=time;QueryPerformanceCounter(&markQpc);
+    headOriginOk=true;
+    if(!startHead.valid)startHead=m;
+    if(!viewChecked){
+        // The probe is trusted only where it agrees with the app's own eyes.
+        viewChecked=true;
+        HeadMark o;
+        char msg[160];
+        if(ownHead(time,&o)){
+            double cm=distance(o.p,m.p)*100,deg=turnDeg(m.yaw,o.yaw);
+            ownOk=cm<2 && fabs(deg)<2;
+            snprintf(msg,sizeof msg,"Headset probe is %.1f cm and %.1f deg from the eye midpoint%s.",cm,deg,ownOk?"":". Not used");
+        }else snprintf(msg,sizeof msg,"Headset probe unavailable. Session end uses the last frame.");
+        report(msg);
+    }
+}
+
+static bool nearDock(Pair raw,Pair dock,double limit){
+    return distance(raw.left,dock.left)<limit && distance(raw.right,dock.right)<limit;
+}
+
+static void reportDockCheck(Pair raw,const char *ending){
+    char msg[480],alt[120]="";
+    if(altValid)snprintf(alt,sizeof alt," Same-instant dock off by %.1f and %.1f cm.",
+        distance(raw.left,altDock.left)*100,distance(raw.right,altDock.right)*100);
+    snprintf(msg,sizeof msg,"Dock check with live grips. Saved dock off by %.1f and %.1f cm (left, right), bridged dock off by %.1f and %.1f cm (%.1f and %.1f cm of that is height).%s %s",
+        distance(raw.left,trace.plain.left)*100,distance(raw.right,trace.plain.right)*100,
+        distance(raw.left,trace.bridged.left)*100,distance(raw.right,trace.bridged.right)*100,
+        fabs(raw.left.y-trace.bridged.left.y)*100,fabs(raw.right.y-trace.bridged.right.y)*100,alt,ending);
+    report(msg);
+}
+
 static XrResult XRAPI_CALL onReference(XrSession session,const XrReferenceSpaceCreateInfo *info,XrSpace *space){
     XrResult rc=createReference(session,info,space);
     if(rc==XR_SUCCESS && info->referenceSpaceType==XR_REFERENCE_SPACE_TYPE_STAGE){
@@ -524,12 +874,14 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             report("Table changed before VPX exited. Previous position capture discarded.");
         }
         AcquireSRWLockExclusive(&lock);
+        if(wheel && !menu)finishDockCheck("Left games list.");
         wheel=menu;
         if(wheel)loadWheel();
         armed=replaying=false;
         SetEnvironmentVariableA("DOCKALIGN_MENU_START",NULL);
         visibleSince=0;
-        wantRestore=wheel && assistWheel && readDock();
+        wantRestore=wheel && assistWheel && readDock() && !jumpPending;
+        measuredLive=false;
         if(wantRestore)report(savedStage?"Waiting for the games list to restore the dock.":"Local tracking. Dock both grips to verify the previous position or align again.");
         active=queried=finished=ready=haveLock=resume=pendingStop=releaseButton=tracking=false;
         pendingCue=CUE_OFF;
@@ -549,6 +901,10 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             (state->viewStateFlags & (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT)) ==
             (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT);
         cabinetXrUpdateViews(info->space, info->displayTime, viewCount ? *viewCount : 0, output, viewsValid);
+        // A pose the runtime only predicts through a tracking loss is no anchor.
+        if(viewsValid && capacity>=2 && (state->viewStateFlags & (XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT)) ==
+            (XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT))
+            noteHead(info->space,info->displayTime,output);
         if (wheel && wheelSupported) cabinetXrSyncEnvFlag();
         if (wheel && !assistWheel) {
             ReleaseSRWLockExclusive(&lock);
@@ -576,7 +932,25 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
                 if(lastFrame-visibleSince>=600000000){
                     restoreBase=info->space;
                     armed=savedStage && stageSpace && restoreBase==stageSpace;
-                    if(!armed){
+                    if(armed){
+                        applyBridge();
+                        // Grips that are awake in the holders are the dock itself.
+                        // Give a tracked pair a moment to settle. A pair in the
+                        // player's hands never settles near the dock and is ignored.
+                        Pair panel,raw;
+                        if(!measuredLive && tracking){
+                            if(settled(restoreBase,lastFrame,&panel,&raw) &&
+                               (nearDock(raw,savedDock,.12) || (trace.valid && nearDock(raw,trace.plain,.12)))){
+                                finishDockCheck("New live placement.");
+                                if(trace.valid)reportDockCheck(raw,"Using the live measurement.");
+                                else report("Live grips found at the dock. Using the live measurement.");
+                                savedDock=raw;
+                                rememberDock(restoreBase,raw);
+                                measuredDock(restoreBase,raw);
+                                measuredLive=lateLogged=true;
+                            }else if(lastFrame-visibleSince<2100000000LL)armed=false;
+                        }
+                    }else{
                         // LOCAL can move between sessions. Require fresh stable
                         // measurements at the previous dock before reusing it.
                         Pair panel,raw;
@@ -584,9 +958,23 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
                            distance(raw.left,savedDock.left)<.04 && distance(raw.right,savedDock.right)<.04){
                             savedDock=raw;
                             armed=true;
+                            forgetTrace(); // A LOCAL dock has no STAGE history to carry.
                         }
                     }
                 }
+            }
+        }
+        // Grips that wake up after a replay still say how far off it was.
+        if(wheel && replayedThisSession && !lateLogged && !active && !wantRestore && !replaying && tracking &&
+           trace.valid && historyBase==stageSpace){
+            Pair panel,raw;
+            if(dockCheck==CHECK_WAITING)dockCheck=CHECK_TRACKED;
+            if(settled(historyBase,lastFrame,&panel,&raw)){
+                if(nearDock(raw,trace.plain,.15) || nearDock(raw,trace.bridged,.15)){
+                    reportDockCheck(raw,"Grips woke after the games list was placed. Placement not changed.");
+                    lateLogged=true;
+                    dockCheck=CHECK_NONE;
+                }else if(dockCheck!=CHECK_NONE)dockCheck=CHECK_FAR;
             }
         }
         if(replaying && !active && lastFrame-pulseTime>2000000000LL){
@@ -727,7 +1115,16 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
         if(wheel){
             if(!replaying || base!=stageSpace)placedThisSession=true;
             setWheelAnchor(base,rawPending);
-            if(!wheelSpaceChangeTime || time>=wheelSpaceChangeTime) rememberDock(base,rawPending);
+            if(!wheelSpaceChangeTime || time>=wheelSpaceChangeTime){
+                rememberDock(base,rawPending);
+                if(!replaying)measuredDock(base,rawPending);
+            }
+            finishDockCheck(replaying?"New placement.":"Manual alignment.");
+            if(replaying){
+                replayedThisSession=true;
+                lateLogged=measuredLive || base!=stageSpace;
+                if(!lateLogged)dockCheck=trace.valid?CHECK_WAITING:CHECK_NO_TRACE;
+            }else lateLogged=true;
             if(replaying) report("Restored games list and cabinet from the last wheel alignment.");
             replaying=false;
             char note[192];
@@ -821,6 +1218,26 @@ static XrResult XRAPI_CALL onCreateSession(XrInstance instance, const XrSessionC
         wheelSpaceChangeTime = 0;
         stageSpace=leftSpace=rightSpace=XR_NULL_HANDLE;
         focused=wantRestore=armed=replaying=false;
+        liveHead.valid=startHead.valid=beforeBridge.valid=false;
+        dockCheck=CHECK_NONE;
+        bridgeDone=bridgeMoved=measuredLive=replayedThisSession=lateLogged=originMoved=false;
+        ownView=ownStage=XR_NULL_HANDLE;
+        trailCount=trailChecked=0;jumpPending=false;watchUntil=0;jumpsFollowed=0;
+        markTime=originChangeTime=0;
+        headOriginOk=ownOk=viewChecked=altValid=false;
+        XrReferenceSpaceCreateInfo own={XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        own.poseInReferenceSpace.orientation.w=1;
+        own.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
+        if(!createReference || createReference(*session,&own,&ownView)!=XR_SUCCESS)ownView=XR_NULL_HANDLE;
+        own.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_STAGE;
+        if(!createReference || createReference(*session,&own,&ownStage)!=XR_SUCCESS)ownStage=XR_NULL_HANDLE;
+        readTrace();
+        static wchar_t bridgeFile[32768];
+        char word[8]={0};
+        siblingPath(bridgeFile,profilePath,L"dock-bridge.txt");
+        FILE *choice=_wfopen(bridgeFile,L"r");
+        if(choice){fscanf(choice,"%7s",word);fclose(choice);}
+        bridgeOn=_stricmp(word,"off")!=0;
         motionPending=true;
         cabinetXrOnCreateSession(instance, info ? info->systemId : XR_NULL_SYSTEM_ID, *session, info, nextProc);
         ReleaseSRWLockExclusive(&lock);
@@ -830,6 +1247,10 @@ static XrResult XRAPI_CALL onCreateSession(XrInstance instance, const XrSessionC
 
 static XrResult XRAPI_CALL onDestroySession(XrSession session) {
     AcquireSRWLockExclusive(&lock);
+    if(session==currentSession){
+        endSessionTrace();
+        ownView=ownStage=XR_NULL_HANDLE; // Destroyed with the session.
+    }
     cabinetXrOnDestroySession(session);
     lastShouldRender = false;
     ReleaseSRWLockExclusive(&lock);
@@ -878,6 +1299,16 @@ static XrResult XRAPI_CALL onPollEvent(XrInstance instance, XrEventDataBuffer *e
                     count=0;visibleSince=0;
                     if(active && !finished)lostTracking=true;
                     if(change->changeTime>wheelSpaceChangeTime)wheelSpaceChangeTime=change->changeTime;
+                    // Headset poses taken so far belong to the origin being replaced.
+                    // A dock already bridged with one goes back to how the session found it.
+                    if(stage){
+                        originMoved=true;
+                        originChangeTime=change->changeTime;
+                        headOriginOk=false;
+                        if(startup)undoBridge();
+                        if(!bridgeDone)startHead.valid=false;
+                        liveHead.valid=false;
+                    }
                     if(have && !startup){
                         if(change->poseValid && stage){
                             XrPosef pose=change->poseInPreviousSpace;
@@ -885,14 +1316,35 @@ static XrResult XRAPI_CALL onPollEvent(XrInstance instance, XrEventDataBuffer *e
                             savedDock.right=inNewOrigin(savedDock.right,pose);
                             rememberDock(stageSpace,savedDock);
                             have=readDock();
+                            if(trace.valid){
+                                trace.plain.left=inNewOrigin(trace.plain.left,pose);
+                                trace.plain.right=inNewOrigin(trace.plain.right,pose);
+                                trace.bridged.left=inNewOrigin(trace.bridged.left,pose);
+                                trace.bridged.right=inNewOrigin(trace.bridged.right,pose);
+                                trace.head.valid=false;
+                                saveTrace();
+                            }
+                        }else if(stage && savedStage && stageSpace && trailCount && bridgeOn){
+                            // Decided a second from now, once the headset has been
+                            // seen on both sides of the change.
+                            XrTime last=trailTime[(trailCount-1)%TRAIL];
+                            if(!watchUntil){
+                                jumpsFollowed=0;
+                                report("Room origin notice while running, new place not given. Watching the headset for the jump.");
+                            }
+                            jumpPending=true;
+                            jumpNoticed=last;
+                            watchUntil=last+15000000000LL;
+                            followTrail(last-1000000000LL);
                         }else{
                             SetEnvironmentVariableA(DOCK_MEMORY,NULL);
+                            forgetTrace();
                             have=false;
                             report("Tracking origin reset without a usable transform. Align the games list again.");
                         }
                     }
-                    wantRestore=have && wheel && assistWheel;
-                    if(have)report(startup?"Keeping the previous dock through XR startup. Align again if the room moved.":"Updated the dock for the new tracking origin.");
+                    wantRestore=have && wheel && assistWheel && !jumpPending;
+                    if(have && !jumpPending)report(startup?"Keeping the previous dock through XR startup. Align again if the room moved.":"Updated the dock for the new tracking origin.");
                 }
             }
             ReleaseSRWLockExclusive(&lock);
@@ -903,8 +1355,10 @@ static XrResult XRAPI_CALL onPollEvent(XrInstance instance, XrEventDataBuffer *e
             focused=sc->state==XR_SESSION_STATE_FOCUSED;
             if(focused && !firstFocus)firstFocus=GetTickCount64();
             if(!focused){armed=false;visibleSince=0;}
+            if(sc->state==XR_SESSION_STATE_STOPPING || sc->state==XR_SESSION_STATE_EXITING)endSessionTrace();
             if(sc->state==XR_SESSION_STATE_LOSS_PENDING){
                 SetEnvironmentVariableA(DOCK_MEMORY,NULL);
+                forgetTrace();
                 wantRestore=replaying=ready=false;
             }
             ReleaseSRWLockExclusive(&lock);
@@ -941,6 +1395,7 @@ static XrResult XRAPI_CALL onEndFrame(XrSession session, const XrFrameEndInfo *i
 static XrResult XRAPI_CALL onDestroy(XrInstance instance) {
     stopMotion();
     AcquireSRWLockExclusive(&lock);
+    endSessionTrace();
     cabinetXrOnDestroyInstance(instance);
     lastShouldRender = false;
     ReleaseSRWLockExclusive(&lock);
