@@ -202,6 +202,30 @@ sealed partial class DockAlign {
         readonly Timer poll = new Timer { Interval = 28 };
         readonly string ini = PrivateIni;
         string loadedControls;
+        // Unused cabinet ports that VPX mapped, and whether the next save clears them.
+        string[] otherPorts=new string[0];
+        bool clearOthers;
+        string PortNames(){
+            return String.Join(", ",otherPorts.Select(p=>{
+                var pad=devices.Items.Cast<Pad>().FirstOrDefault(d=>d.Id==p);
+                string name=pad!=null?pad.Name:Read(loadedControls??"","Input","Device."+p+".Name");
+                return name==""?p:name;
+            }));
+        }
+        void RestoreDefaults(){
+            for(int i=0;i<rows.Length;i++)if(Source(i)==i)SetActions(i,rows[i].Defaults);
+            clearOthers=otherPorts.Length>0;
+        }
+        // Shown on load when VPX's Xbox 360 layout is found on the cabinet. People may not know they applied it.
+        void OfferUndo(){
+            if(IsDisposed || grid.Items.Count==0 || learning>=0 || detecting)return;
+            string other=otherPorts.Length==0?"":"\n\nIt also mapped the cabinet's other port, which DockAlign leaves unused: "+PortNames()+". Those mappings will be removed.";
+            if(MessageBox.Show(this,"VPX has applied its Xbox 360 controller defaults to the X-Arcade. They make some buttons do two things, such as Play also moving to the previous game."+other+
+                "\n\nUndo them now? This restores this model's default actions and saves. Learned inputs, plunger and nudge stay as they are. A backup is kept.",
+                "Undo VPX controller defaults",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            RestoreDefaults();
+            SaveChanges(false);
+        }
         IntPtr handle;
         bool started;
         short[] rest;
@@ -264,8 +288,9 @@ sealed partial class DockAlign {
             Place(reset,"Restore default actions",375,389,232,37);
             reset.Click+=(s,e)=>{
                 if(grid.Items.Count==0 || learning>=0 || detecting)return;
-                if(MessageBox.Show(this,"Restore this model's default actions? Learned inputs stay in place. Save to apply.","Restore actions",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-                for(int i=0;i<rows.Length;i++)if(Source(i)==i)SetActions(i,rows[i].Defaults);
+                string other=otherPorts.Length==0?"":" This also removes what VPX mapped to the cabinet's unused port ("+PortNames()+").";
+                if(MessageBox.Show(this,"Restore this model's default actions?"+other+" Learned inputs stay in place. Save to apply.","Restore actions",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+                RestoreDefaults();
             };
             Place(learn, "Learn selected input", 18, 441, 176, 34);
             Place(feedback, "", 204, 441, 402, 48);
@@ -493,6 +518,16 @@ sealed partial class DockAlign {
             apply.Enabled = learn.Enabled = true;
             detect.Enabled=allAxes.Count>0;
             poll.Start();
+            clearOthers=false;
+            otherPorts=new string[0];
+            if(model==XR){
+                string rod=saved?File.ReadAllText(Path.Combine(InputData,Selected.Id+".preset")).Trim():Selected.Id;
+                otherPorts=OtherPorts(current,Selected.Id,rod);
+                if(otherPorts.Length>0 || StrayThresholds(current,Selected.Id,rows)){
+                    feedback.Text="VPX's Xbox 360 defaults are on the X-Arcade. Restore default actions and save to undo them.";
+                    if(IsHandleCreated)BeginInvoke((MethodInvoker)OfferUndo);
+                }
+            }
         }
         void BeginDetect() {
             if (detecting) {
@@ -1032,15 +1067,20 @@ sealed partial class DockAlign {
             Directory.CreateDirectory(InputData);
             string marker=Path.Combine(InputData,id+".preset");
             string previous=File.Exists(marker)?File.ReadAllText(marker).Trim():id;
+            string rodAfter=all?Pull.Device.Id:previous;
+            Func<string,string> clear=text=>{
+                if(clearOthers)foreach(string port in otherPorts.Where(p=>p!=rodAfter))text=ClearPad(text,port);
+                return text;
+            };
             Func<string,string> update=text=>{
-                if(!all)return MapButtons(text,id,rows,before,model.Name);
+                if(!all)return clear(MapButtons(text,id,rows,before,model.Name));
                 if(previous!=Pull.Device.Id && Uses(Read(text,"Input","Mapping.Plunger0.Position"),previous)){
                     text=Put(text,"Input","Mapping.Plunger0.Position","");
                     text=Put(text,"Input","Mapping.Plunger0.Velocity","");
                 }
                 // The speed axis follows the plunger to whichever stick it is saved on.
-                return SoftPlungerMapping(MapCabinet(text,id,rows,before,analog.Checked,Pull.Device.Id,Pull.Index,reverse.Checked,model.Name,
-                    Pull.TuningEdited?Pull.Tune:(PlungerTune?)null),softPlunger);
+                return clear(SoftPlungerMapping(MapCabinet(text,id,rows,before,analog.Checked,Pull.Device.Id,Pull.Index,reverse.Checked,model.Name,
+                    Pull.TuningEdited?Pull.Tune:(PlungerTune?)null),softPlunger));
             };
             string stamp=DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
             string old=InitialSettings(ini),next=update(old);

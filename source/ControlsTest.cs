@@ -445,7 +445,12 @@ class ControlsTest {
                      id +
                      (";9\r\nPlungerSensorCount = 1\r\nMapping.Plunger0.Position = " +
                       "OpenXR;23;P;0;-1;1\r\nMapping.Service1 = ") +
-                     id + ";256 | Key;36\r\n";
+                     id + ";256 | Key;36\r\n" +
+                     // What VPX 10.9 writes when its default pad layout is accepted for the cabinet,
+                     // then an unmanaged button, the other direction of an owned axis and a chord.
+                     "Mapping.UIPrev = OpenXR;20;x;-0.900000 | " + id + ";258\r\nMapping.UIIncrease = " + id + ";257\r\n" +
+                     "Mapping.LeftStagedFlipper = Key;225 | " + id + ";514;o;0.300000\r\nMapping.RightFlipper = Key;229 | " + id + ";517;o;-0.300000\r\n" +
+                     "Mapping.Custom1 = " + id + ";11\r\nMapping.Custom2 = " + id + ";514;x;-0.500000\r\nMapping.Custom3 = " + id + ";4 & Key;3\r\n";
         File.WriteAllText(ini, old);
         using (var b = new Bitmap(setup.Width, setup.Height)) {
             setup.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
@@ -480,6 +485,10 @@ class ControlsTest {
         Check(Read(text, "Mapping.Plunger1.Position").StartsWith("OpenXR;"), "previous sensor");
         Check(Read(text, "Mapping.LeftFlipper").Contains("OpenXR;16"), "other bindings");
         Check(Read(text, "Mapping.Service1") == "Key;36", "stale conflict");
+        Check(Read(text,"Mapping.UIPrev")=="OpenXR;20;x;-0.900000" && Read(text,"Mapping.UIIncrease")=="","VPX default pad buttons on actions outside the list");
+        Check(Read(text,"Mapping.LeftStagedFlipper")=="Key;225 | "+id+";4" && Read(text,"Mapping.RightFlipper")=="Key;229 | "+id+";5","VPX default thresholds on owned axes");
+        Check(Read(text,"Mapping.Custom1")==id+";11" && Read(text,"Mapping.Custom2")==id+";514;x;-0.500000" && Read(text,"Mapping.Custom3")==id+";4 & Key;3",
+            "unmanaged button, other axis direction and chord kept");
         Check(Read(text,"Mapping.Nudge0.Type")=="1" && Read(text,"Mapping.Nudge0.Strength")=="0.6" && Read(text,"Mapping.Nudge0.AccX")==id+";512;A;0.150000;9.806650;0.850000"
             && Read(text,"Mapping.Nudge0.AccY")==id+";513;A;0.150000;-9.806650;0.850000","intent defaults");
         var tune=app.GetNestedType("NudgeTune",BindingFlags.NonPublic);
@@ -724,7 +733,29 @@ class ControlsTest {
             editor.GetType().GetMethod("Choose").Invoke(editor,new object[]{new[]{"Pause","Custom1"}});
             string[] picked=(string[])editor.GetType().GetProperty("Result").GetValue(editor,null);
             Check(picked.SequenceEqual(new[]{"Pause","Custom1"}),"multi-action editor");
-            edit.Invoke(setup,new object[]{2,picked});
+            var offered=app.GetMethod("OfferedActions",Static);
+            string[] newer=(string[])offered.Invoke(null,new object[]{true}),older=(string[])offered.Invoke(null,new object[]{false});
+            Check(new[]{"UIPrev","UINext","UIDecrease","UIIncrease"}.All(a=>newer.Contains(a) && !older.Contains(a)) && older.Contains("UILeft"),
+                "10.9 list and menu actions offered on 10.9 only");
+            // VPX's Xbox 360 layout accepted for both ports of the cabinet.
+            string sister=id.Substring(0,11)+(id.Substring(11,4)=="0000"?"ffff":"0000")+id.Substring(15);
+            const string stranger="SDLJoy_03007ba65e040000130b000009057801_1";
+            string pads="[Input]\r\nDevices = Key;"+id+";"+sister+";"+stranger+"\r\nMapping.UIPrev = OpenXR;20 | "+sister+";258 | "+id+";258\r\n"+
+                "Mapping.LeftMagna = Key;224 | "+sister+";4 & Key;3 | "+stranger+";4\r\nPlungerSensorCount = 2\r\nMapping.Plunger1.Position = "+sister+";516;P;0;1;1\r\n"+
+                "Mapping.Nudge1.X = "+sister+";512;P;0;1;1\r\nMapping.Nudge1.Strength = 1.0\r\nDevice."+sister+".NoAutoLayout = \r\n";
+            var ports=app.GetMethod("OtherPorts",Static);
+            Check(((string[])ports.Invoke(null,new object[]{pads,id,id})).SequenceEqual(new[]{sister}),"other cabinet port found, unrelated pad ignored");
+            Check(((string[])ports.Invoke(null,new object[]{pads,id,sister})).Length==0,"plunger port is never cleared");
+            string padCleared=(string)app.GetMethod("ClearPad",Static).Invoke(null,new object[]{pads,sister});
+            Check(Read(padCleared,"Mapping.UIPrev")=="OpenXR;20 | "+id+";258" && Read(padCleared,"Mapping.LeftMagna")=="Key;224 | "+stranger+";4" &&
+                Read(padCleared,"Mapping.Plunger1.Position")=="" && Read(padCleared,"Mapping.Nudge1.X")=="" && Read(padCleared,"Mapping.Nudge1.Strength")=="1.0" &&
+                Read(padCleared,"Device."+sister+".NoAutoLayout")=="1" && ((string[])ports.Invoke(null,new object[]{padCleared,id,id})).Length==0,
+                "other port cleared of buttons, chords and sensors, and VPX told not to offer its layout");
+            var stray=app.GetMethod("StrayThresholds",Static);
+            Check((bool)stray.Invoke(null,new object[]{"[Input]\r\nMapping.LeftFlipper = "+id+";514;o;-0.300000\r\n",id,rows}) &&
+                !(bool)stray.Invoke(null,new object[]{"[Input]\r\nMapping.VRDown = "+id+";514;o;0.500000\r\nMapping.Custom2 = "+id+";514;x;-0.500000\r\n",id,rows}),
+                "VPX trigger defaults on the main port detected");
+            edit.Invoke(setup,new object[]{2,picked.Concat(new[]{"UIPrev"}).ToArray()});
         }
         edit.Invoke(setup,new object[]{3,new string[0]});
         swap.Invoke(setup,new object[]{12,13});
@@ -735,6 +766,7 @@ class ControlsTest {
         string changed=File.ReadAllText(ini);
         Check(!Read(changed,"Mapping.Credit1").Contains(id+";256")&&!Read(changed,"Mapping.Credit1").Contains(id+";8"),"R7 stays unassigned");
         Check(Read(changed,"Mapping.Pause").Contains(id+";8")&&Read(changed,"Mapping.Custom1").Contains(id+";8"),"multiple actions");
+        Check(Read(changed,"Mapping.UIPrev")=="OpenXR;20;x;-0.900000 | "+id+";8","10.9 list action saved beside another device's");
         Check(!Read(changed,"Mapping.Start").Contains(id),"unassign");
         Check(Read(changed,"Mapping.LaunchBall").Contains(id+";6")&&Read(changed,"Mapping.RightMagna").Contains(id+";258")&&Read(changed,"Mapping.UIDown").Contains(id+";258"),"swap with companions");
         Check(Read(changed,"Mapping.LeftFlipper").Contains(id+";4 & Key;44"),"chord retained");

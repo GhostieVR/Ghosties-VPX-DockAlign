@@ -268,8 +268,8 @@ static const wchar_t *gameLabel(const char *action){
 }
 
 static const wchar_t *wheelLabelForAction(const char *action) {
-    if (!_stricmp(action, "LeftFlipper") || !_stricmp(action, "UILeft") || !_stricmp(action, "UIUp")) return L"Prev";
-    if (!_stricmp(action, "RightFlipper") || !_stricmp(action, "UIRight") || !_stricmp(action, "UIDown")) return L"Next";
+    if (!_stricmp(action, "LeftFlipper") || !_stricmp(action, "UILeft") || !_stricmp(action, "UIUp") || !_stricmp(action, "UIPrev")) return L"Prev";
+    if (!_stricmp(action, "RightFlipper") || !_stricmp(action, "UIRight") || !_stricmp(action, "UIDown") || !_stricmp(action, "UINext")) return L"Next";
     if (!_stricmp(action, "LeftMagna")) return L"Letter -";
     if (!_stricmp(action, "RightMagna")) return L"Letter +";
     if (!_stricmp(action, "Start")) return L"Actions";

@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.3
+DockAlign 1.13.4
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -294,12 +294,23 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.3
+Updating to 1.13.4
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For VPX 10.9.0 Beta 2, browse to the new VPinballX_BGFX64.exe first. A beta later than Beta 2 asks once under Compatibility settings and needs VPinballX_BGFX64.pdb beside it.
+
+X-Arcade owners: if VPX offered default controls for an Xbox 360 controller
+
+VPX 10.9 sees each port of the X-Arcade as an Xbox 360 controller. If you
+accepted its default controls, some cabinet buttons do two things. Play in
+the games list can also step to the previous game and launch the wrong
+table. Close VPX and open Controls and nudge. DockAlign offers to undo the
+change. You can also choose Restore default actions and save. Both restore
+this model's default actions, remove what VPX mapped to the cabinet's unused
+second port and stop VPX offering its layout for that port. Learned inputs,
+plunger and nudge settings stay. Actions you assigned yourself are reset.
 
 X-Arcade owners: turn on the X-Arcade plunger filter (VPX 10.9)
 
@@ -451,7 +462,8 @@ The checkboxes show exactly what will fire. Check any combination, clear
 the row, or restore its default. Use actions updates the preview. A plus
 sign after a custom label indicates additional actions. Hover over the row
 for the complete list. Swap actions exchanges two rows without changing
-their hardware inputs. Restore default actions keeps learned signals.
+their hardware inputs. Restore default actions keeps learned signals. On
+the X-Arcade it also removes controls VPX mapped to the unused second port.
 
 Hover over a control for help. Save buttons only saves actions and learned inputs.
 Save all also saves the plunger. Clear Include nudge in Save all to keep your

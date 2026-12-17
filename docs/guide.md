@@ -397,6 +397,22 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
 
+### If VPX applied its own controller defaults
+
+VPX 10.9 sees each port of the X-Arcade as an Xbox 360 controller. When it meets one it has not seen, it offers to apply default controls for that pad. This can happen again after a driver or VPX update changes how the cabinet identifies itself. Accepting the offer adds VPX's pad layout on top of the cabinet's. Some buttons then do two things. **Play** in the games list can also step to the previous game, so the wrong table launches.
+
+Close VPX and open **Controls and nudge**. DockAlign detects VPX's defaults on the cabinet and offers to undo them. If you decline, choose **Restore default actions** and save when you are ready. Both do the same thing:
+
+- restore this model's default actions on the main port,
+- remove everything VPX mapped to the cabinet's unused second port,
+- tell VPX not to offer its layout for that port again.
+
+Learned inputs, the plunger and nudge settings stay as they are. A port that carries your plunger is never cleared. Actions you assigned yourself are reset, so reassign those afterwards. A backup of the VPX settings is saved in DockAlign's `settings` folder first.
+
+DockAlign recognizes the second port by its device ID, which matches the main port apart from one field. A real Xbox 360 pad can match too. The confirmation names each device before anything is removed.
+
+A button that triggers one of VPX 10.9's list or menu actions shows a plus sign after its label. Open the action editor to see or change it.
+
 ### Why some controls are linked
 
 In purple mode, several physical controls send identical signals to the PC. Each linked pair has a matching letter and color on the map. Changing either position changes both.
@@ -554,6 +570,13 @@ The optional **Save and play in VR** button uses private copies of VPX settings 
 Close VPX and verify the executable under **Automatic alignment**. Choose **Install or refresh**, save your controls again, and reopen the table. Check for custom INI files or table overrides.
 
 If only **Coin 1** fails, check that VPX is loading the matching VPX PinMAME scripts. An older `VPMKeys.vbs` can still expect fixed keyboard codes. If you keep 10.8.0 for another launcher, keep its scripts in its own installation.
+
+</details>
+
+<details>
+<summary>Play in the games list launches the wrong table</summary>
+
+VPX's own Xbox 360 controller defaults are probably on the X-Arcade, so Play also steps to another game. Close VPX, open **Controls and nudge** and accept the offer to undo them, or choose **Restore default actions** and save. See [If VPX applied its own controller defaults](#if-vpx-applied-its-own-controller-defaults).
 
 </details>
 

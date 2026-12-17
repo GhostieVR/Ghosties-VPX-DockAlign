@@ -21,6 +21,14 @@ I built DockAlign so I could switch Visual Pinball tables without having to line
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
 4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
 
+## New in 1.13.4
+
+VPX 10.9 sees each port of the X-Arcade as an Xbox 360 controller and offers to apply its default pad controls. Accepting them gave some cabinet buttons a second job. **Play** in the games list could also step to the previous game, so the wrong table launched.
+
+DockAlign now notices this when you open **Controls and nudge** and offers to undo it. You can also choose **Restore default actions** and save. Either way DockAlign also clears what VPX mapped to the cabinet's unused second port and tells VPX not to offer its layout for that port again. See [If VPX applied its own controller defaults](docs/guide.md#if-vpx-applied-its-own-controller-defaults).
+
+The action editor now lists the VPX 10.9 list and menu actions, so a button that triggers one shows it.
+
 ## New in 1.13.3
 
 DockAlign now uses headset tracking to help restore the VR games list when Virtual Desktop recenters the room. If the room stays in place, DockAlign reuses the saved dock even when you move. Saved table positions remain separate.

@@ -1,3 +1,64 @@
+1.13.4, December 17, 2026
+
+VPX 10.9 pad defaults on the X-Arcade (Actions.cs, ControlSetup.cs,
+Hardware.cs, cabinet_xr.c). VPX 10.9 sees each X-Arcade port as an Xbox 360
+controller and offers its pad layout for a device ID it has not seen. On the
+owner's cabinet the version field of both IDs changed on December 16, VPX
+offered its layout for both ports and the owner accepted. Hat 258 was then
+on Mapping.LaunchBall and Mapping.UIPrev, and Play launched the previous
+game. Saving controls in 1.13.3, also after Restore default actions, left it.
+
+MapButtons visited only the actions in its own table and matched owned
+signals by exact text. The 10.9 players (7267 and 7328) hold UIPrev, UINext,
+UIDecrease and UIIncrease and no UILeft, UIRight, UIUp or UIDown; 10.8.1
+(5436) is the reverse. VPX's pad triggers use a 0.3 threshold and the rows
+0.5. Now a position owns its button, or its axis in one direction, at any
+threshold, and every digital Mapping.* key in the file is visited. Chords,
+other devices, unmanaged signals and sensor slots are kept. The four 10.9
+actions are in the table, offered on 10.9 only, and label as Prev and Next
+in the games list. The 10.8 names are still written as companions on 10.9,
+where they do nothing; replacing them was not tried.
+
+Restore default actions also clears every mapping of the cabinet's other
+port (ClearPad: buttons, chords and sensor slots) and sets its
+NoAutoLayout. OtherPorts finds a device in Devices whose ID equals the main
+port's apart from the checksum field, holds a mapping and is not the plunger
+port. A real Xbox 360 pad with the same vendor, product and version fields
+would match; the confirmation names the device. On load the Controls window
+offers the same undo when it finds another port mapped or an owned axis at
+another threshold (StrayThresholds).
+
+ControlsTest: VPX default buttons on UIPrev and UIIncrease and default
+thresholds on owned triggers are removed, an unmanaged button, the other
+direction of an owned axis and a chord are kept; the 10.9 actions are offered
+on 10.9 only and saved beside another device's; the other port is found, an
+unrelated pad ignored, the plunger port never cleared; ClearPad and
+StrayThresholds. The first of these fails on the 1.13.3 code.
+
+The owner's VPinballX.ini as saved after Restore default actions in 1.13.3
+was replayed through the new save logic with the rows' defaults. It removed
+the eight leftovers on the main port and all 21 entries on the other port.
+The result equals the ini cleaned by hand that day on all 116 mapping lines.
+The replay calls PurpleLayout, ReadSignals, MapButtons, OtherPorts and
+ClearPad directly. It does not open the Controls window.
+
+Build, eleven Test-Auto configurations, Build-Test, Test-Preferences,
+Test-Tables (Beta 2 standalone and 10.8 folders), Test-Compatibility (Beta 2
+standalone and editor), Test-Return, MotionTest, WheelInputTest and
+LayoutTest pass, each suite in its own PowerShell process. Test-Scale was
+not run.
+
+The owner installed test build 1 (this source with the 1.13.3 version
+number) on December 16. On December 17 the ini saved after Restore default
+actions in 1.13.3 was put back as the live VPX 10.9 settings. The owner
+opened Controls and nudge with the cabinet connected and accepted the offer.
+The window saved. Every mapping line then equalled the hand-cleaned ini and
+the other port had NoAutoLayout = 1. The other port stayed in Devices; the
+hand-cleaned ini no longer listed it. The owner's settings were restored
+afterwards. Declining the offer, Restore default actions by hand, a plunger
+on the second port and a VPX folder older than 10.9 were not tried with a
+cabinet.
+
 1.13.3, December 14, 2026
 
 Run Test-Return, Test-Scale and Test-Compatibility in separate, fresh

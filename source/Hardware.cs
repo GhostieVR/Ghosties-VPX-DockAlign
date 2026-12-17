@@ -171,8 +171,8 @@ sealed partial class DockAlign {
     }
     static string WheelActionName(string action){
         switch(action){
-            case "LeftFlipper":case "UILeft":case "UIUp":return "Prev";
-            case "RightFlipper":case "UIRight":case "UIDown":return "Next";
+            case "LeftFlipper":case "UILeft":case "UIUp":case "UIPrev":return "Prev";
+            case "RightFlipper":case "UIRight":case "UIDown":case "UINext":return "Next";
             case "LeftMagna":return "Letter -";
             case "RightMagna":return "Letter +";
             case "Start":return "Actions";
