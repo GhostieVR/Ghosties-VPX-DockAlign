@@ -1,8 +1,13 @@
+
+
+
+
 # Ghostie's DockAlign
 
 **Dock your VR controllers, press one button and line up the virtual flippers with your hands.**
 
 <!-- VIDEO: on github.com, edit this file and drag dockalign-one-button-align-720p.mp4 onto this line. Keep the URL GitHub inserts on a line of its own, then delete this comment. -->
+https://github.com/user-attachments/assets/39827c2d-14f6-4282-96ae-3d9b9f58ce29
 
 I built DockAlign so I could switch Visual Pinball tables in VR without lining up my cabinet from scratch every time. Once automatic alignment is installed, you can close DockAlign and launch tables from VPX or your usual frontend.
 
