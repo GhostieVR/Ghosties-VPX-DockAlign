@@ -1,0 +1,65 @@
+# Changelog
+
+What changed in each DockAlign release. Downloads and full notes are on the [releases page](https://github.com/GhostieVR/Ghosties-VPX-DockAlign/releases).
+
+After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
+
+## 1.13.5
+
+**Favorites on the X-Arcade (VPX 10.9 Beta 2 and later).** On the VR games list, press **R8** to show only your favorites and again to go back. Hold R8 for about half a second to add the highlighted table to your favorites, or to remove it. VPX confirms with a notice and a quiet two-note sound. R8 on the VR model turns rose with a heart while the highlighted table is a favorite. R8 keeps its table binding.
+
+**Hammering both flippers no longer tilts the game.** Some tables ask you to hit both flippers as fast as you can. With the **X-Arcade Sensor** nudge type, nudge is now held while you do and returns under a second after you stop.
+
+**Setup wizard.** With more than one saved X-Arcade profile, the wizard now selects the newest and shows each one's saved date. Before, it could apply Ghostie's nudge defaults to an old profile and leave your cabinet unchanged. The box starts checked unless your controller already uses those defaults.
+
+**Main window.** **Launch a table** starts closed. Click the heading to open it. **VR wheel** moved up beside **Alignment sounds**. New installations start **Raise player** at **0 cm**.
+
+## 1.13.4
+
+VPX 10.9 sees each port of the X-Arcade as an Xbox 360 controller and offers to apply its default pad controls. Accepting them gave some cabinet buttons a second job. **Play** in the games list could also step to the previous game, so the wrong table launched.
+
+DockAlign now notices this when you open **Controls and nudge** and offers to undo it. You can also choose **Restore default actions** and save. Either way DockAlign also clears what VPX mapped to the cabinet's unused second port and tells VPX not to offer its layout for that port again. See [If VPX applied its own controller defaults](docs/guide.md#if-vpx-applied-its-own-controller-defaults).
+
+The action editor now lists the VPX 10.9 list and menu actions, so a button that triggers one shows it.
+
+## 1.13.3
+
+DockAlign now uses headset tracking to help restore the VR games list when Virtual Desktop recenters the room. If the room stays in place, DockAlign reuses the saved dock even when you move. Saved table positions remain separate.
+
+On **Quest with Virtual Desktop**, use a **room-scale boundary** if space allows. In the headset, open **Virtual Desktop > Streaming > Advanced Options** and enable **Center to play space (Stage tracking)**. Restart VPX after changing the boundary and align the games list once. With STAGE tracking, the controllers can sleep between games.
+
+Stationary boundaries still work. If the room recenters while you move, the estimate can be off. Wake both docked controllers and press Align if needed. The [setup guide](docs/guide.md#quest-and-virtual-desktop) shows the wizard recommendation. The [return guide](docs/guide.md#returning-from-a-table) explains the new log messages.
+
+## 1.13.2
+
+Guiding the plunger home by hand no longer launches the ball in VPX 10.9. VPX treated any return faster than about one stroke a second as a release, so the plunger on screen jittered and the ball shot up the lane. Check **X-Arcade plunger filter** under **Controls and nudge → Tune plunger**, or tick it on step 3 of the setup wizard. A guided plunger then pushes the ball only as fast as it arrives, and a plunger you let go launches as usual.
+
+New installations start the VR games list at **40 cm** and **160%**, and **Raise player** at **0 cm**. Updating keeps your saved values.
+
+## 1.13.1
+
+VPX 10.9.0 **Beta 2** (build 7328) replaced Beta 1, and it moved the internals DockAlign reads on the VR games list. DockAlign now looks them up in the `VPinballX_BGFX64.pdb` file that ships with VPX, so the games list cabinet, one-press alignment, height buttons and saving at table close carry over to Beta 2 and to later 10.9 standalone betas without waiting for a DockAlign update. Beta 2 is verified: browse to its player under **Automatic alignment** and choose **Install or refresh**. A later beta asks once under **Compatibility settings** and needs its `.pdb` file beside the player.
+
+The Arcade2TV-XR model in the games list is re-measured: a steeper control deck, an inset lower body, buttons on their real arcs and sticks that stand square to the deck. It now sits **3 cm** higher, the same as three presses of your height button.
+
+## 1.13.0
+
+One slap on the X-Arcade now gives one push on the ball and one return, without the wobble that used to follow a hard hit. Choose **X-Arcade Sensor (DockAlign)** under **Controls and nudge → Tune nudge → Nudge sensor type**, or tick Ghostie’s nudge defaults in the setup wizard. **Cabinet settle** sets how soon the simulated cabinet stops. Deliberate side-to-side shaking still gets through for outlane saves. Hammering both flippers, as some tables ask for, no longer tilts the game: while both are pressed three or more times each in under a second, nudge is held, and it returns under a second after you stop.
+
+Updating keeps your current nudge settings, so X-Arcade owners need to choose the new mode once. Keep your settings folder.
+
+Also fixed: the alignment lock at low frame rates, and restoring the saved games list position when a controller points at the list. Refresh **Automatic alignment** to update the plugin.
+
+## 1.12.1
+
+Pull your X-Arcade plunger in the VR games list and watch the knob follow your hand. Refresh **Automatic alignment** to update the plugin.
+
+Ghostie’s defaults now sets the simulated tilt threshold to **2.75°**. To keep your own nudge tuning, open **Controls and nudge → Tune nudge**, check **Set tilt threshold (degrees)** and save just that adjustment. VPX 10.9 standalone build 7267 starts at **4°**.
+
+## 1.12
+
+- Check the selected table and its position above **Save and play in VR**. In **Controls and nudge**, test plunger travel and nudge input in separate sections.
+- Choose position saving in the wizard. X-Arcade owners can opt into Ghostie’s nudge settings. Rebound suppression handles repeated sideways bounce after a slap.
+- On standalone 7267 or 7328, release Align and use the mapped height buttons. To keep the cabinet at its aligned height, turn off **Move cabinet with games list height** in the DockAlign plugin settings.
+
+After updating, open **Automatic alignment → Install or refresh** for each VPX copy.
