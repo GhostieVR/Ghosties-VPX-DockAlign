@@ -246,7 +246,7 @@ static char *trimSpan(char *s) {
     return s;
 }
 
-static bool gameLabels;
+static bool gameLabels,favoriteTable;
 static float travel[CTRL_COUNT],plungerTravel;
 static ULONGLONG lastTravel;
 static const wchar_t *gameLabel(const char *action){
@@ -523,7 +523,7 @@ static bool resolveLabelsFromIni(void) {
     }
 
     for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
-    bool occupied[CTRL_COUNT]={0};
+    bool occupied[CTRL_COUNT]={0},menuBusy[CTRL_COUNT]={0};
     size_t devLen = strlen(devId);
     for (int m = 0; m < mapCount; m++) {
         const wchar_t *wLabel = gameLabels?gameLabel(mapActions[m]):wheelLabelForAction(mapActions[m]);
@@ -538,6 +538,8 @@ static bool resolveLabelsFromIni(void) {
                 for (int i = 0; i < CTRL_COUNT; i++) {
                     if (signalMatches(sigs[i], iniSig)) {
                         occupied[i]=true;
+                        // R8 keeps its table action. Only an action the games list uses is in the way.
+                        if(wheelLabelForAction(mapActions[m]))menuBusy[i]=true;
                         appendWheelLabel(g_ctrlLabels[i], 64, wLabel);
                     }
                 }
@@ -547,14 +549,16 @@ static bool resolveLabelsFromIni(void) {
     }
     if(GetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL,0)){
         unsigned available=0;
+        bool favorites=GetEnvironmentVariableA("DOCKALIGN_FAVORITES",NULL,0)!=0;
         for(int i=0;i<CTRL_COUNT;i++){
-            if((i!=5 && i!=18) || occupied[i] || !sigs[i][0])continue;
+            if((i!=5 && i!=18 && i!=19) || !sigs[i][0])continue;
+            if(i==19?menuBusy[i] || !favorites:occupied[i])continue;
             bool shared=false;
             for(int j=0;j<CTRL_COUNT;j++)if(i!=j && signalMatches(sigs[i],sigs[j]))shared=true;
             if(shared || !strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))continue;
             available|=1u<<i;
             if(i==5)wcscpy(g_ctrlLabels[i],gameLabels?L"Show menu / controls":L"Show in-game / controls");
-            else if(!gameLabels)wcscpy(g_ctrlLabels[i],L"Random");
+            else if(!gameLabels)wcscpy(g_ctrlLabels[i],i==18?L"Random":favoriteTable?L"\x2665 Favorite / Hold: remove":L"Favorites / Hold: add this table");
         }
         char config[2048];
         snprintf(config,sizeof config,"%s|%u",devId,available);
@@ -689,7 +693,9 @@ void cabinetXrSyncEnvFlag(void) {
     char keys[32]={0};unsigned mask=0;int labels=0;
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
     if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
-    if(gameLabels!=(labels!=0)){gameLabels=labels!=0;reloadLabelsOnly();}
+    // Set by the plugin while the highlighted table is a favorite.
+    bool favorite=GetEnvironmentVariableA("DOCKALIGN_FAVORITE",NULL,0)!=0;
+    if(gameLabels!=(labels!=0) || favorite!=favoriteTable){gameLabels=labels!=0;favoriteTable=favorite;reloadLabelsOnly();}
     ULONGLONG now=GetTickCount64();
     float dt=lastTravel?(float)(now-lastTravel):16.f;
     lastTravel=now;
@@ -899,6 +905,8 @@ static bool rebuildLabelAtlas(void) {
         bool isBar = (s == CTRL_COUNT);
         bool active = isBar || (g_ctrlLabels[s][0] != 0);
         bool isAlignment = !isBar && wcsstr(g_ctrlLabels[s], L"DockAlign") != NULL;
+        // The highlighted table is a favorite: R8 turns rose, readable at a glance.
+        bool isFavorite = !isBar && g_ctrlLabels[s][0] == 0x2665;
 
         uint8_t bgR = active ? 20 : 18, bgG = active ? 28 : 24, bgB = active ? 46 : 36;
         uint8_t bdR = isBar ? 255 : active ? 130 : 62;
@@ -907,6 +915,10 @@ static bool rebuildLabelAtlas(void) {
         if (isAlignment) {
             bgR = 12; bgG = 37; bgB = 33;
             bdR = 54; bdG = 232; bdB = 181;
+        }
+        if (isFavorite) {
+            bgR = 58; bgG = 14; bgB = 30;
+            bdR = 255; bdG = 96; bdB = 136;
         }
         uint8_t alpha = active ? 240 : 175;
 
@@ -955,7 +967,7 @@ static bool rebuildLabelAtlas(void) {
                 SelectObject(memDc, fontSmall);
                 RECT r1 = {x0 + 8, y0 + 8, x0 + ATLAS_SLOT_W - 8, y0 + 42};
                 RECT r2 = {x0 + 8, y0 + 40, x0 + ATLAS_SLOT_W - 8, y0 + ATLAS_SLOT_H - 8};
-                drawOutlinedText(memDc, line1, r1, isAlignment && wcsstr(line1, L"DockAlign") ? alignmentText : RGB(255, 215, 70));
+                drawOutlinedText(memDc, line1, r1, isAlignment && wcsstr(line1, L"DockAlign") ? alignmentText : isFavorite ? RGB(255, 150, 176) : RGB(255, 215, 70));
                 drawOutlinedText(memDc, line2, r2, isAlignment && wcsstr(line2, L"DockAlign") ? alignmentText : RGB(240, 246, 255));
             } else {
                 SelectObject(memDc, fontBig);

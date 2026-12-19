@@ -37,6 +37,12 @@
 // result placed just outside VPX's dead zone so VPX recovers it unchanged.
 // ownDead overrides the dead zone size; zero means VPX's own setting.
 //
+// Mute. While the caller sets mute, nothing new reaches the game: no push, no
+// shake pass-through. A push already under way finishes and the simulated
+// cabinet comes to rest by itself. The filter keeps following the sensor, so
+// there is no jump when the mute ends. Motion.h sets it while both flippers
+// are being hammered.
+//
 // Runs in fixed 1 ms steps. Values are full axis travel, -1 to 1.
 typedef struct {
     double c[5],x1,x2,y1,y2,smooth,in,out,peak,previous,mix,carry;
@@ -45,7 +51,7 @@ typedef struct {
     int pulseMs,pulseSign,pulseWas;
     bool pulse;
     int sign,score,decays,quietMs,lead,sinceOutMs,sinceLeadMs,heldMs,calmMs;
-    bool driven,strong,held;
+    bool driven,strong,held,mute;
 } NudgeRing;
 
 static void nudgeRingSetup(NudgeRing *r,double hz,double damping,double gain,double smoothMs,double reboundMs,double hit,double lockMs,
@@ -121,6 +127,7 @@ static void nudgeRingStep(NudgeRing *r,double dead){
             if(size<dead){r->strong=false;r->held=true;r->heldMs=r->calmMs=0;w=0;}
         }else if(size>=r->hit)r->strong=true;
     }
+    if(r->mute){w=0;r->mix=0;r->driven=false;r->score=0;}
     if(own){
         v=nudgeRingDead(v,dead);
         w=nudgeRingDead(w,dead);

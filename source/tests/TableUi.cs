@@ -44,23 +44,28 @@ class TableUi {
                     if(page==1)d.Controls.OfType<ComboBox>().Single().SelectedIndex=generic?1:0;
                     if(page==3){
                         var box=d.Controls["WizardGhostieNudge"] as CheckBox;
-                        Check(generic?box==null:box!=null && !box.Checked,"preset is opt-in and XR only");
+                        var saved=generic?null:(ComboBox)d.Controls["WizardNudgeDevice"];
+                        Check(generic?box==null:box!=null && box.Checked==(saved.Items.Count>0) && (saved.Items.Count==0 || saved.SelectedIndex==0),
+                            "XR only; preset starts checked on the newest saved controller, clear with none saved");
                         if(!generic)Check(box.AccessibleDescription.Contains("2.75") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
                         if(!generic && !preset){
                             var list=(ComboBox)d.Controls["WizardNudgeDevice"];
-                            box.Checked=true;
-                            if(list.Items.Count!=1)Check(list.SelectedIndex==-1 && !Button(d,"Next").Enabled,
-                                "no implicit choice among "+list.Items.Count+" devices");
+                            if(list.Items.Count==0){
+                                box.Checked=true;
+                                Check(list.SelectedIndex==-1 && !Button(d,"Next").Enabled,"preset needs a saved controller");
+                            }
                             if(list.Items.Count>1){
                                 Check(list.Items.Cast<object>().Select(x=>x.ToString()).Distinct().Count()==list.Items.Count &&
                                     list.Items.Cast<object>().All(x=>x.ToString().StartsWith("X-Arcade2TV-XR") && !x.ToString().Contains("SDLJoy_")),"distinct readable controller names");
+                                Check(list.Items[0].ToString().Contains("newest") && list.Items[1].ToString().Contains("older") && Button(d,"Next").Enabled,
+                                    "newest profile listed first and preselected");
                                 list.SelectedIndex=1;
-                                Check(Button(d,"Next").Enabled,"explicit device enables Next");
+                                Check(!box.Checked && Button(d,"Next").Enabled,"controller already on the preset starts clear");
                             }
                             box.Checked=false;
                         }
                         if(preset){
-                            box.Checked=true;
+                            Check(box.Checked,"preset preselected for a controller on other tuning");
                             var device=(ComboBox)d.Controls["WizardNudgeDevice"];
                             Check(device.Enabled && device.SelectedIndex==0,"single saved XR device selected");
                             Check(device.Text=="X-Arcade2TV-XR","friendly controller name");
@@ -115,6 +120,20 @@ class TableUi {
         }
         using(home=(Form)Activator.CreateInstance(app,Private,null,new object[]{null},null)){
             home.StartPosition=FormStartPosition.Manual;home.Location=new Point(-18000,-18000);home.ShowInTaskbar=false;home.Show();
+            {
+                var toggle=(Button)home.Controls["LaunchToggle"];
+                var play=Button(home,"Save and play in VR");var wheel=Button(home,"VR wheel...");
+                var message=(Label)app.GetField("status",Private).GetValue(home);
+                int closed=home.ClientSize.Height,closedTop=message.Top;
+                Snap(home,"main-closed");
+                Check(!play.Visible && !Button(home,"Choose table").Visible && wheel.Visible && wheel.Top<toggle.Top && message.Top<toggle.Bottom+20,
+                    "launch area starts closed, VR wheel stays above it, status sits under the heading");
+                toggle.PerformClick();
+                Check(play.Visible && Button(home,"Choose table").Visible && message.Top>play.Bottom && home.ClientSize.Height>=closed,"launch area opens");
+                toggle.PerformClick();
+                Check(!play.Visible && message.Top==closedTop && home.ClientSize.Height==closed,"launch area closes again to the same layout");
+                toggle.PerformClick();
+            }
             if(players.Length==2){
                 var picker=(ComboBox)home.Controls["PlayerPicker"];
                 Check(Button(home,"Launch VPX").Enabled && Button(home,"Launch VPX").BackColor!=Button(home,"Add VPX...").BackColor,"accented native launch without a table");

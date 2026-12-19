@@ -357,6 +357,70 @@ int wmain(int argc,wchar_t **argv){
     startMotion();
     assert(filtering && maxPull==100 && !curvePercent && nudgeGain==100 && suppression==60);
     stopMotion();
+    // X-Arcade Sensor mode: hammering both flippers holds the nudge, a shake alone still passes.
+    {
+        bool (*button)(void*,int,bool)=(void*)GetProcAddress(lib,"SDL_SetJoystickVirtualButton");
+        assert(button);
+        SetEnvironmentVariableW(L"DOCKALIGN_TABLE",NULL);
+        siblingPath(path,profilePath,L"input-filters.txt");
+        f=_wfopen(path,L"w");assert(f);fputs("0 0 0 100",f);fclose(f);
+        siblingPath(path,profilePath,L"x-arcade-nudge.txt");
+        f=_wfopen(path,L"w");assert(f);fputs("50",f);fclose(f);
+        f=_wfopen(iniPath,L"a");assert(f);
+        fprintf(f,"Mapping.LeftFlipper = Key;42 | %s_1;4\nMapping.RightFlipper = %s_1;5 & %s_1;6 | %s_1;5\n",name,name,name,name);fclose(f);
+        // mode 0: shake only. 1: shake while both flippers are hammered at 7 a second each.
+        // 2: one flipper hammered. 3: both at 3 a second each, the slowest that counts.
+        double shaken[4],quietAt=0;
+        for(int mode=0;mode<4;mode++){
+            axis(pad,0,0);axis(pad,1,0);drain();
+            startMotion();
+            assert(filtering && ringOn[0] && ringOn[1] && mashButtonCount==2);
+            simulated=motionAxes[0].last;
+            ticksNS=testClock;
+            int period=mode==3?333:143,top=0,late=0;
+            for(int t=0;t<6000;t++){
+                simulated+=1000000ULL;
+                if(mode && t<4000){
+                    if(t%period==0){button(pad,4,true);if(mode!=2)button(pad,5,true);}
+                    if(t%period==40){button(pad,4,false);button(pad,5,false);}
+                }
+                // The cabinet rocked at its own rate, 5.5 times a second, to 90% of travel.
+                if(t%4==0)axis(pad,0,(int16_t)(t<4000?29500*sin(2*3.141592653589793*5.5*t/1000):0));
+                if(t%11==0){drain();tickMotion();drain();}
+                if(t>=1000 && t<4000 && abs(last[0])>top)top=abs(last[0]);
+                if(t>=4900 && abs(last[0])>late)late=abs(last[0]);
+                if(mode==1 && t==2000)assert(mashOn && ringAxis(&motionAxes[0])->mute);
+                if(mode==1 && !quietAt && t>4000 && !mashOn)quietAt=t-4000;
+            }
+            shaken[mode]=top/32768.0;
+            assert(!mashOn && late<700);
+            if(mode==1 || mode==3){
+                // Afterwards one slap still arrives as a push.
+                int slap=0;
+                for(int t=0;t<400;t++){
+                    simulated+=1000000ULL;
+                    if(t%4==0)axis(pad,0,(int16_t)(t<60?26000*sin(3.141592653589793*t/60):0));
+                    if(t%11==0){drain();tickMotion();drain();}
+                    if(abs(last[0])>slap)slap=abs(last[0]);
+                }
+                assert(slap>8000);
+            }
+            stopMotion();
+        }
+        printf("Shake reaching the game: %.0f%% alone, %.0f%% with both flippers hammered, %.0f%% with one, %.0f%% with both at 3 a second. Nudge back %.0f ms after the last press.\n",
+            100*shaken[0],100*shaken[1],100*shaken[2],100*shaken[3],quietAt);fflush(stdout);
+        assert(shaken[0]>.5 && shaken[2]>.5 && shaken[1]<.02 && shaken[3]<.02 && quietAt>300 && quietAt<1000);
+        _wremove(path);
+        // Flippers on the keyboard only: the guard stays off and the sensor mode is unchanged.
+        siblingPath(path,profilePath,L"x-arcade-nudge.txt");
+        f=_wfopen(path,L"w");assert(f);fputs("50",f);fclose(f);
+        WritePrivateProfileStringW(L"Input",L"Mapping.RightFlipper",L"Key;54",iniPath);
+        startMotion();
+        assert(filtering && ringOn[0] && !mashButtonCount);
+        stopMotion();
+        _wremove(path);
+        puts("PASS flipper mash guard: hammering both flippers held, shake alone and one flipper pass, nudge returns, off without two buttons");
+    }
     puts("PASS Unicode key, table pull curve and nudge gain, same-name fallback");
     puts("PASS rebound, independent axes, recovery and strong counter-nudge");
     puts("PASS SDL virtual joystick, curve, release, smoothing, rest, unrelated axis and removal");

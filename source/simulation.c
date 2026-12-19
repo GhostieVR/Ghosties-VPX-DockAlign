@@ -1015,6 +1015,7 @@ int main(int argc, char **argv) {
             assert(queryLabel("r12", lbl, 64) && !wcscmp(lbl, L"Play"));
             assert(queryLabel("l12", lbl, 64) && wcsstr(lbl,L"Show in-game"));
             assert(queryLabel("r31", lbl, 64) && wcsstr(lbl,L"Random"));
+            assert(queryLabel("r32", lbl, 64) && !lbl[0]); // no favorites layout for this player build
             assert(queryLabel("l21",lbl,64) && !wcscmp(lbl,L"Height +"));
             assert(queryLabel("r21",lbl,64) && !wcscmp(lbl,L"Height +"));
             assert(queryLabel("l31",lbl,64) && !wcscmp(lbl,L"Height -"));
@@ -1055,8 +1056,10 @@ int main(int argc, char **argv) {
                   "Devices = SDLJoy_0300fa665e0400008e02000000000000_1\n"
                   "Mapping.Start = SDLJoy_0300fa665e0400008e02000000000000_1;7\n"
                   "Mapping.LaunchBall = SDLJoy_0300fa665e0400008e02000000000000_1;3\n"
-                  "Mapping.ExitGame = SDLJoy_0300fa665e0400008e02000000000000_1;256\n", wf);
+                  "Mapping.ExitGame = SDLJoy_0300fa665e0400008e02000000000000_1;256\n"
+                  "Mapping.Service2 = SDLJoy_0300fa665e0400008e02000000000000_1;257\n", wf);
             fclose(wf);
+            SetEnvironmentVariableA("DOCKALIGN_FAVORITES","1");
             for (int tries = 0; tries < 20; tries++) {
                 OK(views(sess, &vli, &vs, 2, &vc, vv));
                 if (queryLabel("l12", lbl, 64) && !wcscmp(lbl, L"Play")) break;
@@ -1064,9 +1067,20 @@ int main(int argc, char **argv) {
             }
             assert(queryLabel("l12", lbl, 64) && !wcscmp(lbl, L"Play"));
             assert(queryLabel("r31", lbl, 64) && !wcscmp(lbl, L"Back / Quit"));
+            // R8 keeps its table action and gains the favorites shortcut on the games list.
+            assert(queryLabel("r32", lbl, 64) && !wcscmp(lbl, L"Favorites / Hold: add this table"));
+            // The plugin reports the highlighted table as a favorite, then not.
+            SetEnvironmentVariableA("DOCKALIGN_FAVORITE","1");
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            assert(queryLabel("r32", lbl, 64) && !wcscmp(lbl, L"\x2665 Favorite / Hold: remove"));
+            SetEnvironmentVariableA("DOCKALIGN_FAVORITE",NULL);
+            OK(views(sess,&vli,&vs,2,&vc,vv));
+            assert(queryLabel("r32", lbl, 64) && !wcscmp(lbl, L"Favorites / Hold: add this table"));
+            assert(GetEnvironmentVariableA("DOCKALIGN_PANEL",panelConfig,sizeof panelConfig) && strtoul(strchr(panelConfig,'|')+1,NULL,10)==(1u<<19));
             SetEnvironmentVariableA("DOCKALIGN_KEYS","0 1");
             OK(views(sess,&vli,&vs,2,&vc,vv));
             assert(queryLabel("r31",lbl,64) && !wcscmp(lbl,L"Exit game"));
+            assert(queryLabel("r32",lbl,64) && !wcscmp(lbl,L"ROM Vol -"));
             SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
             OK(views(sess,&vli,&vs,2,&vc,vv));
             assert(queryLabel("start", lbl, 64) && !wcscmp(lbl, L"Actions"));
@@ -1082,7 +1096,8 @@ int main(int argc, char **argv) {
             }
             assert(queryLabel("coin", lbl, 64) && !wcscmp(lbl, L"FallbackCoin"));
             assert(queryLabel("r31", lbl, 64) && !lbl[0]);
-            puts("PASS live INI wheel label resolution, OS watcher rebind, unmapped blank and fallback");
+            SetEnvironmentVariableA("DOCKALIGN_FAVORITES",NULL);
+            puts("PASS live INI wheel label resolution, OS watcher rebind, R8 favorites label, unmapped blank and fallback");
         }
 
         // Exercise the same live flag that the VPX plugin setting changes.

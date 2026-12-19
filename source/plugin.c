@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 #include <wincrypt.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -200,7 +201,8 @@ typedef struct {
 } Messages;
 typedef struct {const char *path;const char *prefPath;} VpxInfo;
 typedef struct {const char *path;float width,height;} TableInfo;
-typedef struct {void (*info)(VpxInfo*);void (*table)(TableInfo*);} PlayerAPI;
+// The start of VPX's public VPXPluginAPI: information, then on-screen notifications.
+typedef struct {void (*info)(VpxInfo*);void (*table)(TableInfo*);unsigned (*notify)(const char*,int);} PlayerAPI;
 static const Messages *messages;
 static unsigned endpoint,startId,endId;
 static bool playing;
@@ -336,6 +338,10 @@ static bool hostLayout(void){
         snprintf(line,sizeof line,"Games list features are off for this VPX build. %s",why);
         roomLog(line);
         return false;
+    }
+    if(why[0]){
+        snprintf(line,sizeof line,"Favorites on R8 are off for this VPX build. %s",why);
+        roomLog(line);
     }
 #endif
     return true;
@@ -508,6 +514,7 @@ static void watchTable(unsigned session,const void *api){
         wheelFrameId=messages->id("VPX","OnPrepareFrame:1");
         messages->subscribe(session,wheelFrameId,wheelFrame,NULL);
         SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED","1");
+        SetEnvironmentVariableA("DOCKALIGN_FAVORITES",layoutFavorites(&host)?"1":NULL);
         endId=messages->id("VPX","OnGameEnd:1");
         messages->subscribe(session,endId,ended,NULL);
         roomLog(hostSource==1?"VPX game-end room capture enabled for a verified standalone build.":
@@ -585,6 +592,7 @@ __declspec(dllexport) void DockAlignPluginUnload(void) {
             menuRunning=false;resetWheelInput();resetWheelHeight();resetWheelStop();
             messages->unsubscribe(wheelFrameId,wheelFrame,NULL);messages->release(wheelFrameId);wheelFrameId=0;
             SetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL);
+            SetEnvironmentVariableA("DOCKALIGN_FAVORITES",NULL);
         }
         if(endId){messages->unsubscribe(endId,ended,NULL);messages->release(endId);endId=0;}
         playing=false;

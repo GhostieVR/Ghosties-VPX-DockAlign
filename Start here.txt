@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.4
+DockAlign 1.13.5
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -61,6 +61,16 @@ Random appears only on the menu legend. The in-game legend shows R7's
 table binding or leaves it blank. Switching legends does not change inputs.
 R7 (bottom left on the right bank) selects a different random table in the
 current filtered list. Press Play when ready. With one game there is no change.
+R8 (bottom right on the right bank) switches the games list between your
+favorites and the list you had before. Hold R8 for about half a second to add
+the highlighted table to your favorites, or to remove it. VPX confirms each
+change on screen, with a quiet two-note sound (rising for added, falling for
+removed), and updates the list a couple of seconds later. VPX's list has no
+favorite mark of its own, so R8 on the model shows it: while the highlighted
+table is a favorite, R8 turns rose and reads "♥ Favorite". R8 keeps its
+table binding (ROM volume down by default), so it needs no change in VPX. The
+shortcut turns off only if you map R8 to something the games list itself uses,
+such as Start or Launch. It needs VPX 10.9 Beta 2 or later.
 R3 and R6 have no DockAlign shortcuts.
 
 Leave L2 and R7 unassigned in VPX for these shortcuts. If an older setup
@@ -278,11 +288,13 @@ Start a fresh alignment after upgrading. Once the table is visible in VR, wake a
 
 New in 1.5.0
 
+Launch a table at the bottom of the main window starts closed, because most tables are launched from VPX's own games list. Click the heading to show the buttons for launching one table from DockAlign, and again to hide them. Dropping a .vpx file on the window opens it.
+
 Random table picks another .vpx file in the selected table's folder. Click again to shuffle or use Save and play in VR when ready.
 
 Setup wizard opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
-On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
+On the X-Arcade page, Apply Ghostie's nudge defaults starts checked once your controls are saved, unless that controller already uses them. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, the newest saved profile is selected. Older profiles are usually controller ids that VPX no longer reports, and applying the preset to one leaves your cabinet unchanged. Next applies the same preset as Tune nudge, including any linked VPX profile. Clear the box to keep your tuning. Buttons, plunger and table overrides are preserved.
 
 On the same page, check X-Arcade plunger filter to stop VPX 10.9 launching the ball when you bring the plunger home by hand. Save your plunger in Open controls first and close VPX. Next applies it. Tune plunger has the same checkbox.
 
@@ -294,12 +306,23 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.4
+Updating to 1.13.5
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For VPX 10.9.0 Beta 2, browse to the new VPinballX_BGFX64.exe first. A beta later than Beta 2 asks once under Compatibility settings and needs VPinballX_BGFX64.pdb beside it.
+
+New in 1.13.5
+
+On the VR games list (VPX 10.9 Beta 2 and later), R8 shows only your
+favorites. Hold it for about half a second to add or remove the highlighted
+table. R8 on the VR model turns rose with a heart on a favorite. With the
+X-Arcade Sensor nudge type, hammering both flippers no longer tilts the
+game. The setup wizard now picks your newest saved X-Arcade profile. If you
+ticked Apply Ghostie's nudge defaults before and the nudge sensor type did
+not change, run the wizard again. On the main window, Launch a table starts
+closed and VR wheel sits beside Alignment sounds.
 
 X-Arcade owners: if VPX offered default controls for an Xbox 360 controller
 
@@ -316,7 +339,7 @@ X-Arcade owners: turn on the X-Arcade plunger filter (VPX 10.9)
 
 Close VPX, then either run the Setup wizard and tick X-Arcade plunger filter on step 3, or open Controls and nudge, choose Tune plunger, check X-Arcade plunger filter, choose Use settings and Save all. See Tuning a physical plunger below.
 
-New installations start the VR games list at 40 cm and 160% and Raise player at -10 cm. Updating keeps the values you saved.
+New installations start the VR games list at 40 cm and 160% and Raise player at 0 cm. Updating keeps the values you saved.
 
 X-Arcade owners: turn on the new nudge mode
 
@@ -338,8 +361,8 @@ is on. Controls and nudge gives access to the map, button assignments and
 sensor settings. Save cabinet defaults stores your scale percentage and offsets.
 
 New installations start with 100% scale, Table right at 0 cm,
-Table away at -32 cm and Raise player at -10 cm. This brings the table
-32 cm closer and raises it 6 cm relative to the dock midpoint. Adjust
+Table away at -32 cm and Raise player at 0 cm. This brings the table
+32 cm closer and leaves its height as aligned. Adjust
 these values for your cabinet. Existing saved measurements take priority.
 
 Automatic alignment for normal VPX launches
@@ -482,6 +505,7 @@ The wired Solo preset shows three linked groups.
   Button 1     L4 and R4     Table up
 
 TL (Menu, displayed as Button 11) adds Coin 1. R7 selects a random game on the wheel.
+R8 on the wheel shows favorites only. Hold it to add or remove the highlighted table.
 L2 (Button 4) toggles the wheel labels. R3 (Button 9) and R6 (Button 10)
 are unassigned by default. Leave L2 and R7 free of VPX assignments.
 Press a button to light up every position sharing its signal. Changing
@@ -608,7 +632,7 @@ First headset test
 1. Connect the headset for PC VR as usual. Run DockAlign.exe normally.
    Keep the layer folder beside it. No installer or registry setup is needed.
 2. Leave Table scale (%) at 100 for the size saved by the table author.
-3. Choose a familiar VR table and click Save and play in VR. You can also drop
+3. Click Launch a table, choose a familiar VR table and click Save and play in VR. You can also drop
    a .vpx onto the window, or onto DockAlign.exe to play it directly.
 4. Wait until the table is visible in VR. Wake both controllers and place them
    in their holders. With both docked, immediately press alignment or click the

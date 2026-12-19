@@ -27,7 +27,7 @@ int main(int argc,char **argv){
 & $Compiler "$dir\host.c" -o $exe
 if($LASTEXITCODE){throw 'Test host compilation failed'}
 ('#define STANDALONE_7267_HASH "'+(Get-FileHash $exe).Hash+'"') | Set-Content "$dir\hash.h" -Encoding ascii
-& $Compiler -shared -include "$dir\hash.h" "$PSScriptRoot\plugin.c" -ladvapi32 -lversion -luser32 -o "$dir\plugin\DockAlignPlugin.dll"
+& $Compiler -shared -include "$dir\hash.h" "$PSScriptRoot\plugin.c" -ladvapi32 -lversion -luser32 -lwinmm -o "$dir\plugin\DockAlignPlugin.dll"
 if($LASTEXITCODE){throw 'Test plugin compilation failed'}
 Add-Type -AssemblyName System.Windows.Forms
 $t=[Reflection.Assembly]::LoadFrom("$dir\DockAlign.exe").GetType('DockAlign')

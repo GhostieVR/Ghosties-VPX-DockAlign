@@ -356,14 +356,14 @@ class ControlsTest {
         Check(soft("",true).StartsWith("error: Save a plunger axis"),"plunger filter needs a saved plunger");
         using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
             var defaults=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
-            var startingPosition=new decimal[]{65,0,-32,-10};
+            var startingPosition=new decimal[]{65,0,-32,0};
             Check(defaults.Select(f=>f.Value).SequenceEqual(startingPosition),"fresh cabinet defaults");
             var snapshot=app.GetMethod("Snapshot",Static).Invoke(null,new object[]{null});
             Check(((decimal[])snapshot.GetType().GetField("Position").GetValue(snapshot)).SequenceEqual(startingPosition),
                 "first-run settings export uses the same cabinet defaults");
             app.GetMethod("SaveProfile",Private).Invoke(home,null);
             var initial=File.ReadAllText((string)app.GetField("Profile",Static).GetValue(null)).Trim().Split(' ');
-            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.32m,.10m}),"fresh native offsets");
+            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.32m,0}),"fresh native offsets");
             Check(home.Text=="Ghostie's DockAlign","branded main window");
             Render(home,Path.Combine(dir,"home.png"));
             CheckBanner(home);

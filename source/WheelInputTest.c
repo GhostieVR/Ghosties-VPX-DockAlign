@@ -63,5 +63,74 @@ int main(int argc,char **argv){
     applyMask(0,0);applyMask(1u<<5,0);assert(!showGameLabels);
     resetWheelInput();
     puts("PASS other visible index, one-table guard, signal decoding, held inputs, L2 toggle and conflicts");
+    // R8: a tap acts on release, a hold acts once at the hold time and never as a tap.
+    assert(!favoriteAction(true,true,true,1000));                  // already held on entry
+    assert(!favoriteAction(true,true,true,5000) && !favoriteAction(false,true,true,5010));
+    assert(!favoriteAction(true,false,true,6000) && !favoriteAction(true,true,true,6599));
+    assert(favoriteAction(false,true,true,6600)==1);               // released just in time
+    assert(!favoriteAction(false,false,true,6700));
+    assert(!favoriteAction(true,false,true,7000) && favoriteAction(true,true,true,7600)==2);
+    assert(!favoriteAction(true,true,true,9000) && !favoriteAction(false,true,true,9100));
+    assert(!favoriteAction(true,false,false,9200) && !favoriteAction(true,true,false,9900) && !favoriteAction(false,true,false,9950));
+    assert(!favoriteAction(true,false,true,10000));
+    resetWheelInput();
+    assert(!favoriteAction(false,true,true,10100));                // a reset forgets the press
+    puts("PASS R8 tap, hold, held on entry, shortcut off and reset");
+    static const struct {const char *before,*after;int now;} docs[]={
+        {"","{\n  \"User\": {\n    \"Favorite\": true\n  }\n}\n",1},
+        {" \r\n","{\n  \"User\": {\n    \"Favorite\": true\n  }\n}\n",1},
+        {"{}","{\n  \"User\": {\n    \"Favorite\": true\n  }\n}",1},
+        {"{\"Info\":{\"Title\":\"A \\\"b\\\" {\"}}","{\n  \"User\": {\n    \"Favorite\": true\n  },\"Info\":{\"Title\":\"A \\\"b\\\" {\"}}",1},
+        {"{\n  \"User\": {}\n}","{\n  \"User\": {\n    \"Favorite\": true\n  }\n}",1},
+        {"{\"User\":{\"Rating\":7,\"Tags\":[\"a\",\"Favorite\"]}}","{\"User\":{\n    \"Favorite\": true,\"Rating\":7,\"Tags\":[\"a\",\"Favorite\"]}}",1},
+        {"{\n  \"Info\": {\"Favorite\": true},\n  \"User\": {\n    \"Rating\": 0,\n    \"Favorite\": false,\n    \"Tags\": []\n  },\n  \"VPX\": {\"RunCount\": 3}\n}",
+         "{\n  \"Info\": {\"Favorite\": true},\n  \"User\": {\n    \"Rating\": 0,\n    \"Favorite\": true,\n    \"Tags\": []\n  },\n  \"VPX\": {\"RunCount\": 3}\n}",1},
+        {"\xEF\xBB\xBF{\"User\":{\"Favorite\":true}}","\xEF\xBB\xBF{\"User\":{\"Favorite\":false}}",0},
+        {"{\"User\":{\"Favorite\":1}}","{\"User\":{\"Favorite\":false}}",0},
+        {"{\"User\":{\"Favorite\":\"0\"}}","{\"User\":{\"Favorite\":true}}",1},
+        {"{\"User\":{\"Favorite\":null}}","{\"User\":{\"Favorite\":true}}",1},
+        {"{\"User\":{\"Favorite\":false,\"Favorite\":true}}","{\"User\":{\"Favorite\":false,\"Favorite\":false}}",0},
+        {"[1]",NULL,0},{"{\"User\":3}",NULL,0},{"{\"User\":{\"Favorite\":tru",NULL,0},{"{\"a\":1} x",NULL,0},{"{\"User\":{\"Favorite\":true}",NULL,0}};
+    for(size_t i=0;i<sizeof docs/sizeof *docs;i++){
+        bool now=false;size_t length=0;
+        char *out=flipFavorite(docs[i].before,strlen(docs[i].before),&now,&length);
+        if(!docs[i].after){assert(!out);continue;}
+        assert(out && length==strlen(docs[i].after) && !memcmp(out,docs[i].after,length) && now==(docs[i].now!=0));
+        free(out);
+    }
+    // On disk: create, flip twice and leave an unreadable file alone.
+    wchar_t folder[MAX_PATH],file[MAX_PATH+40];
+    assert(GetTempPathW(MAX_PATH,folder));
+    swprintf(file,MAX_PATH+40,L"%lsDockAlignFavorite-%lu.info",folder,GetCurrentProcessId());
+    DeleteFileW(file);
+    bool now=false;char text[128]={0};
+    assert(flipFavoriteFile(file,&now) && now && flipFavoriteFile(file,&now) && !now && flipFavoriteFile(file,&now) && now);
+    FILE *f=_wfopen(file,L"rb");assert(f);size_t n=fread(text,1,sizeof text-1,f);fclose(f);
+    assert(n && !strcmp(text,"{\n  \"User\": {\n    \"Favorite\": true\n  }\n}\n"));
+    f=_wfopen(file,L"wb");fputs("not json",f);fclose(f);
+    assert(!flipFavoriteFile(file,&now));
+    f=_wfopen(file,L"rb");n=fread(text,1,sizeof text-1,f);fclose(f);text[n]=0;
+    assert(!strcmp(text,"not json"));
+    // The state shown on the model follows the file through each change.
+    DeleteFileW(file);
+    assert(!favoriteFile(file));
+    assert(flipFavoriteFile(file,&now) && now && favoriteFile(file) && favoriteFile(file));
+    assert(flipFavoriteFile(file,&now) && !now && !favoriteFile(file));
+    f=_wfopen(file,L"wb");fputs("{\"User\":{\"Favorite\":1}} ",f);fclose(f);
+    assert(favoriteFile(file));
+    f=_wfopen(file,L"wb");fputs("not json at all, longer",f);fclose(f);
+    assert(!favoriteFile(file));
+    DeleteFileW(file);
+    assert(!favoriteFile(file));
+    for(int added=0;added<2;added++){
+        const unsigned char *wave=favoriteWave(added);
+        uint32_t riff,data;int16_t first,last,sample;int top=0;
+        memcpy(&riff,wave+4,4);memcpy(&data,wave+40,4);memcpy(&first,wave+44,2);memcpy(&last,wave+44+data-2,2);
+        assert(!memcmp(wave,"RIFF",4) && !memcmp(wave+8,"WAVEfmt ",8) && !memcmp(wave+36,"data",4) && riff==36+data && data==2*CUE_SAMPLES);
+        for(int i=0;i<CUE_SAMPLES;i++){memcpy(&sample,wave+44+2*i,2);if(abs(sample)>top)top=abs(sample);}
+        assert(!first && abs(last)<8 && top>1500 && top<5000 && favoriteWave(added)==wave);
+    }
+    assert(memcmp(favoriteCue[0],favoriteCue[1],sizeof favoriteCue[0]));
+    puts("PASS favorite flag added, flipped and created, other content kept, invalid files refused, state read back, quiet cue for each");
     return 0;
 }

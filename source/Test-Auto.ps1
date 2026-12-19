@@ -15,7 +15,7 @@ if($LASTEXITCODE){throw 'mock compile'}
 $hashName=if($Standalone109){'STANDALONE_7267_HASH'}else{'HOST_HASH'}
 $hash=(Get-FileHash "$dir\VPinballX_BGFX64.exe").Hash
 ('#define '+$hashName+' "'+$hash+'"') | Set-Content -Encoding ascii "$dir\host.h"
-& $cc -Wall -shared -DDOCKALIGN_TEST_ROOM -include "$dir\host.h" "$PSScriptRoot\plugin.c" -ladvapi32 -lversion -luser32 -o "$dir\test.dll"
+& $cc -Wall -shared -DDOCKALIGN_TEST_ROOM -include "$dir\host.h" "$PSScriptRoot\plugin.c" -ladvapi32 -lversion -luser32 -lwinmm -o "$dir\test.dll"
 if($LASTEXITCODE){throw 'plugin compile'}
 '{"file_format_version":"1.0.0","runtime":{"library_path":".\\mock.dll"}}' | Set-Content -Encoding ascii "$dir\runtime.json"
 $p=New-Object Diagnostics.ProcessStartInfo

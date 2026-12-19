@@ -35,7 +35,7 @@ int wmain(int argc,wchar_t **argv){
             return fail("missing PDB accepted");
         // Damaged, truncated, reordered and older-format files must all be refused.
         const char *bad[]={
-            "DockAlign layout 0\ng_pplayer 1\n",
+            "DockAlign layout 1\ng_pplayer 1\n",
             LAYOUT_HEADER "\ng_pplayer 186bcb8\nSetSelectedIndex 664010\n",
             LAYOUT_HEADER "\nSetSelectedIndex 664010\ng_pplayer 186bcb8\n",
             LAYOUT_HEADER "\ng_pplayer zz\n",

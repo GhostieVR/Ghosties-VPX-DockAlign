@@ -1,3 +1,69 @@
+1.13.5, December 19, 2026
+
+Favorites on R8 (Layout.h, WheelInput.h, plugin.c, cabinet_xr.c). VPX 10.9
+Beta 2 has a favorite flag per table and a favorites filter, and no control
+for either on the games list. A short press of R8 calls VPX's own
+Settings::Set(PropId,int,bool) with Frontend.NavFilter on the active
+settings, switching between 1 and the filter shown before. The layout gains
+an optional group of ten items (settings service, the property id, the
+setter, FrontendUI's filter and catalog, the entry size and its info path),
+resolved from the PDB like the rest; the setter has four overloads and is
+chosen by signature. The built-in 7328 table holds them, 7267 has none, and
+a build where any is missing keeps every other games list feature. Cached
+layout files are version 2; older ones are resolved again. The setter's
+arguments were confirmed by disassembling the Beta 2 executable.
+Holding R8 for 600 ms flips User.Favorite in the highlighted table's .info
+file, keeping every other byte, creating the file when missing and refusing
+one that is not a JSON object. The file is replaced in one step. VPX's
+folder watcher reloads it; the catalog in memory is never written. Each
+change shows a VPX notification through the public plugin API and plays a
+two-note cue from memory. R8 keeps its table action: the shortcut is off
+only when R8 carries an action the games list uses. The plugin reports the
+highlighted table's state from the same file about five times a second, and
+the model's R8 tile turns rose with a heart.
+
+Flipper mash guard (Motion.h, NudgeRing.h). Hammering both flippers rocks
+the cabinet near the rate of its tilt sensor. The ring filter passes swings
+that hold their height as a deliberate shake, so the game tilted. Three
+presses of each flipper within 750 ms mute both rings; the mute lasts while
+each flipper has two presses within 750 ms, then 250 ms more. Muted, no new
+push starts, shake pass-through is off and the simulated cabinet settles.
+The buttons come from Mapping.LeftFlipper and Mapping.RightFlipper, joystick
+buttons only. The log records the first twenty holds.
+
+Setup wizard (Setup.cs). The owner had two saved X-Arcade profiles, one
+stale since VPX reported a new device id. The page listed them by id with
+none selected, the preset went to the stale one and Sensor() moved it into
+Mapping.Nudge0, leaving the live cabinet in Intent mode. The newest saved
+profile is now first and selected, each shows its saved date, and the
+preset box starts checked unless that controller already matches it.
+
+Main window (DockAlign.cs, Capture.cs). Launch a table collapses and starts
+closed, opening for a dropped or command-line table. VR wheel moved beside
+Alignment sounds. A fresh installation starts Raise player at 0 cm.
+
+Tests. WheelInputTest: tap and hold timing, the .info edits including
+duplicates, a byte order mark and five refused documents, the file on disk,
+the state read back and the cue. LayoutTest: the PDB lookup equals the
+built-in 7328 table including the new group. MotionTest, with the Beta 2
+and 10.8 SDL: a 5.5 Hz shake at 90% reaches the game at 90% alone and with
+one flipper hammered, and at 0% with both at 7 and at 3 presses a second;
+nudge returns 719 ms after the last press and a slap then arrives.
+simulation.c: the R8 labels, the favorite tile and the shortcut mask.
+TableUi: the wizard cases and the launch area closed, open and closed again.
+ControlsTest: the new starting position.
+
+Build, eleven Test-Auto configurations, Build-Test, Test-Preferences,
+Test-Tables (Beta 2 standalone and 10.8 folders), Test-Compatibility (Beta 2
+standalone and editor), Test-Return, MotionTest, WheelInputTest and
+LayoutTest pass, each suite in its own PowerShell process. Test-Scale was
+not run.
+
+On the owner's cabinet, test build 3 (the same source before the main
+window change, version 1.13.4.0): the owner reported that the new features
+work, including the flipper mash fix. No per-feature results were recorded.
+The main window change and this candidate have not been installed.
+
 1.13.4, December 17, 2026
 
 VPX 10.9 pad defaults on the X-Arcade (Actions.cs, ControlSetup.cs,

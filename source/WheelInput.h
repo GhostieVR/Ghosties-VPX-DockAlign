@@ -1,10 +1,13 @@
 // Standalone 10.9 only. Called on VPX's logic thread during OnPrepareFrame.
-// The host layout (Layout.h) identifies the embedded FrontendUI and its normal
-// selection method. Never patch the catalog, synthesize navigation keys or launch a game.
+// The host layout (Layout.h) identifies the embedded FrontendUI, its normal
+// selection method and the settings call behind its table filter. Never patch
+// the catalog, synthesize navigation keys or launch a game.
 static unsigned wheelFrameId;
 static bool menuRunning,showGameLabels;
+static void publishFavorite(bool enabled,ULONGLONG now);
 static unsigned previousMask;
 static bool sampled;
+static ULONGLONG favoriteSince;
 static int lastPull;
 static void publishPull(int value){
     if(value==lastPull)return;
@@ -13,8 +16,9 @@ static void publishPull(int value){
     SetEnvironmentVariableA("DOCKALIGN_PULL",value?text:NULL);
 }
 static void resetWheelInput(void){
-    sampled=false;previousMask=0;showGameLabels=false;publishPull(0);
+    sampled=false;previousMask=0;showGameLabels=false;favoriteSince=0;publishPull(0);
     SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
+    publishFavorite(false,0);
 }
 static int otherIndex(int count,int current){
     if(count<2 || current<0 || current>=count)return -1;
@@ -52,6 +56,305 @@ static bool randomWheel(void){
     roomLog(line);
     return true;
 }
+
+// R8 on the games list. A short press switches VPX's own table filter between
+// favorites only and what was shown before, through the settings call VPX's
+// navigation page makes. Holding marks or unmarks the highlighted table in its
+// .info companion file. VPX watches the table folders and reloads the file by
+// itself, so the catalog in memory is never written. Off unless this build's
+// layout has every favorites item (Layout.h).
+#define FAVORITE_BIT (1u<<19)
+#define FAVORITE_HOLD_MS 600
+static bool favoriteDone;
+static int earlierFilter;
+// 0 nothing, 1 a short press was released, 2 the hold time was reached.
+static int favoriteAction(bool down,bool wasDown,bool enabled,ULONGLONG now){
+    if(!enabled){favoriteSince=0;return 0;}
+    if(down && !wasDown){favoriteSince=now?now:1;favoriteDone=false;return 0;}
+    if(down && favoriteSince && !favoriteDone && now-favoriteSince>=FAVORITE_HOLD_MS){favoriteDone=true;return 2;}
+    if(!down && favoriteSince){
+        bool tap=!favoriteDone;
+        favoriteSince=0;
+        return tap?1:0;
+    }
+    return 0;
+}
+static const char *jsonSpace(const char *p,const char *end){
+    while(p<end && (*p==' ' || *p=='\t' || *p=='\r' || *p=='\n'))p++;
+    return p;
+}
+// Each returns the position after the item, or NULL when it is not valid JSON.
+static const char *jsonString(const char *p,const char *end){
+    if(p>=end || *p!='"')return NULL;
+    for(p++;p<end;p++){
+        if(*p=='\\'){p++;continue;}
+        if(*p=='"')return p+1;
+        if((unsigned char)*p<0x20)return NULL;
+    }
+    return NULL;
+}
+static const char *jsonValue(const char *p,const char *end,int depth){
+    p=jsonSpace(p,end);
+    if(p>=end || depth>64)return NULL;
+    if(*p=='"')return jsonString(p,end);
+    if(*p=='{' || *p=='['){
+        bool object=*p=='{';
+        char close=object?'}':']';
+        p=jsonSpace(p+1,end);
+        if(p<end && *p==close)return p+1;
+        for(;;){
+            if(object){
+                p=jsonString(jsonSpace(p,end),end);
+                if(!p)return NULL;
+                p=jsonSpace(p,end);
+                if(p>=end || *p!=':')return NULL;
+                p++;
+            }
+            p=jsonValue(p,end,depth+1);
+            if(!p)return NULL;
+            p=jsonSpace(p,end);
+            if(p>=end)return NULL;
+            if(*p==close)return p+1;
+            if(*p!=',')return NULL;
+            p++;
+        }
+    }
+    const char *start=p;
+    while(p<end && ((*p>='0' && *p<='9') || (*p>='a' && *p<='z') || *p=='E' || *p=='-' || *p=='+' || *p=='.'))p++;
+    return p>start?p:NULL;
+}
+// The value of a key in the object at p. VPX's reader keeps the last duplicate.
+static bool jsonMember(const char *p,const char *end,const char *key,const char **from,const char **to){
+    size_t length=strlen(key);
+    bool found=false;
+    p=jsonSpace(p+1,end);
+    if(p<end && *p=='}')return false;
+    for(;;){
+        const char *name=jsonSpace(p,end),*after=jsonString(name,end);
+        if(!after)return found;
+        p=jsonSpace(after,end);
+        if(p>=end || *p!=':')return found;
+        const char *value=jsonSpace(p+1,end),*last=jsonValue(value,end,1);
+        if(!last)return found;
+        if((size_t)(after-name)==length+2 && !memcmp(name+1,key,length)){*from=value;*to=last;found=true;}
+        p=jsonSpace(last,end);
+        if(p>=end || *p!=',')return found;
+        p++;
+    }
+}
+// A copy of a .info document with User.Favorite flipped and every other byte
+// kept. NULL when the text is not a JSON object: never replace a file this
+// code cannot read. An empty or missing file becomes a new document, as in VPX.
+static char *flipFavorite(const char *text,size_t n,bool *now,size_t *outLength){
+    const char *end=text+n,*p=text,*from,*to,*cut=NULL,*resume=NULL;
+    char piece[80];
+    if(n>=3 && !memcmp(p,"\xEF\xBB\xBF",3))p+=3;
+    p=jsonSpace(p,end);
+    *now=true;
+    if(p==end){
+        cut=text;resume=end;
+        strcpy(piece,"{\n  \"User\": {\n    \"Favorite\": true\n  }\n}\n");
+    }else{
+        const char *last=*p=='{'?jsonValue(p,end,0):NULL;
+        if(!last || jsonSpace(last,end)!=end)return NULL;
+        if(jsonMember(p,end,"User",&from,&to)){
+            const char *user=from,*userEnd=to;
+            if(*user!='{')return NULL;
+            if(jsonMember(user,userEnd,"Favorite",&from,&to)){
+                // As VPX reads it: a boolean, or any number or numeric text other than zero.
+                bool was=*from=='t' || (*from=='"' && strtoll(from+1,NULL,10)!=0) ||
+                    (*from!='"' && *from!='f' && *from!='n' && *from!='[' && *from!='{' && (long long)strtod(from,NULL)!=0);
+                *now=!was;
+                cut=from;resume=to;
+                strcpy(piece,was?"false":"true");
+            }else{
+                cut=resume=user+1;
+                strcpy(piece,*jsonSpace(user+1,userEnd)=='}'?"\n    \"Favorite\": true\n  ":"\n    \"Favorite\": true,");
+            }
+        }else{
+            cut=resume=p+1;
+            strcpy(piece,"\n  \"User\": {\n    \"Favorite\": true\n  }");
+            strcat(piece,*jsonSpace(p+1,end)=='}'?"\n":",");
+        }
+    }
+    size_t add=strlen(piece),head=(size_t)(cut-text),tail=(size_t)(end-resume);
+    char *out=malloc(head+add+tail+1);
+    if(!out)return NULL;
+    memcpy(out,text,head);memcpy(out+head,piece,add);memcpy(out+head+add,resume,tail);
+    *outLength=head+add+tail;
+    return out;
+}
+// Replaces the file in one step, so VPX never reads half of it.
+static bool flipFavoriteFile(const wchar_t *file,bool *now){
+    static wchar_t tmp[32768];
+    char *text=NULL,*next=NULL;
+    size_t n=0,length=0;
+    bool ok=false;
+    FILE *f=_wfopen(file,L"rb");
+    if(f){
+        text=malloc(1<<20);
+        n=text?fread(text,1,1<<20,f):0;
+        bool whole=text && n<(1<<20) && !ferror(f);
+        fclose(f);
+        if(!whole)goto done;
+    }else if(GetFileAttributesW(file)!=INVALID_FILE_ATTRIBUTES || GetLastError()!=ERROR_FILE_NOT_FOUND)goto done;
+    next=flipFavorite(text?text:"",n,now,&length);
+    if(!next || FAILED(StringCchPrintfW(tmp,32768,L"%ls.%lu.tmp",file,GetCurrentProcessId())))goto done;
+    f=_wfopen(tmp,L"wb");
+    if(!f)goto done;
+    ok=fwrite(next,1,length,f)==length;
+    if(fclose(f))ok=false;
+    if(ok)ok=MoveFileExW(tmp,file,MOVEFILE_REPLACE_EXISTING)!=0;
+    if(!ok)DeleteFileW(tmp);
+done:
+    free(text);free(next);
+    return ok;
+}
+// A soft two-note cue for a favorite: up when added, down when removed. Built
+// once and played from memory on the Windows default output, like the layer's
+// alignment cues. 44.1 kHz, 16 bit, one channel, about a tenth of full volume.
+#define CUE_RATE 44100
+#define CUE_NOTE (CUE_RATE*9/100)
+#define CUE_SAMPLES (2*CUE_NOTE+CUE_RATE*8/100)
+static unsigned char favoriteCue[2][44+2*CUE_SAMPLES];
+static const unsigned char *favoriteWave(bool added){
+    unsigned char *wave=favoriteCue[added];
+    if(wave[0])return wave;
+    const double first=783.99,second=added?1046.5:587.33;
+    uint32_t header[11]={0x46464952,36+2*CUE_SAMPLES,0x45564157,0x20746d66,16,0x00010001,CUE_RATE,2*CUE_RATE,0x00100002,0x61746164,2*CUE_SAMPLES};
+    for(int i=0;i<CUE_SAMPLES;i++){
+        double sum=0;
+        for(int note=0;note<2;note++){
+            double t=(i-note*CUE_NOTE)/(double)CUE_RATE;
+            if(t<0)continue;
+            // A quick soft start, then dying away.
+            double rise=t<.006?.5-.5*cos(3.14159265358979323846*t/.006):1;
+            sum+=rise*exp(-t/.045)*sin(2*3.14159265358979323846*(note?second:first)*t);
+        }
+        double end=i>CUE_SAMPLES-441?(CUE_SAMPLES-i)/441.0:1;
+        int16_t sample=(int16_t)lround(.1*32767*sum*end);
+        memcpy(wave+44+2*i,&sample,2);
+    }
+    memcpy(wave,header,44);
+    return wave;
+}
+// Whether a .info file marks its table as a favorite. A missing or unreadable
+// file is not one. Read again only when the file's name, time or size changes.
+static bool favoriteFile(const wchar_t *file){
+    static wchar_t known[32768];
+    static FILETIME knownTime;
+    static DWORD knownSize;
+    static bool knownState;
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if(!GetFileAttributesExW(file,GetFileExInfoStandard,&data)){known[0]=0;return false;}
+    if(!wcscmp(known,file) && !CompareFileTime(&knownTime,&data.ftLastWriteTime) && knownSize==data.nFileSizeLow)return knownState;
+    bool state=false;
+    FILE *f=data.nFileSizeHigh || data.nFileSizeLow>=(1<<20)?NULL:_wfopen(file,L"rb");
+    if(f){
+        char *text=malloc(data.nFileSizeLow+1);
+        size_t n=text?fread(text,1,data.nFileSizeLow,f):0,length;
+        bool flipped;
+        char *other=text?flipFavorite(text,n,&flipped,&length):NULL;
+        state=other && !flipped;
+        free(other);free(text);
+        fclose(f);
+    }
+    if(wcslen(file)<32768)wcscpy(known,file);
+    knownTime=data.ftLastWriteTime;knownSize=data.nFileSizeLow;knownState=state;
+    return state;
+}
+#ifndef DOCKALIGN_TEST_ROOM
+static void favoriteSound(bool added){
+    PlaySoundA((const char*)favoriteWave(added),NULL,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
+}
+static void wheelNotice(const char *text){
+    const PlayerAPI *player=messages && versionedMessages?queryPlayer():NULL;
+    if(player && player->notify)player->notify(text,2500);
+}
+// The games list of the running player, checked against its owner.
+static uintptr_t liveWheel(void){
+    uintptr_t player=livePlayer(),ui=0,owner=0;
+    if(!hostConfirmed() || !layoutFavorites(&host) || !player || !copyField(player+host.liveUI,&ui,8) || !ui)return 0;
+    uintptr_t wheel=ui+host.frontend;
+    return copyField(wheel+host.owner,&owner,8) && owner==ui?wheel:0;
+}
+static bool switchFavoritesFilter(void){
+    typedef void (*SetInt)(void*,uint32_t,int,bool);
+    SetInt set=(SetInt)hostCall(host.setInt);
+    uintptr_t wheel=liveWheel(),service=(uintptr_t)GetModuleHandleW(NULL)+host.settings,override=0,probe;
+    uint32_t property=0;
+    int current;
+    // The filter the list was last built from: -1 until its first build, then 0 to 4.
+    // A property id is its store (1 for integers), one unused byte and a 16-bit index.
+    if(!set || !wheel || !copyField(wheel+host.navFilter,&current,4) || current<0 || current>4 ||
+       !copyField(service-host.settings+host.filterProp,&property,4) || (property&0xff)!=1 || property>>16>=8192 ||
+       !copyField(service+host.tableOverride,&override,8) || (override && !copyField(override,&probe,8)))return false;
+    int next=current==1?earlierFilter:1;
+    if(current!=1)earlierFilter=current;
+    // As VPX's own page does: on the active settings, never as a table override.
+    set((void*)(override?override:service+host.appSettings),property,next,false);
+    char line[96];
+    snprintf(line,sizeof line,"Games list filter %d -> %d (R8).",current,next);
+    roomLog(line);
+    wheelNotice(next==1?"Favorites only":next?"Earlier filter restored":"All tables");
+    return true;
+}
+// The .info file VPX uses for the highlighted table, or the name it would create.
+static bool selectedInfoFile(wchar_t *out,size_t cap){
+    uintptr_t wheel=liveWheel(),order[3],entries[3];
+    int current,index;
+    // MSVC's std::filesystem::path is one std::wstring: up to seven characters
+    // in place or a pointer, then the length and the capacity.
+    struct {union {wchar_t text[8];uintptr_t heap;};size_t length,capacity;} path;
+    if(!wheel || !copyField(wheel+host.viewOrder,order,sizeof order) || !order[0] || order[1]<order[0] || (order[1]-order[0])%4 ||
+       !copyField(wheel+host.selected,&current,4) || current<0 || (uintptr_t)current>=(order[1]-order[0])/4 ||
+       !copyField(order[0]+4*(uintptr_t)current,&index,4) || index<0 ||
+       !copyField(wheel+host.catalog+host.entries,entries,sizeof entries) || !entries[0] || entries[1]<entries[0] ||
+       (entries[1]-entries[0])%host.entrySize || (uintptr_t)index>=(entries[1]-entries[0])/host.entrySize ||
+       !copyField(entries[0]+(uintptr_t)index*host.entrySize+host.infoPath,&path,sizeof path) ||
+       path.length<6 || path.length>=cap || path.capacity<path.length || path.capacity<7)return false;
+    if(path.capacity>7){
+        if(!copyField(path.heap,out,path.length*sizeof(wchar_t)))return false;
+    }else memcpy(out,path.text,path.length*sizeof(wchar_t));
+    out[path.length]=0;
+    return wcslen(out)==path.length && !_wcsicmp(out+path.length-5,L".info");
+}
+static bool markFavorite(void){
+    static wchar_t file[32768];
+    bool now;
+    if(!selectedInfoFile(file,32768)){
+        roomLog("Favorite not changed. No table is highlighted, or its companion file name is unavailable.");
+        wheelNotice("Highlight a table first");
+        return false;
+    }
+    if(!flipFavoriteFile(file,&now)){
+        roomLog("Favorite not changed. The table's .info file could not be read as JSON or written.");
+        wheelNotice("Favorite not saved");
+        return false;
+    }
+    roomLog(now?"Table added to favorites (R8 held).":"Table removed from favorites (R8 held).");
+    wheelNotice(now?"Added to favorites":"Removed from favorites");
+    favoriteSound(now);
+    return true;
+}
+// Tells the layer whether the highlighted table is a favorite, for R8 on the
+// model. Looked up a few times a second, from the file VPX itself reads.
+static void publishFavorite(bool enabled,ULONGLONG now){
+    static wchar_t file[32768];
+    static ULONGLONG checked;
+    static int shown;
+    if(enabled && checked && now-checked<200)return;
+    checked=now;
+    int state=enabled && selectedInfoFile(file,32768) && favoriteFile(file);
+    if(state==shown)return;
+    shown=state;
+    SetEnvironmentVariableA("DOCKALIGN_FAVORITE",state?"1":NULL);
+}
+#else
+static bool switchFavoritesFilter(void){return false;}
+static bool markFavorite(void){return false;}
+static void publishFavorite(bool enabled,ULONGLONG now){}
+#endif
 
 typedef struct {unsigned char bytes[16];} WheelGuid;
 static uint32_t *(*wheelIds)(int*);
@@ -372,5 +675,10 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
     unsigned mask=0;
     for(int i=0;i<22;i++)if(pressed(joy,signals[i]))mask|=1u<<i;
     publishPull(readPull(&pull,device,joy,now));
+    bool held=(mask&FAVORITE_BIT)!=0;
+    int favorite=favoriteAction(held,sampled?(previousMask&FAVORITE_BIT)!=0:held,(shortcuts&FAVORITE_BIT)!=0,now);
+    if(favorite==1 && !switchFavoritesFilter())roomLog("Favorites filter unavailable. The games list is not ready.");
+    if(favorite==2)markFavorite();
+    publishFavorite((shortcuts&FAVORITE_BIT)!=0,favorite==2?0:now);
     applyMask(mask,shortcuts);
 }

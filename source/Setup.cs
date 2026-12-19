@@ -124,7 +124,18 @@ sealed partial class DockAlign {
         return Directory.GetFiles(InputData,XR.Id+"-*.inputs")
             .Select(path=>Path.GetFileNameWithoutExtension(path).Substring(XR.Id.Length+1))
             .Where(id=>System.Text.RegularExpressions.Regex.IsMatch(id,@"^SDLJoy_[0-9a-f]{32}_[1-9]\d*$"))
-            .OrderBy(id=>id).ToArray();
+            .OrderByDescending(id=>File.GetLastWriteTimeUtc(XR.SignalFile(id))).ThenBy(id=>id).ToArray();
+    }
+    // True when the preset would change nothing for this controller.
+    // Null when the saved sensor cannot be read, such as hand-edited axes: never preselect an overwrite.
+    static bool? WizardNudgeApplied(string id){
+        try{
+            var now=NudgeTune.Load(InitialSettings(ControlSource),id);
+            var want=GhostieAxes();
+            return now.Mode==2 && XArcadeSettle()==want.Settle && now.Strength==want.Strength && now.PlumbAngle==want.PlumbAngle &&
+                now.Dead.SequenceEqual(want.Dead) && now.Scale.SequenceEqual(want.Scale) && now.Limit.SequenceEqual(want.Limit) &&
+                MotionSettings.Load().Encode()==GhostieFilters(MotionSettings.Load()).Encode();
+        }catch{return null;}
     }
     static void ApplyWizardNudge(string id){
         if(id==null || !WizardXrDevices().Contains(id))
@@ -176,14 +187,14 @@ sealed partial class DockAlign {
                             const string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
                                 "It enables simulated tilt at 2.75 degrees. Lower angles make it easier to tilt.\n"+
                                 "Standalone 7267 starts at 4 degrees. Your buttons, plunger and table overrides stay as saved.\n\n"+
-                                "Already happy with your nudges? Leave this clear. To change tilt alone, open\n"+
+                                "Already happy with your nudges? Clear this box. To change tilt alone, open\n"+
                                 "Controls and nudge, choose Tune nudge and check Set tilt threshold.";
                             tips.SetToolTip(preset,presetHelp);tips.SetToolTip(summary,presetHelp);
                             preset.AccessibleDescription=presetHelp;
                             var deviceLabel=PlaceSetup(f,new Label(),"Main X-Arcade controller",43,328,472,23);
                             device=PlaceSetup(f,new ComboBox{Name="WizardNudgeDevice",DropDownStyle=ComboBoxStyle.DropDownList,
                                 AccessibleName="Main X-Arcade controller"},"",43,354,472,31);
-                            const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.";
+                            const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.\nWith several saved profiles the newest is selected. Older ones are usually ids VPX no longer uses.";
                             tips.SetToolTip(device,portHelp);tips.SetToolTip(deviceLabel,portHelp);
                             device.AccessibleDescription=portHelp;
                             var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,66);
@@ -210,23 +221,37 @@ sealed partial class DockAlign {
                                 device.Enabled=preset.Checked;
                                 deviceLabel.ForeColor=preset.Checked?Light:Muted;
                                 next.Enabled=!preset.Checked || device.SelectedIndex>=0;
-                                note.Text=!preset.Checked?"Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge.":
+                                var chosen=device.SelectedItem as WizardController;
+                                note.Text=!preset.Checked?(chosen!=null && WizardNudgeApplied(chosen.Id)==true?
+                                        "These defaults are already in use on this controller. Check to apply them again.":
+                                        "Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge."):
                                     device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":
                                     device.SelectedIndex<0?"Choose the main X-Arcade controller above before continuing.":
                                     "Close VPX first. Next replaces cabinet nudge tuning and shared filters, including linked VPX settings. Buttons, plunger and table overrides stay unchanged.";
                             };
-                            device.SelectedIndexChanged+=(s,e)=>updatePreset();
+                            // Recommended, so start checked whenever it would change something. Once the
+                            // user clicks the box, the choice is theirs for the rest of this page.
+                            bool touched=false;
+                            Action suggest=()=>{
+                                var item=device.SelectedItem as WizardController;
+                                if(!touched)preset.Checked=item!=null && WizardNudgeApplied(item.Id)==false;
+                            };
+                            preset.Click+=(s,e)=>touched=true;
+                            device.SelectedIndexChanged+=(s,e)=>{suggest();updatePreset();};
                             refreshDevices=()=>{
                                 var previous=device.SelectedItem as WizardController;
                                 var ids=WizardXrDevices();
                                 string ini=ids.Length>1?InitialSettings(ControlSource):"";
                                 device.Items.Clear();
-                                int selected=ids.Length==1?0:-1;
+                                // Newest saved profile first. An older profile is usually a controller id
+                                // that VPX no longer reports, and tuning it leaves the live cabinet unchanged.
+                                int selected=ids.Length>0?0:-1;
                                 for(int i=0;i<ids.Length;i++){
                                     string label="X-Arcade2TV-XR";
                                     if(ids.Length>1){
                                         string name=Read(ini,"Input","Device."+ids[i]+".Name");
-                                        label+="  /  Profile "+(i+1);
+                                        label+="  /  Profile "+(i+1)+(i==0?" (newest, saved ":" (older, saved ")+
+                                            File.GetLastWriteTime(XR.SignalFile(ids[i])).ToString("d MMM yyyy",Inv)+")";
                                         if(name.Length>0 && !name.StartsWith("SDLJoy_",StringComparison.OrdinalIgnoreCase))
                                             label+="  /  "+name;
                                     }
@@ -234,6 +259,7 @@ sealed partial class DockAlign {
                                     if(previous!=null && previous.Id==ids[i])selected=i;
                                 }
                                 device.SelectedIndex=selected;
+                                suggest();
                                 updatePreset();
                             };
                             preset.CheckedChanged+=(s,e)=>updatePreset();

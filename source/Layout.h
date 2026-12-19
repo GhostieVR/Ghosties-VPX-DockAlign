@@ -7,6 +7,7 @@
 // The result is cached per executable fingerprint. Names say where a value
 // lives, never what it means: the callers keep their own live sanity checks.
 #include <dbghelp.h>
+#include <stddef.h>
 // DIA symbol tags (cvconst.h), which the MinGW headers omit.
 enum {LayoutTagFunction=5,LayoutTagData=7,LayoutTagUDT=11,LayoutTagFunctionType=13,LayoutTagPointerType=14};
 #define SymTagFunction LayoutTagFunction
@@ -23,10 +24,21 @@ typedef struct {
     uint32_t actions,viewUp,viewDown,centering;         // InputManager
     uint32_t pressed,actionId;                          // InputAction
     uint32_t roomYaw,roomOffset,interactive,reanchor,pose,poseValid,width,positioning; // VRDevice
+    // Favorites (R8). Optional as a group: all zero when this build lacks any one of them.
+    uint32_t settings,filterProp,setInt;                // image RVAs
+    uint32_t appSettings,tableOverride;                 // SettingsService
+    uint32_t navFilter,catalog;                         // FrontendUI
+    uint32_t entries;                                   // TableCatalog
+    uint32_t entrySize,infoPath;                        // TableCatalog::Entry
 } Layout;
 #define LAYOUT_FIELDS (sizeof(Layout)/sizeof(uint32_t))
-#define LAYOUT_HEADER "DockAlign layout 1"
+#define LAYOUT_REQUIRED (offsetof(Layout,settings)/sizeof(uint32_t))
+#define LAYOUT_HEADER "DockAlign layout 2"
+__attribute__((unused)) static bool layoutFavorites(const Layout *layout){
+    return layout->settings && layout->filterProp && layout->setInt && layout->entrySize;
+}
 
+#define FAVORITES_7328 0x188d7a0,0x18947f8,0x2513f0,0x0,0x110,0x1c,0x210,0x0,0x250,0x20
 #define STANDALONE_7328_HASH "EEB68B1D3EE965D2D81BCA545597D1F8DC2E27E6149E9453710872E55508A157"
 // Standalone 10.9.0 Beta 2, build 7328. Read from its PDB by resolveLayout,
 // confirmed against the running player and played by the owner.
@@ -37,8 +49,10 @@ static const Layout layout7328={
     0x0,0x1f8,0x2d4,
     0x90,0x150,0x154,0x168,
     0xe8,0x100,
-    0x38,0x3c,0x171,0x172,0x1d4,0x1f0,0x488,0x511};
+    0x38,0x3c,0x171,0x172,0x1d4,0x1f0,0x488,0x511,
+    FAVORITES_7328};
 // Standalone 10.9.0 build 7267, verified by hand against its PDB and in play.
+// Its favorites items were never looked up, so R8 stays off there.
 static const Layout layout7267={
     0x186bcb8,0x664010,0x2bb9f0,0x2bba20,
     0x52050,0x520d0,0x52188,
@@ -48,13 +62,14 @@ static const Layout layout7267={
     0xe8,0x100,
     0x38,0x3c,0x171,0x172,0x1d4,0x1f0,0x488,0x511};
 
-enum {LAYOUT_GLOBAL,LAYOUT_CALL,LAYOUT_MEMBER};
+enum {LAYOUT_GLOBAL,LAYOUT_CALL,LAYOUT_MEMBER,LAYOUT_SIZE};
 typedef struct {
     int kind;
     const wchar_t *owner,*name;   // class and member, or full symbol name
     const wchar_t *type;          // class of an embedded member or pointee, when it matters
     unsigned size;                // member size, or return size of a call
-    int args[2];                  // sizes of the explicit arguments of a call, -1 for none
+    int args[3];                  // sizes of the explicit arguments of a call, -1 or 0 for none
+    int intArg;                   // 1-based argument that must be a plain int, to tell overloads apart
 } LayoutItem;
 // Same order as the Layout fields.
 static const LayoutItem layoutItems[]={
@@ -83,6 +98,16 @@ static const LayoutItem layoutItems[]={
     {LAYOUT_MEMBER,L"VRDevice",L"m_uiLayerPoseValid",NULL,1,{-1,-1}},
     {LAYOUT_MEMBER,L"VRDevice",L"m_uiLayerWidth",NULL,4,{-1,-1}},
     {LAYOUT_MEMBER,L"VRDevice",L"m_controllerRecenterEnabled",NULL,1,{-1,-1}},
+    {LAYOUT_GLOBAL,NULL,L"g_settingsService",L"SettingsService",0,{-1,-1}},
+    {LAYOUT_GLOBAL,NULL,L"Settings::m_propFrontend_NavFilter",L"VPX::Properties::PropertyRegistry::PropId",4,{-1,-1}},
+    {LAYOUT_CALL,NULL,L"Settings::Set",NULL,0,{4,4,1},2},
+    {LAYOUT_MEMBER,L"SettingsService",L"m_appSettings",L"Settings",0,{-1,-1}},
+    {LAYOUT_MEMBER,L"SettingsService",L"m_tableOverride",L"Settings",8,{-1,-1}},
+    {LAYOUT_MEMBER,L"VPX::Frontend::FrontendUI",L"m_navFilter",NULL,4,{-1,-1}},
+    {LAYOUT_MEMBER,L"VPX::Frontend::FrontendUI",L"m_catalog",L"TableCatalog",0,{-1,-1}},
+    {LAYOUT_MEMBER,L"TableCatalog",L"m_entries",NULL,24,{-1,-1}},
+    {LAYOUT_SIZE,L"TableCatalog::Entry",L"",NULL,0,{-1,-1}},
+    {LAYOUT_MEMBER,L"TableCatalog::Entry",L"infoPath",L"std::filesystem::path",32,{-1,-1}},
 };
 typedef char layoutItemsMatchFields[sizeof layoutItems/sizeof *layoutItems==LAYOUT_FIELDS?1:-1];
 
@@ -132,20 +157,47 @@ static TI_FINDCHILDREN_PARAMS *symChildren(const Symbols *s,ULONG type){
     if(count && !symInfo(s,type,TI_FINDCHILDREN,list)){free(list);return NULL;}
     return list;
 }
-typedef struct {const wchar_t *name;ULONG tag;int found;ULONG type;ULONG64 address;} SymbolHit;
+// A name can have several overloads. Keep each one for the signature check.
+typedef struct {const wchar_t *name;ULONG tag;int found;ULONG type[8];ULONG64 address[8];} SymbolHit;
 static BOOL CALLBACK symbolHit(PSYMBOL_INFOW info,ULONG size,PVOID context){
     (void)size;
     SymbolHit *hit=context;
     if(info->Tag==hit->tag && !wcscmp(info->Name,hit->name)){
-        hit->found++;hit->type=info->TypeIndex;hit->address=info->Address;
+        if(hit->found<8){hit->type[hit->found]=info->TypeIndex;hit->address[hit->found]=info->Address;}
+        hit->found++;
     }
     return TRUE;
 }
+// The return size, the count and sizes of the explicit arguments, and where asked a plain int.
+static bool symSignature(const Symbols *s,ULONG type,const LayoutItem *item){
+    DWORD tag=0;ULONG result=0;
+    if(!symInfo(s,type,TI_GET_SYMTAG,&tag) || tag!=SymTagFunctionType ||
+       !symInfo(s,type,TI_GET_TYPEID,&result) || symLength(s,result)!=item->size)return false;
+    TI_FINDCHILDREN_PARAMS *list=symChildren(s,type);
+    if(!list)return false;
+    int wanted=0;
+    while(wanted<3 && item->args[wanted]>0)wanted++;
+    bool same=(int)list->Count==wanted;
+    for(int i=0;same && i<wanted;i++){
+        ULONG arg=0;DWORD base=0;
+        same=symInfo(s,list->ChildId[i],TI_GET_TYPEID,&arg) && symLength(s,arg)==(ULONG64)item->args[i];
+        // btInt in cvconst.h. A float or bool of the same size is another overload.
+        if(same && item->intArg==i+1)same=symInfo(s,arg,TI_GET_BASETYPE,&base) && base==6;
+    }
+    free(list);
+    return same;
+}
 static bool resolveItem(const Symbols *s,const LayoutItem *item,uint32_t *out){
-    if(item->kind==LAYOUT_MEMBER){
+    if(item->kind==LAYOUT_MEMBER || item->kind==LAYOUT_SIZE){
         union {SYMBOL_INFOW info;char room[sizeof(SYMBOL_INFOW)+512];} owner={0};
         owner.info.SizeOfStruct=sizeof(SYMBOL_INFOW);owner.info.MaxNameLen=250;
         if(!s->typeFromName(s->id,s->base,item->owner,&owner.info))return false;
+        if(item->kind==LAYOUT_SIZE){
+            ULONG64 length=symLength(s,owner.info.TypeIndex);
+            if(!length || length>0x100000)return false;
+            *out=(uint32_t)length;
+            return true;
+        }
         TI_FINDCHILDREN_PARAMS *list=symChildren(s,owner.info.TypeIndex);
         if(!list)return false;
         int found=0;
@@ -163,27 +215,19 @@ static bool resolveItem(const Symbols *s,const LayoutItem *item,uint32_t *out){
         free(list);
         return found==1;
     }
-    SymbolHit hit={item->name,item->kind==LAYOUT_CALL?SymTagFunction:SymTagData,0,0,0};
-    if(!s->enumSymbols(s->id,s->base,item->name,symbolHit,&hit) || hit.found!=1 ||
-       hit.address<=s->base || hit.address-s->base>0x7fffffff)return false;
-    if(item->kind==LAYOUT_GLOBAL){
-        if(symLength(s,hit.type)!=item->size || !symClass(s,hit.type,item->type))return false;
-    }else{
-        DWORD tag=0;ULONG result=0;
-        if(!symInfo(s,hit.type,TI_GET_SYMTAG,&tag) || tag!=SymTagFunctionType ||
-           !symInfo(s,hit.type,TI_GET_TYPEID,&result) || symLength(s,result)!=item->size)return false;
-        TI_FINDCHILDREN_PARAMS *list=symChildren(s,hit.type);
-        if(!list)return false;
-        int wanted=(item->args[0]>=0)+(item->args[1]>=0);
-        bool same=(int)list->Count==wanted;
-        for(int i=0;same && i<wanted;i++){
-            ULONG type=0;
-            same=symInfo(s,list->ChildId[i],TI_GET_TYPEID,&type) && symLength(s,type)==(ULONG64)item->args[i];
-        }
-        free(list);
-        if(!same)return false;
+    SymbolHit hit={item->name,item->kind==LAYOUT_CALL?SymTagFunction:SymTagData,0,{0},{0}};
+    if(!s->enumSymbols(s->id,s->base,item->name,symbolHit,&hit) || hit.found<1 || hit.found>8)return false;
+    int match=-1;
+    for(int i=0;i<hit.found;i++){
+        bool fits=item->kind==LAYOUT_GLOBAL?
+            (!item->size || symLength(s,hit.type[i])==item->size) && symClass(s,hit.type[i],item->type):
+            symSignature(s,hit.type[i],item);
+        if(!fits)continue;
+        if(match>=0)return false; // Two candidates. Never guess.
+        match=i;
     }
-    *out=(uint32_t)(hit.address-s->base);
+    if(match<0 || hit.address[match]<=s->base || hit.address[match]-s->base>0x7fffffff)return false;
+    *out=(uint32_t)(hit.address[match]-s->base);
     return true;
 }
 // Reads the PDB beside exe. On failure, why names the first problem.
@@ -216,11 +260,15 @@ static bool resolveLayout(const wchar_t *exe,Layout *layout,char *why,size_t why
     module.SizeOfStruct=sizeof module;
     if(!s.base || !s.moduleInfo(s.id,s.base,&module) || module.SymType!=SymPdb || module.PdbUnmatched)goto done;
     uint32_t *fields=(uint32_t*)layout;
+    why[0]=0;
     for(size_t i=0;i<LAYOUT_FIELDS;i++)
         if(!resolveItem(&s,&layoutItems[i],&fields[i])){
             snprintf(why,whyLen,"This VPX build no longer has %ls%s%ls as DockAlign expects.",
                 layoutItems[i].owner?layoutItems[i].owner:L"",layoutItems[i].owner?"::":"",layoutItems[i].name);
-            goto done;
+            if(i<LAYOUT_REQUIRED)goto done;
+            // The rest of the games list still works. why stays set as a note for the log.
+            memset(fields+LAYOUT_REQUIRED,0,(LAYOUT_FIELDS-LAYOUT_REQUIRED)*sizeof(uint32_t));
+            break;
         }
     ok=true;
 done:
@@ -236,7 +284,11 @@ static const char *const layoutKeys[]={
     "InputManager.m_inputActions","InputManager.m_vrViewUpActionId","InputManager.m_vrViewDownActionId",
     "InputManager.m_vrControllerViewCenteringActionId","InputAction.m_isPressed","InputAction.m_actionId",
     "VRDevice.m_roomYaw","VRDevice.m_roomOffset","VRDevice.m_uiLayerInteractive","VRDevice.m_uiLayerReanchor",
-    "VRDevice.m_uiLayerPose","VRDevice.m_uiLayerPoseValid","VRDevice.m_uiLayerWidth","VRDevice.m_controllerRecenterEnabled"};
+    "VRDevice.m_uiLayerPose","VRDevice.m_uiLayerPoseValid","VRDevice.m_uiLayerWidth","VRDevice.m_controllerRecenterEnabled",
+    "g_settingsService","Settings.m_propFrontend_NavFilter","Settings.SetInt",
+    "SettingsService.m_appSettings","SettingsService.m_tableOverride",
+    "FrontendUI.m_navFilter","FrontendUI.m_catalog","TableCatalog.m_entries",
+    "TableCatalog.Entry.size","TableCatalog.Entry.infoPath"};
 typedef char layoutKeysMatchFields[sizeof layoutKeys/sizeof *layoutKeys==LAYOUT_FIELDS?1:-1];
 static bool readLayoutFile(const wchar_t *file,Layout *layout){
     FILE *f=_wfopen(file,L"r");
@@ -281,7 +333,8 @@ __attribute__((unused)) static bool editorEdition(const wchar_t *exe){
     return found;
 }
 // 0 unavailable, 1 built in, 2 saved earlier, 3 read from the PDB now.
-// settings may be NULL or missing. Then nothing is saved.
+// settings may be NULL or missing. Then nothing is saved. On success why is
+// empty, or names the favorites item this build lacks (favorites then stay off).
 __attribute__((unused)) static int layoutFor(const wchar_t *exe,const char *hash,const wchar_t *settings,Layout *layout,char *why,size_t whyLen){
     static wchar_t file[32768];
     why[0]=0;

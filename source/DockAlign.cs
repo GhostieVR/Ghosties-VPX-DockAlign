@@ -435,7 +435,7 @@ sealed partial class DockAlign : Form {
             f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
                 new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,290,28)},
                 new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,290,28)},
-                new Label{Text="Start with 40 cm and 160%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts.",Bounds=new Rectangle(22,232,462,152)}});
+                new Label{Text="Start with 40 cm and 160%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts. R8 shows favorites only. Hold it to add or remove a table.",Bounds=new Rectangle(22,232,462,152)}});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
             if(f.ShowDialog(this)!=DialogResult.OK)return;
@@ -588,7 +588,7 @@ sealed partial class DockAlign : Form {
         Add(automatic,"Automatic alignment",300,144,264,40);
         automatic.Click+=(s,e)=>{Try(Automatic);showState();};
         Add(new Label{BackColor=Line},"",24,204,540,1);
-        Add(new Label{Font=heading},"Cabinet defaults",24,220,300,32);
+        Add(new Label{Font=heading},"Cabinet defaults",24,220,176,32);
         var sounds=new Button();
         Add(sounds,"Alignment sounds...",390,220,174,32);
         sounds.Click+=(s,e)=>Try(EditSounds);
@@ -649,9 +649,12 @@ sealed partial class DockAlign : Form {
         resetTablePositions.Click+=(s,e)=>Try(ResetTablePositions);
         SetupCapture(tips);
         Add(new Label{BackColor=Line},"",24,586,540,1);
-        Add(new Label{Font=heading},"Launch a table",24,602,210,32);
+        // Closed at start: most tables are launched from VPX's own games list.
+        var launchToggle=new Button{Name="LaunchToggle",Font=heading,TextAlign=ContentAlignment.MiddleLeft,
+            AccessibleName="Launch a table",AccessibleDescription="Show or hide the buttons that launch one table from DockAlign."};
+        Add(launchToggle,"",24,598,540,36);
         var wheelOptions=new Button();
-        Add(wheelOptions,"VR wheel...",390,595,174,32);
+        Add(wheelOptions,"VR wheel...",207,220,174,32);
         wheelOptions.Click+=(s,e)=>Try(WheelOptions);
         tips.SetToolTip(wheelOptions,"Set the VPX 10.9 games list height, size and one-press controller lock.");
         var random=new Button();
@@ -693,6 +696,22 @@ sealed partial class DockAlign : Form {
         foreach(Control item in Controls)if(item.Top>=84)item.Top+=50;
         var launchPlayer=AddPlayerPicker(tips,showState);
         Style(this,controls,save,keepPosition,launchPlayer,play);
+        launchToggle.FlatAppearance.BorderSize=0;launchToggle.BackColor=BackColor;
+        Control[] launchArea={browse,library,random,table,profileSummary,favorite,editTable,play};
+        int statusOpen=status.Top,statusClosed=browse.Top,heightOpen=918;
+        bool launchOpen=true;
+        Action<bool> showLaunch=open=>{
+            launchOpen=open;
+            AutoScrollPosition=Point.Empty;
+            foreach(var item in launchArea)item.Visible=open;
+            status.Top=open?statusOpen:statusClosed;
+            ClientSize=new Size(590,Math.Min(heightOpen-(open?0:statusOpen-statusClosed),Screen.FromControl(this).WorkingArea.Height-70));
+            launchToggle.Text=(open?"\u25BE":"\u25B8")+"  Launch a table";
+        };
+        launchToggle.Click+=(s,e)=>showLaunch(!launchOpen);
+        tips.SetToolTip(launchToggle,"Show or hide launching a single table from DockAlign. You can always launch tables from VPX itself.");
+        // A table handed over on the command line or dropped on the window is about to be used.
+        showLaunch(File.Exists(path));
         ReviewPosition();
         if (File.Exists(path))
             SelectTable(Path.GetFullPath(path));
@@ -703,7 +722,7 @@ sealed partial class DockAlign : Form {
             if (game == null && !returningToFrontend && e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
         };
-        DragDrop += (s, e) => Try(()=>SelectTable(((string[])e.Data.GetData(DataFormats.FileDrop))[0]));
+        DragDrop += (s, e) => Try(()=>{SelectTable(((string[])e.Data.GetData(DataFormats.FileDrop))[0]);showLaunch(true);});
         timer.Interval = 180;
         timer.Tick += (s, e) => Poll();
         FormClosing += (s, e) => {

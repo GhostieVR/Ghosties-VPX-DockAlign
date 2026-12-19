@@ -77,11 +77,13 @@ another so VPX can write the final position.
 
 ## Choosing your cabinet
 
+**Launch a table** at the bottom of the main window starts closed, because most tables are launched from VPX's own games list. Click the heading to show the buttons for launching one table from DockAlign, and again to hide them. Dropping a .vpx file on the window opens it.
+
 **Random table** picks another .vpx file in the selected table's folder. Click again to shuffle or use **Save and play in VR** when ready.
 
 **Setup wizard** opens on a fresh normal launch. Reopen it from the main window to select your cabinet, check VPX and set up controls. Next on the first page saves your cabinet choice. For a new Arcade2TV-XR setup, open controls in step 3 and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
 
-On the X-Arcade page, optionally check Apply Ghostie's nudge defaults. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, select the one you use. Next applies the same preset as Tune nudge, including any linked VPX profile. This is a one-time choice. Leave it unchecked to keep your tuning. Buttons, plunger and table overrides are preserved.
+On the X-Arcade page, Apply Ghostie's nudge defaults starts checked once your controls are saved, unless that controller already uses them. The preset enables simulated tilt at 2.75 degrees. Hover over the checkbox to see how to change tilt alone. Save your controls first. If more than one main controller is listed, the newest saved profile is selected. Older profiles are usually controller ids that VPX no longer reports, and applying the preset to one leaves your cabinet unchanged. Next applies the same preset as Tune nudge, including any linked VPX profile. Clear the box to keep your tuning. Buttons, plunger and table overrides are preserved.
 
 On the same page, check **X-Arcade plunger filter** to stop VPX 10.9 launching the ball when you bring the plunger home by hand. Save your plunger in Open controls first and close VPX. Next applies it. **Tune plunger** has the same checkbox.
 
@@ -223,6 +225,16 @@ Random appears only on the menu legend. The in-game legend shows R7's
 table binding or leaves it blank. Switching legends does not change inputs.
 R7 (bottom left on the right bank) selects a different random table in the
 current filtered list. Press Play when ready. With one game there is no change.
+R8 (bottom right on the right bank) switches the games list between your
+favorites and the list you had before. Hold R8 for about half a second to add
+the highlighted table to your favorites, or to remove it. VPX confirms each
+change on screen, with a quiet two-note sound (rising for added, falling for
+removed), and updates the list a couple of seconds later. VPX's list has no
+favorite mark of its own, so R8 on the model shows it: while the highlighted
+table is a favorite, R8 turns rose and reads "♥ Favorite". R8 keeps its
+table binding (ROM volume down by default), so it needs no change in VPX. The
+shortcut turns off only if you map R8 to something the games list itself uses,
+such as Start or Launch. It needs VPX 10.9 Beta 2 or later.
 R3 and R6 have no DockAlign shortcuts.
 
 Leave L2 and R7 unassigned in VPX for these shortcuts. If an older setup
@@ -320,7 +332,7 @@ Cabinet defaults apply wherever a table has no position override. The defaults f
 | Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
 | Table away | −32 cm | Moves the table farther from you |
-| Raise player | −10 cm | Makes you feel taller by lowering the table |
+| Raise player | 0 cm | Makes you feel taller by lowering the table |
 
 At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
 
@@ -393,6 +405,7 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 | R5 / R8 | Coin-door volume up / down on supported ROMs |
 | L2 | Show in-game controls on the wheel |
 | R7 | Select a random table on the wheel |
+| R8 on the wheel | Favorites only / hold to add or remove the table |
 | R3, R6 | Unassigned |
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
@@ -506,6 +519,8 @@ Connect the cabinet before launching. The DockAlign OpenXR layer reads the first
   plays that push through a copy of VPX's cabinet. **Cabinet settle** sets how
   soon it stops: 0% matches VPX's cabinet, 50% gives one clear return, 100%
   stops almost at once. Deliberate side-to-side shaking still gets through.
+  Hammering both flippers holds nudge until just after you stop, so tables
+  that ask for it no longer tilt.
   Front taps closer than half a second count as one. VPX runs in direct mode
   at 113 kg and shows this type as Cabinet Sensor. Anti-Jiggy is not used.
 

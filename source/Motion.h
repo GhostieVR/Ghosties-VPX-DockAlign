@@ -225,6 +225,85 @@ static void plungerReport(MotionAxis *m,int raw,uint64_t now){
     m->reported=now;
 }
 
+// Flipper mash guard, X-Arcade Sensor mode only.
+// Some tables ask the player to hammer both flippers for several seconds. That
+// rocks the cabinet at about the rate its tilt sensor swings, the swings keep
+// their height, and the ring filter takes them for a deliberate shake and
+// passes them whole: the game tilts. The buttons tell the two apart. Three
+// presses of each flipper within three quarters of a second start the guard,
+// and it lasts while each flipper keeps being pressed at least that often,
+// then a quarter second more. While it is on, the nudge rings are muted
+// (NudgeRing.h). Ordinary play, however quick, seldom presses both flippers
+// three times each that fast, and a nudge during a mash is not felt.
+#define MASH_WINDOW_NS 750000000ULL
+#define MASH_TAIL_NS 250000000ULL
+typedef struct { uint32_t device; int button,side; } MashButton;
+static MashButton mashButtons[8];
+static int mashButtonCount,mashSeen[2],mashPresses,mashLogged;
+static uint64_t mashTimes[2][3],mashUntil,mashFrom;
+static double mashPeak[2];
+static bool mashOn;
+static void mashPress(int side,uint64_t now){
+    mashTimes[side][2]=mashTimes[side][1];mashTimes[side][1]=mashTimes[side][0];mashTimes[side][0]=now;
+    if(mashSeen[side]<3)mashSeen[side]++;
+    if(mashOn)mashPresses++;
+}
+// Both flippers have at least count presses within the window.
+static bool mashRecent(int count,uint64_t now){
+    for(int side=0;side<2;side++){
+        uint64_t at=mashTimes[side][count-1];
+        if(mashSeen[side]<count || (now>at && now-at>MASH_WINDOW_NS))return false;
+    }
+    return true;
+}
+static bool mashing(uint64_t now){
+    if(!mashButtonCount)return false;
+    if(!mashOn && mashRecent(3,now)){
+        mashOn=true;mashFrom=now;mashUntil=now+MASH_TAIL_NS;mashPresses=6;mashPeak[0]=mashPeak[1]=0;
+    }
+    if(mashOn){
+        if(mashRecent(2,now))mashUntil=now+MASH_TAIL_NS;
+        else if(now>=mashUntil){
+            mashOn=false;
+            // The first few, for tuning from a play session's log.
+            if(mashLogged<20){
+                char line[200];
+                mashLogged++;
+                snprintf(line,sizeof line,"Flipper mash guard held nudge for %.1f s: %d presses, sensor reached %.0f%% side to side and %.0f%% front to back.",
+                    (now-mashFrom)/1e9,mashPresses,100*mashPeak[0],100*mashPeak[1]);
+                report(line);
+            }
+        }
+    }
+    return mashOn;
+}
+static uint32_t motionDevice(const wchar_t *wanted);
+// Joystick buttons mapped to the flippers. Each mapping is "device;button",
+// several are separated by | and a combination holds &.
+static void bindMash(const wchar_t *ini){
+    static const wchar_t *keys[2]={L"Mapping.LeftFlipper",L"Mapping.RightFlipper"};
+    bool sides[2]={false,false};
+    mashButtonCount=0;mashOn=false;mashSeen[0]=mashSeen[1]=0;
+    for(int side=0;side<2;side++){
+        wchar_t mapping[2048],*next=mapping;
+        GetPrivateProfileStringW(L"Input",keys[side],L"",mapping,2048,ini);
+        while(next && *next){
+            wchar_t *item=next,*bar=wcschr(next,L'|'),device[80],extra;
+            int button;
+            if(bar)*bar=0;
+            next=bar?bar+1:NULL;
+            while(*item==L' ')item++;
+            if(wcschr(item,L'&') || swscanf(item,L"%79l[^;];%d %lc",device,&button,&extra)!=2 || button<0 || button>255 || mashButtonCount>=8)continue;
+            uint32_t id=motionDevice(device);
+            if(!id)continue;
+            mashButtons[mashButtonCount++]=(MashButton){id,button,side};
+            sides[side]=true;
+        }
+    }
+    if(!sides[0] || !sides[1])mashButtonCount=0;
+    report(mashButtonCount?"Flipper mash guard connected.":"Flipper mash guard off. Both flippers need a controller button.");
+}
+
 static NudgeRing *ringAxis(const MotionAxis *m){
     int i=(int)(m-motionAxes);
     return i>=0 && i<2 && ringOn[i]?&rings[i]:NULL;
@@ -234,6 +313,7 @@ static void advanceMotion(MotionAxis *m,uint64_t now){
     m->last=now;
     NudgeRing *ring=ringAxis(m);
     if(ring){
+        ring->mute=mashing(now);
         nudgeRingAdvance(ring,elapsed,m->dead/32768.0);
         m->output=ring->out*32768;
         return;
@@ -272,6 +352,7 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
     }else if(ringAxis(m)){
         advanceMotion(m,now);
         ringAxis(m)->in=raw/32768.0;
+        if(mashOn)mashPeak[m-motionAxes]=fmax(mashPeak[m-motionAxes],abs(raw)/32768.0);
     }else{
         m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
         advanceMotion(m,now);
@@ -286,6 +367,13 @@ static bool filterMotion(void *unused,MotionEvent *event){
     bool tail=event->a.type==0x600 && event->a.reserved==MOTION_TAIL;
     if(tail)event->a.reserved=0;
     if(previousFilter && !previousFilter(previousData,event))return false;
+    // A joystick button going down: device and button sit where an axis event has device and axis.
+    if(event->a.type==0x603 && mashButtonCount){
+        AcquireSRWLockExclusive(&motionLock);
+        for(int i=0;i<mashButtonCount;i++)
+            if(event->a.device==mashButtons[i].device && event->a.axis==mashButtons[i].button){mashPress(mashButtons[i].side,ticksNS());break;}
+        ReleaseSRWLockExclusive(&motionLock);
+    }
     if(event->a.type!=0x600)return true;
     bool keep=true;
     AcquireSRWLockExclusive(&motionLock);
@@ -493,9 +581,11 @@ static void startMotion(void){
     previousData=NULL;
     getFilter(&previousFilter,&previousData);
     ringOn[0]=ringOn[1]=false;
+    mashButtonCount=0;mashOn=false;
     if(settle>=0){
         for(int i=0;i<2;i++)if(motionAxes[i].device){xArcadeRing(&rings[i],i,settle);ringOn[i]=true;}
         report(ringOn[0] && ringOn[1]?"X-Arcade nudge sensor connected.":"X-Arcade nudge sensor missing one or both mapped SDL axes.");
+        if(ringOn[0] || ringOn[1])bindMash(ini);
     }
     setFilter(filterMotion,NULL);
     filtering=true;
