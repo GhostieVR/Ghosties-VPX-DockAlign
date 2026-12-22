@@ -1,3 +1,34 @@
+1.13.7, December 21, 2026
+
+Approval is now asked per VPX release, not per executable, at the owner's
+request. DockAlignCheckBuild (plugin.c) returns state 1 for any eligible build
+whose major.minor.patch is 10.8.1 (from build 5436) or 10.9.0, whatever its
+build number or fingerprint. Only another release (10.9.1, 10.8.2, 10.10.0)
+reaches the allow or skip prompt. A 10.9.0 standalone build that is not on the
+fingerprint list gets the games list features from its own PDB without being
+allowed first; the live check of a looked-up layout against the running
+player is unchanged. The 10.9.0 editor edition aligns without a trial and
+still has no games list features. Saved Skip choices for a 10.8.1 or 10.9.0
+executable no longer apply. The settings window says "Supported" for state 1
+and "Newer VPX release" for states 2 to 4. align.c is unchanged: it already
+accepts OpenXR application versions 0x1081 and 0x1090 without a trial.
+
+Test-Compatibility was rewritten for the rule and passes with the RC
+standalone and Beta 2 editor folders, and again with the Beta 2 standalone
+folder: unlisted 10.8.1.6935 and 10.9.0.1 stand-ins and a changed copy of
+each verified player are state 1, an old skip is ignored, 10.8.2.1 and
+10.9.1.1 stand-ins still ask, a changed RC or Beta 2 copy resolves its layout
+from the PDB with no saved choice. Build is clean (exe reports 1.13.7.0).
+Build-Test -TestOnly, Test-Preferences (67), Test-Tables (RC and 10.8
+folders), Test-Return, eleven Test-Auto configurations and LayoutTest (RC and
+Beta 2 PDBs, cache) pass, each suite in its own PowerShell process.
+MotionTest and WheelInputTest were not rerun (Motion.h and WheelInput.h are
+unchanged). Test-Scale was not run. Test-Preferences needs a short
+-TestDirectory: under a long one its nested backup paths pass 260 characters
+and it stops with PathTooLongException. Not installed or run in VPX, and no
+real VPX build outside the fingerprint list was tried. The guide's
+screenshots still show "Verified".
+
 1.13.6, December 21, 2026
 
 VPX 10.9.0 RC (v10.9.0-7447-53174468b). 1.13.5 unchanged already offered the

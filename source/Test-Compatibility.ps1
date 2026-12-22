@@ -93,7 +93,7 @@ foreach($player in @($real,'C:\vPinball\VisualPinball\VPinballX_BGFX64.exe')){
     if($check.Invoke($null,@($copy,1)) -ne 1){throw 'Verified build lost saved allow'}
     $stream=[IO.File]::Open($copy,'Append')
     try{$stream.WriteByte(0)}finally{$stream.Dispose()}
-    if($check.Invoke($null,@($copy,0)) -ne 2){throw 'Changed fingerprint not detected'}
+    if($check.Invoke($null,@($copy,0)) -ne 1){throw 'Changed copy of a known release asked for approval'}
     "PASS verified executable, saved choices and changed copy: $player"
 }
 HostBuild '10,8,0,2051' 'Visual Pinball BGFX'
@@ -107,11 +107,19 @@ try{$select.Invoke($null,@("$dir/settings"))}catch{$failed=$true}
 $chosen=$app.GetMethod('PlayerFolder',$flags).Invoke($null,@("$dir/settings/automatic-folder.txt","$dir/settings/vpx-folder.txt"))
 if(!$failed -or $chosen -ne $dir){throw 'Invalid selection replaced launch folder'}
 Write-Host 'PASS selected VPX folder survives invalid selection and reload'
+# Any build of a known release (10.8.1, 10.9.0) needs no approval, and an old Skip no longer applies.
+Expect 1
+[IO.File]::WriteAllText("$dir/settings/compat-$((Get-FileHash $exe).Hash).txt",'skip')
+Expect 1
+if($check.Invoke($null,@($exe,1)) -ne 1){throw 'Known 10.8.1 build asked for approval'}
+RunHost sameSeries
+# Another 10.8 release still asks.
+HostBuild '10,8,2,1' 'Visual Pinball BGFX'
 Expect 2
-[IO.File]::WriteAllText("$dir/settings/compat-$((Get-FileHash $exe).Hash).txt",'allow')
+$decision="$dir/settings/compat-$((Get-FileHash $exe).Hash).txt"
+[IO.File]::WriteAllText($decision,'allow')
 Expect 3
 RunHost sameSeries
-$decision="$dir/settings/compat-$((Get-FileHash $exe).Hash).txt"
 [IO.File]::WriteAllText($decision,'skip')
 Expect 4
 RunHost skip
@@ -119,6 +127,13 @@ HostBuild '10,9,0,1' 'Unrelated product'
 Expect 0
 RunHost skip
 HostBuild '10,9,0,1' 'Visual Pinball BGFX'
+Expect 1
+if($check.Invoke($null,@($exe,1)) -ne 1 -or $check.Invoke($null,@($exe,-1)) -ne 109){throw 'Unlisted 10.9.0 build asked for approval'}
+if($check.Invoke($null,@($exe,-2)) -ne 0){throw 'Games list enabled without VPX symbols'}
+RunHost approved
+'PASS unlisted 10.8.1 and 10.9.0 builds: no approval, old skip ignored'
+# A different release (10.9.1) is the only kind that asks.
+HostBuild '10,9,1,1' 'Visual Pinball BGFX'
 Expect 2
 $decision="$dir/settings/compat-$((Get-FileHash $exe).Hash).txt"
 [IO.File]::WriteAllText($decision,'skip')
@@ -134,10 +149,10 @@ RunHost approved
 $stream=[IO.File]::Open($exe,'Append')
 try{$stream.WriteByte(0)}finally{$stream.Dispose()}
 Expect 2
-Write-Output 'PASS older and unrelated hosts, skip, approved trial, native fallback, private launch and changed build reset.'
-# Optional folders of a later official 10.9 package, each with its PDB.
-# Games list support must come from that build's own symbols, only after the
-# owner allows the build, and never for the editor edition.
+Write-Output 'PASS older and unrelated hosts, and a later release: skip, approved trial, native fallback, private launch and changed build reset.'
+# Optional folders of an official 10.9.0 package, each with its PDB.
+# An unlisted 10.9.0 build needs no approval. Its games list support must come
+# from that build's own symbols, and never for the editor edition.
 function Games($player){$check.Invoke($null,@($player,-2))}
 if($Standalone109){
     $folder=(New-Item -ItemType Directory "$dir/standalone").FullName
@@ -149,17 +164,16 @@ if($Standalone109){
         Copy-Item $player $bare
         if($check.Invoke($null,@("$bare\VPinballX_BGFX64.exe",0)) -ne 1 -or (Games "$bare\VPinballX_BGFX64.exe") -ne 1){throw 'Verified standalone rejected'}
         'PASS verified standalone (Beta 2 or RC): no prompt, games list features without its PDB'
-        # One appended byte makes an unverified copy that still matches its PDB.
+        # One appended byte makes an unlisted 10.9.0 copy that still matches its PDB.
         $stream=[IO.File]::Open($player,'Append')
         try{$stream.WriteByte(0)}finally{$stream.Dispose()}
     }
     $hash=(Get-FileHash $player).Hash
     $choice="$dir/settings/compat-$hash.txt"
     $layout="$dir/settings/layout-$hash.txt"
-    if($check.Invoke($null,@($player,0)) -ne 2 -or $check.Invoke($null,@($player,-1)) -ne 109){throw 'Later standalone not offered as a 10.9 trial'}
-    if((Games $player) -ne 0 -or (Test-Path $layout)){throw 'Games list enabled before the build was allowed'}
-    [IO.File]::WriteAllText($choice,'allow')
-    if((Games $player) -ne 1 -or !(Test-Path $layout)){throw 'Allowed standalone did not resolve its layout'}
+    if($check.Invoke($null,@($player,0)) -ne 1 -or $check.Invoke($null,@($player,1)) -ne 1 -or $check.Invoke($null,@($player,-1)) -ne 109){throw 'Unlisted 10.9.0 standalone asked for approval'}
+    if(Test-Path $choice){throw 'A choice was saved for a known release'}
+    if((Games $player) -ne 1 -or !(Test-Path $layout)){throw 'Unlisted 10.9.0 standalone did not resolve its layout'}
     $saved=Get-Content $layout -Raw
     Remove-Item "$folder\VPinballX_BGFX64.pdb"
     if((Games $player) -ne 1 -or (Get-Content $layout -Raw) -ne $saved){throw 'Saved layout not reused'}
@@ -167,14 +181,13 @@ if($Standalone109){
     if((Games $player) -ne 0 -or (Test-Path $layout)){throw 'Games list enabled without symbols or a saved layout'}
     [IO.File]::WriteAllText($layout,$saved)
     [IO.File]::WriteAllText($choice,'skip')
-    if((Games $player) -ne 0){throw 'Games list enabled for a skipped build'}
-    "PASS later standalone: trial first, layout from its PDB, saved layout reused, off without symbols or when skipped"
+    if($check.Invoke($null,@($player,0)) -ne 1 -or (Games $player) -ne 1){throw 'An old Skip still applies to a known release'}
+    "PASS unlisted 10.9.0 standalone: no approval, layout from its PDB, saved layout reused, off without symbols, old skip ignored"
 }
 if($Editor109){
     $folder=(New-Item -ItemType Directory "$dir/editor").FullName
     $player="$folder\VPinballX_BGFX64.exe"
     Copy-Item (Join-Path $Editor109 'VPinballX_BGFX64.exe'),(Join-Path $Editor109 'VPinballX_BGFX64.pdb') $folder
-    [IO.File]::WriteAllText("$dir/settings/compat-$((Get-FileHash $player).Hash).txt",'allow')
-    if($check.Invoke($null,@($player,0)) -ne 3 -or (Games $player) -ne 0){throw 'Editor edition must stay a trial without games list features'}
-    'PASS later editor edition: trial only, no games list features'
+    if($check.Invoke($null,@($player,0)) -ne 1 -or (Games $player) -ne 0){throw 'Editor edition must align without approval and without games list features'}
+    'PASS 10.9.0 editor edition: no approval, no games list features'
 }

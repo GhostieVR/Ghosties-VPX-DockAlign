@@ -1,13 +1,13 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.6
+DockAlign 1.13.7
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
 browse to that copy of VPinballX_BGFX64.exe and select Install or refresh.
-The Windows editor edition still requires a trial under Compatibility settings.
+The Windows editor edition aligns tables too, without the games list features.
 
-Standalone Beta 2 (build 7328) and the RC (build 7447) are verified too. Later 10.9 standalone builds start as a trial: allow the build once under Compatibility settings. DockAlign then reads that build's layout from the VPinballX_BGFX64.pdb file shipped beside the player, so the games list cabinet, one-press alignment, height buttons and saving at table close keep working without a DockAlign update. Keep the .pdb file. Without it, or if a build changes too much, those features turn off and table alignment still works. settings/alignment.log says which.
+Standalone Beta 2 (build 7328) and the RC (build 7447) are verified too. Any other 10.9.0 standalone build works without asking. DockAlign reads that build's layout from the VPinballX_BGFX64.pdb file shipped beside the player, so the games list cabinet, one-press alignment, height buttons and saving at table close keep working without a DockAlign update. Keep the .pdb file. Without it, or if a build changes too much, those features turn off and table alignment still works. settings/alignment.log says which. A different VPX release, such as 10.9.1, starts as a trial: allow it once under Compatibility settings.
 
 Refresh each VPX installation you use after updating DockAlign.
 
@@ -306,12 +306,23 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.6
+Updating to 1.13.7
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
-4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. A build later than the RC asks once under Compatibility settings and needs VPinballX_BGFX64.pdb beside it.
+4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.7
+
+DockAlign no longer asks about an untested build for any build of VPX 10.9.0
+or 10.8.1 (from 5436), whatever its build number. It asks only for a
+different VPX release, such as 10.9.1. A 10.9.0 standalone build that
+DockAlign has no built-in table for needs VPinballX_BGFX64.pdb beside the
+player for the VR games list features. The 10.9.0 editor edition aligns
+tables without a trial. A Skip saved earlier for a 10.8.1 or 10.9.0
+executable no longer applies. Automatic alignment and Status now say
+Supported where they said Verified.
 
 New in 1.13.6
 
@@ -430,7 +441,7 @@ Import clears pending position changes. Recenter after importing.
 Previous settings and original affected files are in settings/import-backups.
 See README.md for recovery and the scope of a settings transfer.
 
-For an unverified build, open Automatic alignment, browse to that executable and
+For a different VPX release, such as 10.9.1, open Automatic alignment, browse to that executable and
 choose Compatibility settings. Restart VPX after changing the choice. If
 alignment is skipped, launch VPX directly to play. Older or unrecognized
 builds cannot use alignment. The controls editor remains available.

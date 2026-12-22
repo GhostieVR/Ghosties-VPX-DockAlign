@@ -2,44 +2,81 @@
 
 **Dock your VR controllers, press one button and line up the virtual flippers with your hands.**
 
-I built DockAlign so I could switch Visual Pinball tables without having to line up my cabinet from scratch every time. Once automatic alignment is installed, you can close DockAlign and launch tables from VPX or your usual frontend.
+https://github.com/user-attachments/assets/39827c2d-14f6-4282-96ae-3d9b9f58ce29
 
-**[Download DockAlign for Windows](https://github.com/GhostieVR/Ghosties-VPX-DockAlign/releases/latest)** · [User guide](docs/guide.md) · [Updating](docs/guide.md#updating) · [Troubleshooting](docs/guide.md#troubleshooting)
+I built DockAlign so I could switch Visual Pinball tables in VR without lining up my cabinet from scratch every time. Once automatic alignment is installed, you can close DockAlign and launch tables from VPX or your usual frontend.
 
-![DockAlign main window with VPX selection, setup and cabinet defaults](docs/images/alignment.png)
+**[Download DockAlign for Windows](https://github.com/GhostieVR/Ghosties-VPX-DockAlign/releases/latest)** · [User guide](docs/guide.md) · [What's new](CHANGELOG.md) · [Troubleshooting](docs/guide.md#troubleshooting)
+
+## What it does
+
+### One-press alignment
+
+Put both VR controllers in their holders and tap one button. DockAlign moves the virtual table so its flippers and buttons sit where your real ones are. It works in every table, and each table can keep its own position.
+
+- **Automatic.** A small VPX plugin does the work, so DockAlign does not need to be running while you play.
+- **Per table.** Adjust a table in VR and the position can be saved when you close it. [Table profiles](docs/guide.md#table-profiles)
+- **Fits your cabinet.** Set scale, distance and height once as cabinet defaults. [Fine-tune the fit](docs/guide.md#fine-tune-the-fit)
+
+### A life-size cabinet in the VPX 10.9 games list
+
+On the X-Arcade Arcade2TV-XR, the VR games list shows a model of the cabinet under your hands, with every button labelled.
+
+![The Arcade2TV-XR model in the VR games list, with a label on each button](docs/images/vr-cabinet.png)
+
+- **Buttons light up as you press them**, and the plunger knob follows your hand.
+- **L2** switches the labels between games list actions and your in-game bindings. The labels follow your own VPX mappings.
+- **R7** jumps to a random table.
+- **R8** shows only your favorites. Hold it to add or remove the highlighted table. R8 turns rose with a heart on a favorite.
+- **Comes back in place.** Align the games list once and it returns to the same spot after each table.
+
+[Set up the games list](docs/guide.md#using-the-built-in-vpx-109-games-list) · [Cabinet preview](docs/guide.md#vr-cabinet-preview) · [Games list buttons](docs/guide.md#games-list-buttons-on-the-purple-x-arcade)
+
+### Nudge and plunger that behave on the X-Arcade
+
+- **One slap, one push.** The **X-Arcade Sensor** nudge type removes the wobble that follows a hard hit. Deliberate shaking still gets through for outlane saves.
+- **No tilt from hammering both flippers.** Nudge is held while you do, and returns under a second after you stop.
+- **A plunger you can guide.** Bringing the plunger home by hand no longer launches the ball in VPX 10.9. Letting go launches as usual.
+- **Tuned defaults in one tick.** The setup wizard can apply Ghostie's nudge defaults, and every value stays adjustable.
+
+[Cabinet controls](docs/guide.md#cabinet-controls) · [Tuning nudge and plunger](docs/guide.md#cabinet-tuning)
 
 ## What you need
 
-- Windows x64, working OpenXR and two tracked controllers with fixed holders.
-- VPX BGFX x64. Tested alignment builds are **10.8.1** (5436 and 6935) and **10.9.0 standalone** beta (7267 and 7328) and RC (7447). Later 10.9 standalone builds run as a trial and need the `.pdb` file shipped with VPX. See [VPX setup](docs/guide.md#vpx-setup) for other builds.
-- Any cabinet that holds both controllers in repeatable positions. The original **X-Arcade Arcade2TV-XR** has a built-in layout for purple Pinball/Solo mode.
+- **Windows x64** with working OpenXR and two tracked controllers in fixed holders.
+- **VPX BGFX x64.** See the table below.
+- **A cabinet that holds both controllers in the same place every time.** The **X-Arcade Arcade2TV-XR** has a built-in layout for purple Pinball/Solo mode. Other cabinets use the generic mode with learnable buttons.
+
+| VPX | Builds | What works |
+| --- | --- | --- |
+| 10.9.0 standalone | **7267**, **7328** (Beta 2), **7447** (RC) | Alignment, VR games list cabinet. Favorites on R8 need 7328 or later. |
+| 10.9.0 standalone | Any other build | As above, with the `VPinballX_BGFX64.pdb` that ships with VPX beside the player |
+| 10.8.1 | Any build from **5436** | Table alignment |
+| A different release, such as 10.9.1 | Trial | DockAlign asks once before aligning |
+
+More on builds and editions in [VPX setup](docs/guide.md#vpx-setup).
 
 ## Align your first table
 
-1. Download the DockAlign ZIP attached to the release. Extract it to a permanent folder such as `C:\vPinball\DockAlign`.
+1. Download the ZIP from the [latest release](https://github.com/GhostieVR/Ghosties-VPX-DockAlign/releases/latest). Extract it to a permanent folder such as `C:\vPinball\DockAlign`.
 2. Close VPX, run **DockAlign.exe** and follow the setup wizard. Choose your cabinet and VPX installation. You can keep your existing controls.
 3. Under **Automatic alignment**, select **Install or refresh** for each VPX installation you use.
-4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Immediately tap the **left VR thumbstick** or **L5** on the XR preset. Keep the controllers still until alignment locks.
+4. Open a table in VR. Once it appears, close any menus, wake both controllers and dock them. Tap the **left VR thumbstick**, or **L5** on the X-Arcade preset. Keep the controllers still until alignment locks.
 
-## Games list shortcuts
+![DockAlign's main window](docs/images/alignment.png)
 
-On the purple X-Arcade, press **L2** to see your in-game bindings on the VR model. Press it again for menu labels. Random appears only on the menu legend. **R7** highlights a different random table from the visible list. Press Play when ready. Keep these inputs unassigned in VPX. **R8** switches the list to your favorites and back. Hold it to add or remove the highlighted table. R8 keeps its table binding. R3 and R6 have no DockAlign shortcuts.
+On **Quest with Virtual Desktop**, a room-scale boundary with Stage tracking keeps the games list in place between tables. [Quest and Virtual Desktop](docs/guide.md#quest-and-virtual-desktop)
 
-The model buttons move with your hands. DockAlign also keeps the last aligned dock through tracking notices when the games list reopens. Refresh the plugin after updating.
+## Updating
 
-## Returning to the games list
+1. Close VPX and DockAlign.
+2. Copy the contents of the new DockAlign folder over your existing one. **Keep your `settings` folder.**
+3. Open **Automatic alignment → Install or refresh** for each VPX installation. New features do nothing until the plugin is refreshed.
 
-Align the VR games list once, then launch tables from it. When you come back, DockAlign restores the wheel and X-Arcade model from the last wheel alignment, even if VPX restarts OpenXR. This uses one-press alignment in the same standalone 7267, 7328 or 7447 player. Align again after restarting VPX, resetting tracking or moving the cabinet. With LOCAL tracking, dock both controllers on return. Each table still has its own alignment.
+See [What's new](CHANGELOG.md) for each release and [Updating](docs/guide.md#updating) for details.
 
-## Cabinet preview and table positions
+## Help and more
 
-The VPX 10.9 VR games list shows a **life-size Arcade2TV-XR with labeled buttons** by default for the X-Arcade profile. Align the wheel to match the physical controller. On standalone build 7267, 7328 or 7447, **Auto-save position → Current table only** saves adjustments when you return to the games list, so you can play several tables without quitting VPX.
-
-[See the cabinet preview](docs/guide.md#vr-cabinet-preview) · [Set up the games list](docs/guide.md#using-the-built-in-vpx-109-games-list)
-
-## Make it fit your cabinet
-
-- [Fine-tune alignment](docs/guide.md#fine-tune-the-fit) or [save a position for one table](docs/guide.md#table-profiles)
-- [Map controls](docs/guide.md#cabinet-controls) and [tune nudging and plunger travel](docs/guide.md#cabinet-tuning)
-- [Check status and backups](docs/guide.md#status-and-backups) or [report an issue](docs/guide.md#reporting-an-issue)
+- [User guide](docs/guide.md) · [Troubleshooting](docs/guide.md#troubleshooting) · [Report an issue](docs/guide.md#reporting-an-issue)
+- [Status and backups](docs/guide.md#status-and-backups) · [Settings, backups and removal](docs/guide.md#settings-backups-and-removal)
 - [Build from source](docs/guide.md#building-from-source) · [Verification notes](source/Verification.txt)

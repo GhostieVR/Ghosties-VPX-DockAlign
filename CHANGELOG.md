@@ -4,6 +4,18 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.7
+
+**DockAlign no longer asks about every new VPX build.** Any build of VPX 10.9.0 or 10.8.1 (from 5436) aligns without the "Untested VPX build" question, whatever its build number. DockAlign asks only for a different VPX release, such as 10.9.1.
+
+On a 10.9.0 standalone build other than 7267, 7328 or 7447, the VR games list features need the `VPinballX_BGFX64.pdb` file that ships beside the player. Without it, table alignment still works. The 10.9.0 editor edition aligns tables without a trial. A Skip saved earlier for a 10.8.1 or 10.9.0 executable no longer applies. **Automatic alignment** and **Status** now say **Supported** where they said Verified.
+
+## 1.13.6
+
+**VPX 10.9.0 RC (build 7447) is verified.** The standalone player no longer asks about an untested build, and the VR games list features work without its `.pdb` file. Browse to the new `VPinballX_BGFX64.exe` under **Automatic alignment** and choose **Install or refresh**.
+
+**Ghostie's nudge defaults now set the simulated tilt threshold to 2.85°** (was 2.75°), so the game is a little harder to tilt. Updating keeps your saved angle. To take the new value, run the setup wizard and apply Ghostie's nudge defaults, or open **Controls and nudge → Tune nudge** and check **Set tilt threshold (degrees)**.
+
 ## 1.13.5
 
 **Favorites on the X-Arcade (VPX 10.9 Beta 2 and later).** On the VR games list, press **R8** to show only your favorites and again to go back. Hold R8 for about half a second to add the highlighted table to your favorites, or to remove it. VPX confirms with a notice and a quiet two-note sound. R8 on the VR model turns rose with a heart while the highlighted table is a favorite. R8 keeps its table binding.

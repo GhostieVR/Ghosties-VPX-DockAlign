@@ -29,7 +29,7 @@
 - Two tracked VR controllers and fixed holders on the cabinet.
 - Alignment works with other cabinets that can hold the two controllers in a repeatable position. For the included control layout, the original **X-Arcade Arcade2TV-XR** connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
 
-Verified executables allow alignment automatically. Other eligible builds require approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
+Any build of VPX 10.8.1 (from 5436) or 10.9.0 allows alignment automatically. A different VPX release, such as 10.9.1, asks for approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
 ## Updating
 
@@ -50,9 +50,9 @@ On your first table after updating, wait until the table is visible in VR. Wake 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
 browse to that copy of VPinballX_BGFX64.exe and select Install or refresh.
-The Windows editor edition still requires a trial under Compatibility settings.
+The Windows editor edition aligns tables too, without the games list features.
 
-Standalone Beta 2 (build 7328) and the RC (build 7447) are verified too. Later 10.9 standalone builds start as a trial: allow the build once under Compatibility settings. DockAlign then reads that build's layout from the VPinballX_BGFX64.pdb file shipped beside the player, so the games list cabinet, one-press alignment, height buttons and saving at table close keep working without a DockAlign update. Keep the .pdb file. Without it, or if a build changes too much, those features turn off and table alignment still works. settings/alignment.log says which.
+Standalone Beta 2 (build 7328) and the RC (build 7447) are verified too. Any other 10.9.0 standalone build works without asking. DockAlign reads that build's layout from the VPinballX_BGFX64.pdb file shipped beside the player, so the games list cabinet, one-press alignment, height buttons and saving at table close keep working without a DockAlign update. Keep the .pdb file. Without it, or if a build changes too much, those features turn off and table alignment still works. settings/alignment.log says which. A different VPX release, such as 10.9.1, starts as a trial: allow it once under Compatibility settings.
 
 Refresh each VPX installation you use after updating DockAlign.
 
@@ -99,7 +99,7 @@ Step 4 asks whether to save position adjustments automatically. Off keeps manual
 
 The setup wizard shows when to install the automatic alignment plugin. If your controls work, skip the button setup. Finish returns you to the main window. Launch a table as usual and wait until you see it in VR before docking both controllers and pressing alignment.
 
-The tested builds of 5436 and 6935 appear as **Verified**. An amber warning means the installed plugin needs an update. Close VPX and choose **Automatic alignment → Install or refresh**.
+VPX 10.8.1 and 10.9.0 builds appear as **Supported**. An amber warning means the installed plugin needs an update. Close VPX and choose **Automatic alignment → Install or refresh**.
 
 VPX 10.8.1 build 6935 saves room coordinates. DockAlign now records the starting room height at alignment and uses the change when you exit. Build 5436 keeps its original position format. After upgrading, start a table, wake and dock both controllers, then press alignment before using your height buttons. Exit without aligning again. Older captures lack the starting room height.
 
@@ -609,7 +609,7 @@ These are service buttons. Inside a menu they can change the selected setting. O
 
 Check **Automatic alignment** and `settings/alignment.log`. If you moved DockAlign or the VPX update removed its plugin, choose **Install or refresh** again.
 
-DockAlign recognizes the tested 5436 and 6935 executables by file fingerprint. Verified copies ignore older per-build Skip choices. **Disable** still turns off automatic alignment across the shared VPX profile. For an unverified copy, open **Automatic alignment → Compatibility settings** to allow or skip a trial. DockAlign remembers your choice for that exact executable. If tracking behaves incorrectly, disable the trial and return to a working build.
+Any build of VPX 10.8.1 (from 5436) or 10.9.0 is supported without asking, and ignores older per-build Skip choices. **Disable** still turns off automatic alignment across the shared VPX profile. For a different VPX release, such as 10.9.1, open **Automatic alignment → Compatibility settings** to allow or skip a trial. DockAlign remembers your choice for that exact executable. If tracking behaves incorrectly, disable the trial and return to a working build.
 
 </details>
 

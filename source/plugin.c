@@ -21,7 +21,9 @@
 #define N 32768
 static wchar_t path[N], home[N], old[N], value[N], profile[N], logFile[N];
 // One decision path for the settings window, private launch and automatic plugin.
-// 0 incompatible, 1 verified, 2 undecided, 3 allowed, 4 skipped.
+// 0 incompatible, 1 verified or a known release, 2 undecided, 3 allowed, 4 skipped.
+// Any build of a release DockAlign already knows (10.8.1 from 5436, 10.9.0) is
+// state 1 whatever its build number. Only another release (10.9.1, 10.10.0) asks.
 // ask -1 returns the profile family (108 or 109) instead.
 // ask -2 returns 1 when the games list features can run on this executable.
 static bool fingerprint(const wchar_t *path,char hex[65]) {
@@ -98,8 +100,10 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
         ms=MAKELONG(9,10);
         ls=MAKELONG(rc?7447:beta2?7328:7267,0);
     }else if(!verified && !candidate(exe,&ms,&ls))return 0;
+    // Major.minor.patch of a known release. The build number is not compared.
+    bool known=(ms==MAKELONG(8,10) && HIWORD(ls)==1) || (ms==MAKELONG(9,10) && HIWORD(ls)==0);
     if(ask==-1)return ms==MAKELONG(9,10)?109:108;
-    if(ask!=-2 && (verified || standalone))return 1;
+    if(ask!=-2 && (verified || standalone || known))return 1;
     static wchar_t file[N];
     wchar_t message[768];
     if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings\\compat-%hs.txt",root,hex)))return 0;
@@ -109,12 +113,13 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     int state=!strcmp(decision,"allow")?3:!strcmp(decision,"skip")?4:2;
     if(ask==-2){
         // Games list features: a verified standalone player (7267, 7328, 7447), or any other
-        // 10.9 standalone player the owner allowed whose own PDB supplies the layout.
+        // 10.9 standalone player whose own PDB supplies the layout. Another 10.9.0 build
+        // needs no approval. A later release needs the owner to have allowed it.
         if(standalone)return 1;
 #ifdef DOCKALIGN_TEST_ROOM
         return 0;
 #else
-        if(verified || state!=3 || ms!=MAKELONG(9,10) || editorEdition(exe))return 0;
+        if(verified || (state!=3 && !known) || ms!=MAKELONG(9,10) || editorEdition(exe))return 0;
         Layout found;
         char why[256];
         if(FAILED(StringCchPrintfW(file,N,L"%ls\\settings",root)))return 0;
@@ -122,7 +127,7 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
 #endif
     }
     if(!ask || (ask==1 && state!=2))return state;
-    StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u has not been verified with Ghostie's DockAlign.\n\n"
+    StringCchPrintfW(message,768,L"VPX BGFX %u.%u.%u.%u is a newer VPX release than Ghostie's DockAlign was tested with.\n\n"
         L"Try VR alignment with this build? Tracking or table placement may be wrong if VPX changed its controller handling.\n\n"
         L"Yes enables a trial. No skips alignment. DockAlign remembers your choice for this executable only. "
         L"Change it under Automatic alignment > Compatibility settings. Cancel keeps your previous choice.",

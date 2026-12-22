@@ -18,8 +18,8 @@ sealed partial class DockAlign {
     delegate int CheckBuild(string exe,string root,int ask);
     // Standalone has no version resource. Use the same fingerprints as the plugin.
     const int QueryProfileFamily=-1;
-    // 1 when the games list features can run: a verified standalone (7267, 7328, 7447), or an allowed
-    // later 10.9 standalone player whose own PDB supplies the layout.
+    // 1 when the games list features can run: a verified standalone (7267, 7328, 7447), or another
+    // 10.9 standalone player whose own PDB supplies the layout (a release after 10.9.0 must be allowed first).
     const int QueryGamesList=-2;
     static int Compatibility(string exe,int ask){
         exe=Path.GetFullPath(exe);
@@ -35,15 +35,15 @@ sealed partial class DockAlign {
     }
     static string BuildLabel(int state){
         switch(state){
-            case 1:return "Verified";
-            case 2:case 3:case 4:return "Unverified";
+            case 1:return "Supported";
+            case 2:case 3:case 4:return "Newer VPX release";
             default:return "Unsupported or missing";
         }
     }
     static int RequireBuild(string exe){
         int state=Compatibility(exe,0);
         if(state==2)state=Compatibility(exe,1);
-        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, a supported 10.8.1 build or a 10.9.0 beta. You can still launch VPX directly.");
+        if(state==0)throw new Exception("Alignment needs VPinballX_BGFX64.exe, Windows x64, version 10.8.1 build 5436 or later. You can still launch VPX directly.");
         if(state!=1 && state!=3)throw new Exception("Alignment is off for this build. Open VPX directly to play, or select this executable under Automatic alignment and choose Compatibility settings.");
         return state;
     }
@@ -113,7 +113,7 @@ sealed partial class DockAlign {
     }
     static string PluginStatus(string folder,int state){
         if(state==0)return "Choose VPinballX_BGFX64.exe from VPX BGFX for Windows x64, version 10.8.1 build 5436 or later.";
-        if(state!=1 && state!=3)return "Open Compatibility settings to allow alignment for this unverified build.";
+        if(state!=1 && state!=3)return "Open Compatibility settings to allow alignment for this newer VPX release.";
         string target=Path.Combine(folder,"plugins","DockAlign");
         if(File.Exists(Path.Combine(target,"DockAlignPlugin.dll")) && !PluginCurrent(folder))return PluginUpdate;
         if(!LinkedTo(folder))return "Automatic alignment is off. Close VPX and select Install or refresh to enable it.";
