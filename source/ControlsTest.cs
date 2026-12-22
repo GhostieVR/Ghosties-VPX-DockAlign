@@ -559,10 +559,10 @@ class ControlsTest {
             Console.WriteLine("PASS nudge help, spinner coverage and per-axis calculations.");
             var result=editorType.GetMethod("Result").Invoke(dialog,null);
             string restored=(string)applyTune.Invoke(result,new object[]{direct,id});
-            Check(restored.Contains("PlumbThresholdAngle = 2.75") && restored.Contains("SimulatedPlumb = 1"),"preset tilt");
+            Check(restored.Contains("PlumbThresholdAngle = 2.85") && restored.Contains("SimulatedPlumb = 1"),"preset tilt");
             ((CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog)).Checked=false;
             var unchanged=editorType.GetMethod("Result").Invoke(dialog,null);
-            string customTilt=restored.Replace("PlumbThresholdAngle = 2.75","PlumbThresholdAngle = 3.35");
+            string customTilt=restored.Replace("PlumbThresholdAngle = 2.85","PlumbThresholdAngle = 3.35");
             Check(((string)applyTune.Invoke(unchanged,new object[]{customTilt,id})).Contains("PlumbThresholdAngle = 3.35"),"preserve existing tilt");
             var preset=tune.GetMethod("Load").Invoke(null,new object[]{restored,id});
             Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{18,18}) &&

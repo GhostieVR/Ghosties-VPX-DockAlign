@@ -51,6 +51,18 @@ static const Layout layout7328={
     0xe8,0x100,
     0x38,0x3c,0x171,0x172,0x1d4,0x1f0,0x488,0x511,
     FAVORITES_7328};
+#define STANDALONE_7447_HASH "9ADD5C9B04F4A8B96368CE9A94066997072E3E97749A611DF501BF4E4E72256B"
+// Standalone 10.9.0 RC, build 7447 (v10.9.0-7447-53174468b). Read from its PDB
+// by resolveLayout, confirmed against the running player and played by the owner.
+static const Layout layout7447={
+    0x192ab78,0x698de0,0x2c7a10,0x2c7a40,
+    0x52050,0x520d0,0x52180,
+    0x22f8,
+    0x0,0x1f8,0x2fc,
+    0x90,0x150,0x154,0x168,
+    0xe8,0x100,
+    0x38,0x3c,0x171,0x172,0x1d4,0x1f0,0x488,0x511,
+    0x192b8b0,0x19326f4,0x2596a0,0x0,0x110,0x1c,0x210,0x0,0x250,0x20};
 // Standalone 10.9.0 build 7267, verified by hand against its PDB and in play.
 // Its favorites items were never looked up, so R8 stays off there.
 static const Layout layout7267={
@@ -340,6 +352,7 @@ __attribute__((unused)) static int layoutFor(const wchar_t *exe,const char *hash
     why[0]=0;
     if(!strcmp(hash,ROOM_LAYOUT_7267_HASH)){*layout=layout7267;return 1;}
     if(!strcmp(hash,STANDALONE_7328_HASH)){*layout=layout7328;return 1;}
+    if(!strcmp(hash,STANDALONE_7447_HASH)){*layout=layout7447;return 1;}
     bool named=settings && SUCCEEDED(StringCchPrintfW(file,32768,L"%ls\\layout-%hs.txt",settings,hash));
     if(named && readLayoutFile(file,layout))return 2;
     if(!resolveLayout(exe,layout,why,whyLen))return 0;

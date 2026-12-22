@@ -90,13 +90,13 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
         !strcmp(hex,"11CE7185CADC2048940E5FE1AB0E5FAEF3D86ED1E29A7E9598D066A8F7BAEDD4");
     DWORD ms=0,ls=0;
     // Both official 7267 packages (standalone lacks Windows version resources)
-    // and the standalone Beta 2 player, build 7328.
-    bool beta2=!strcmp(hex,STANDALONE_7328_HASH);
-    bool standalone=!strcmp(hex,STANDALONE_7267_HASH) || beta2;
+    // and the standalone Beta 2 (7328) and RC (7447) players.
+    bool beta2=!strcmp(hex,STANDALONE_7328_HASH),rc=!strcmp(hex,STANDALONE_7447_HASH);
+    bool standalone=!strcmp(hex,STANDALONE_7267_HASH) || beta2 || rc;
     if(standalone ||
        !strcmp(hex,"A7D39992FBE8230CAFE84C4F841547973CA5F5730220A3755FAB3B2BB9916309")){
         ms=MAKELONG(9,10);
-        ls=MAKELONG(beta2?7328:7267,0);
+        ls=MAKELONG(rc?7447:beta2?7328:7267,0);
     }else if(!verified && !candidate(exe,&ms,&ls))return 0;
     if(ask==-1)return ms==MAKELONG(9,10)?109:108;
     if(ask!=-2 && (verified || standalone))return 1;
@@ -108,7 +108,7 @@ __declspec(dllexport) int DockAlignCheckBuild(const wchar_t *exe,const wchar_t *
     if(f){fread(decision,1,sizeof(decision)-1,f);fclose(f);}
     int state=!strcmp(decision,"allow")?3:!strcmp(decision,"skip")?4:2;
     if(ask==-2){
-        // Games list features: a verified standalone player (7267, 7328), or any later
+        // Games list features: a verified standalone player (7267, 7328, 7447), or any other
         // 10.9 standalone player the owner allowed whose own PDB supplies the layout.
         if(standalone)return 1;
 #ifdef DOCKALIGN_TEST_ROOM

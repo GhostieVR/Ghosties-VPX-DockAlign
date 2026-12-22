@@ -20,7 +20,7 @@ sealed partial class DockAlign {
         {"Custom1","Custom 1"},{"Custom2","Custom 2"},{"Custom3","Custom 3"},{"Custom4","Custom 4"},
         {"LeftStagedFlipper","L staged flip"},{"RightStagedFlipper","R staged flip"},{"UILeft","Menu left"},{"UIRight","Menu right"},{"UIUp","Menu up"},{"UIDown","Menu down"},
         {"GenTournament","Tournament"},{"DebugBalls","Debug balls"},{"Debugger","Debugger"},
-        // VPX 10.9 (7267, 7328) has these four in place of UILeft, UIRight, UIUp and UIDown.
+        // VPX 10.9 (7267, 7328, 7447) has these four in place of UILeft, UIRight, UIUp and UIDown.
         // They move through the games list and menus, so a button sharing one acts twice.
         {"UIPrev","List / menu previous"},{"UINext","List / menu next"},{"UIDecrease","Menu decrease"},{"UIIncrease","Menu increase"}
     };

@@ -910,11 +910,11 @@ sealed partial class DockAlign {
                 const string tiltHelp="VPX tilts when the simulated bob swings far enough to touch the ring.\n"+
                     "Lower the angle if hard nudges rarely register. Raise it if light taps give warnings.\n"+
                     "Try 0.25 degrees at a time on the same table. Each table handles warnings differently.\n\n"+
-                    "Standalone 7267 starts at 4 degrees. Ghostie's preset uses 2.75.\n"+
+                    "Standalone 7267 starts at 4 degrees. Ghostie's preset uses 2.85.\n"+
                     "Changing just this angle keeps your nudge strength and Anti-Jiggy settings.";
                 Help("Check to enable simulated tilt and write this angle when you choose Save nudge.\n"+
                     "Leave clear to keep the existing VPX tilt settings. Clearing it does not turn tilt off.\n"+
-                    "If VPX has no saved angle, the field suggests 2.75.\n\n"+tiltHelp,setPlumb);
+                    "If VPX has no saved angle, the field suggests 2.85.\n\n"+tiltHelp,setPlumb);
                 Help(tiltHelp,plumb);
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());

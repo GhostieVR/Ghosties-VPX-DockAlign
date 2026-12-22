@@ -143,12 +143,12 @@ if($Standalone109){
     $folder=(New-Item -ItemType Directory "$dir/standalone").FullName
     $player="$folder\VPinballX_BGFX64.exe"
     Copy-Item (Join-Path $Standalone109 'VPinballX_BGFX64.exe'),(Join-Path $Standalone109 'VPinballX_BGFX64.pdb') $folder
-    if((Get-FileHash $player).Hash -eq 'EEB68B1D3EE965D2D81BCA545597D1F8DC2E27E6149E9453710872E55508A157'){
-        # Verified Beta 2 (7328): no prompt, and its built-in layout needs no PDB.
+    if((Get-FileHash $player).Hash -in 'EEB68B1D3EE965D2D81BCA545597D1F8DC2E27E6149E9453710872E55508A157','9ADD5C9B04F4A8B96368CE9A94066997072E3E97749A611DF501BF4E4E72256B'){
+        # Verified Beta 2 (7328) or RC (7447): no prompt, and its built-in layout needs no PDB.
         $bare=(New-Item -ItemType Directory "$dir/beta2").FullName
         Copy-Item $player $bare
-        if($check.Invoke($null,@("$bare\VPinballX_BGFX64.exe",0)) -ne 1 -or (Games "$bare\VPinballX_BGFX64.exe") -ne 1){throw 'Verified Beta 2 standalone rejected'}
-        'PASS verified Beta 2 standalone: no prompt, games list features without its PDB'
+        if($check.Invoke($null,@("$bare\VPinballX_BGFX64.exe",0)) -ne 1 -or (Games "$bare\VPinballX_BGFX64.exe") -ne 1){throw 'Verified standalone rejected'}
+        'PASS verified standalone (Beta 2 or RC): no prompt, games list features without its PDB'
         # One appended byte makes an unverified copy that still matches its PDB.
         $stream=[IO.File]::Open($player,'Append')
         try{$stream.WriteByte(0)}finally{$stream.Dispose()}

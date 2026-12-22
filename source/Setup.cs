@@ -185,7 +185,7 @@ sealed partial class DockAlign {
                                 "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
                             var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
                             const string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
-                                "It enables simulated tilt at 2.75 degrees. Lower angles make it easier to tilt.\n"+
+                                "It enables simulated tilt at 2.85 degrees. Lower angles make it easier to tilt.\n"+
                                 "Standalone 7267 starts at 4 degrees. Your buttons, plunger and table overrides stay as saved.\n\n"+
                                 "Already happy with your nudges? Clear this box. To change tilt alone, open\n"+
                                 "Controls and nudge, choose Tune nudge and check Set tilt threshold.";

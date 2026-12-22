@@ -47,7 +47,7 @@ class TableUi {
                         var saved=generic?null:(ComboBox)d.Controls["WizardNudgeDevice"];
                         Check(generic?box==null:box!=null && box.Checked==(saved.Items.Count>0) && (saved.Items.Count==0 || saved.SelectedIndex==0),
                             "XR only; preset starts checked on the newest saved controller, clear with none saved");
-                        if(!generic)Check(box.AccessibleDescription.Contains("2.75") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
+                        if(!generic)Check(box.AccessibleDescription.Contains("2.85") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
                         if(!generic && !preset){
                             var list=(ComboBox)d.Controls["WizardNudgeDevice"];
                             if(list.Items.Count==0){
@@ -317,7 +317,7 @@ class TableUi {
                 int current=mode.SelectedIndex;
                 WizardSave(current,current,false,true);
                 string saved=File.ReadAllText(ini);
-                Check(saved.Contains("PlumbThresholdAngle = 2.75") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 2.75 degrees");
+                Check(saved.Contains("PlumbThresholdAngle = 2.85") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 2.85 degrees");
                 Check(saved.Contains("Mapping.Nudge0.Type = 2") && saved.Contains("Mapping.Nudge0.CabWeight = 113") &&
                       File.ReadAllText("settings/x-arcade-nudge.txt").Trim()=="50","wizard preset selects X-Arcade Sensor at 50% settle");
                 Check(saved.Contains(id+";512;A;0.180000") && saved.Contains("Key;34") && saved.Contains("existing") &&

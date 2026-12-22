@@ -29,7 +29,7 @@ sealed partial class DockAlign {
         "quick second tap feels weak. Zero here or in suppression disables both.";
     // One preset for the wizard and Tune nudge. Keep plunger fields intact.
     static NudgeTune GhostieAxes(){
-        return new NudgeTune{Settle=50,Mode=2,PlumbAngle=2.75m,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
+        return new NudgeTune{Settle=50,Mode=2,PlumbAngle=2.85m,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
     }
     static MotionSettings GhostieFilters(MotionSettings motion){
         motion.Smooth=60;motion.Suppression=60;motion.Recovery=200;

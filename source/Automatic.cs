@@ -18,7 +18,7 @@ sealed partial class DockAlign {
     delegate int CheckBuild(string exe,string root,int ask);
     // Standalone has no version resource. Use the same fingerprints as the plugin.
     const int QueryProfileFamily=-1;
-    // 1 when the games list features can run: a verified standalone (7267, 7328), or an allowed
+    // 1 when the games list features can run: a verified standalone (7267, 7328, 7447), or an allowed
     // later 10.9 standalone player whose own PDB supplies the layout.
     const int QueryGamesList=-2;
     static int Compatibility(string exe,int ask){

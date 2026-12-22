@@ -1,3 +1,46 @@
+1.13.6, December 21, 2026
+
+VPX 10.9.0 RC (v10.9.0-7447-53174468b). 1.13.5 unchanged already offered the
+standalone player as a trial and read all 35 layout items from its PDB;
+g_pplayer, the three called functions, LiveUI::m_frontendUI,
+FrontendUI::m_selected and the three favorites addresses moved since Beta 2.
+The real RC player, run from a private copy on the desktop with the 1.13.5
+plugin and no headset, logged "Games list layout confirmed against the
+running VPX." Its SDL364.dll equals Beta 2's byte for byte, and the message
+names (GetAPI:1, OnGameStart:1, OnPrepareFrame:1, OnGameEnd:1) and the four
+10.9 list actions are present. The owner then played 1.13.5 on the RC in a
+headset on December 21 and reported that it worked. No per-feature results
+were recorded. The RC standalone hash is now on the verified list with a
+built-in table (layout7447) equal to its PDB lookup, so it shows no trial
+prompt and needs no PDB. The RC editor edition was not downloaded or tried.
+Its openxr_loader64.dll differs from Beta 2's; not looked into.
+
+Ghostie's nudge preset sets the simulated tilt threshold to 2.85 degrees
+(was 2.75), at the owner's request (Tuning.cs GhostieAxes; the wizard and
+Tune nudge help, Start here.txt and docs/guide.md follow). Saved settings are
+not changed by updating. A controller on the old preset at 2.75 no longer
+counts as "already on the preset" (Setup.cs compares the angle), so the
+wizard's Apply Ghostie's nudge defaults box starts checked for it again.
+
+LayoutTest: the RC PDB equals the built-in 7447 table, Beta 2's equals 7328,
+and --cache covers all three tables. Test-Compatibility passes with the RC
+folder (verified: no prompt, list features without its PDB; a changed copy is
+a trial again) and with the Beta 2 standalone and editor folders. Build-Test
+-TestOnly (ControlsTest with the 2.85 preset), Test-Preferences (67),
+Test-Tables (RC and 10.8 folders, "wizard sets simulated tilt at 2.85
+degrees"), Test-Return, eleven Test-Auto configurations, WheelInputTest (RC
+SDL) and MotionTest (RC SDL and 10.8 SDL) pass. Test-Scale was not run. This
+build has not been installed or run in VPX; the 2.85 angle has not been
+played.
+
+Run each Test-*.ps1 in its own PowerShell process. They load DockAlign.exe by
+reflection, and a second suite in one process gets the first suite's copy and
+folders: Test-Compatibility then stops at "Expected build state 3, got 2",
+Test-Return at "Unexpected return for delayed", and a settings folder naming
+a test stand-in is left beside the package's DockAlign.exe, after which
+Build-Test shows a real "Untested VPX build" prompt. All three happened while
+checking this version and none is a fault in DockAlign.
+
 1.13.5, December 19, 2026
 
 Favorites on R8 (Layout.h, WheelInput.h, plugin.c, cabinet_xr.c). VPX 10.9

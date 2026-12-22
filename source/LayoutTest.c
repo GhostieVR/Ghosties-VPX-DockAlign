@@ -1,7 +1,7 @@
 // Checks the PDB lookup in Layout.h against real VPX packages.
 // Build as a console program with the same compiler as plugin.c:
 //   gcc -Wall LayoutTest.c -o LayoutTest.exe
-// LayoutTest <VPinballX_BGFX64.exe> [7267|7328]  print the layout read from the
+// LayoutTest <VPinballX_BGFX64.exe> [7267|7328|7447]  print the layout read from the
 //                                            PDB beside it. With a build number,
 //                                            require that build's built-in table.
 // LayoutTest --cache <folder>                round trip and reject damaged files.
@@ -31,6 +31,8 @@ int wmain(int argc,wchar_t **argv){
            memcmp(&other,&layout7267,sizeof other))return fail("built-in 7267 layout");
         if(layoutFor(L"C:\\missing\\VPinballX_BGFX64.exe",STANDALONE_7328_HASH,NULL,&other,why,sizeof why)!=1 ||
            memcmp(&other,&layout7328,sizeof other))return fail("built-in 7328 layout");
+        if(layoutFor(L"C:\\missing\\VPinballX_BGFX64.exe",STANDALONE_7447_HASH,NULL,&other,why,sizeof why)!=1 ||
+           memcmp(&other,&layout7447,sizeof other))return fail("built-in 7447 layout");
         if(layoutFor(L"C:\\missing\\VPinballX_BGFX64.exe","NONE",argv[2],&other,why,sizeof why) || !why[0])
             return fail("missing PDB accepted");
         // Damaged, truncated, reordered and older-format files must all be refused.
@@ -56,7 +58,7 @@ int wmain(int argc,wchar_t **argv){
         f=_wfopen(file,L"wb");fwrite(text,1,n,f);fclose(f);
         if(readLayoutFile(file,&other))return fail("renamed key accepted");
         DeleteFileW(file);
-        puts("PASS layout cache round trip, built-in 7267 and 7328 tables and five damaged files refused");
+        puts("PASS layout cache round trip, built-in 7267, 7328 and 7447 tables and five damaged files refused");
         return 0;
     }
     if(argc<2)return fail("usage");
@@ -65,9 +67,9 @@ int wmain(int argc,wchar_t **argv){
     const uint32_t *fields=(const uint32_t*)&layout;
     for(size_t i=0;i<LAYOUT_FIELDS;i++)printf("%-52s %x\n",layoutKeys[i],fields[i]);
     printf("Edition: %s\n",editorEdition(full)?"editor":"standalone");
-    if(argc>2 && (!wcscmp(argv[2],L"7267") || !wcscmp(argv[2],L"7328"))){
-        bool beta2=!wcscmp(argv[2],L"7328");
-        if(memcmp(&layout,beta2?&layout7328:&layout7267,sizeof layout))return fail("PDB lookup differs from the built-in table");
+    if(argc>2 && (!wcscmp(argv[2],L"7267") || !wcscmp(argv[2],L"7328") || !wcscmp(argv[2],L"7447"))){
+        const Layout *builtIn=!wcscmp(argv[2],L"7447")?&layout7447:!wcscmp(argv[2],L"7328")?&layout7328:&layout7267;
+        if(memcmp(&layout,builtIn,sizeof layout))return fail("PDB lookup differs from the built-in table");
         printf("PASS PDB lookup reproduces the built-in %ls table\n",argv[2]);
     }
     return 0;
