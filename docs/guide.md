@@ -232,13 +232,13 @@ change on screen, with a quiet two-note sound (rising for added, falling for
 removed), and updates the list a couple of seconds later. VPX's list has no
 favorite mark of its own, so R8 on the model shows it: while the highlighted
 table is a favorite, R8 turns rose and reads "♥ Favorite". R8 keeps its
-table binding (ROM volume down by default), so it needs no change in VPX. The
+table binding (ROM volume up by default), so it needs no change in VPX. The
 shortcut turns off only if you map R8 to something the games list itself uses,
 such as Start or Launch. It needs VPX 10.9 Beta 2 or later.
-R3 and R6 have no DockAlign shortcuts.
+R3, R5 and R6 have no DockAlign shortcuts.
 
-Leave L2 and R7 unassigned in VPX for these shortcuts. If an older setup
-still has Coin 1 on R7, remove just that assignment and keep TL for Coin 1.
+R7 keeps its table binding too (ROM volume down by default), under the same
+rule as R8. Leave L2 unassigned in VPX for its shortcut.
 The shortcuts require the refreshed DockAlign plugin, a readable 10.9 input
 profile and separate signals for these buttons. Existing bindings take priority.
 The controls editor shows table assignments, so those two can say Unassigned.
@@ -292,6 +292,10 @@ For troubleshooting, put `off` in `settings/dock-bridge.txt` and restart VPX to 
 
 The preview uses a separate stereo layer. Check physical fit, readability,
 menu overlap and frame rate in your headset before relying on it.
+
+The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones.
+
+To check the fit on your own cabinet, put `1` in `settings/cabinet-see-through.txt` and restart VPX. The model drops its deck, body, bezels and speaker grilles and draws each button, stick, the trackball and the speakers as a green outline with a dot at the center. Look at it in passthrough: each real control should sit inside its outline. If they are all off by the same amount, use Cabinet trim. Put `0` in the file, or delete it, and restart VPX for the normal model.
 
 ![Simulated left eye with sample menu bindings](images/vr-cabinet.png)
 
@@ -402,11 +406,11 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 | L8 | VPX tweak menu |
 | R2 | Launch ball |
 | Right stick left / right | Exit game / toggle coin door |
-| R5 / R8 | Coin-door volume up / down on supported ROMs |
+| R7 / R8 | Coin-door volume down / up on supported ROMs |
 | L2 | Show in-game controls on the wheel |
-| R7 | Select a random table on the wheel |
+| R7 on the wheel | Select a random table |
 | R8 on the wheel | Favorites only / hold to add or remove the table |
-| R3, R6 | Unassigned |
+| R3, R5, R6 | Unassigned |
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
 
@@ -598,7 +602,7 @@ VPX's own Xbox 360 controller defaults are probably on the X-Arcade, so Play als
 <details>
 <summary>How do I adjust backglass volume?</summary>
 
-On Williams WPC tables, push the right stick right to open the coin door. Outside the service menu, press R5 to raise ROM volume or R8 to lower it. Push right again to close the door.
+On Williams WPC tables, push the right stick right to open the coin door. Outside the service menu, press R8 to raise ROM volume or R7 to lower it. Push right again to close the door.
 
 These are service buttons. Inside a menu they can change the selected setting. Other ROMs may behave differently. ROM volume can affect music, speech, and effects together. VPX master volume is available separately in the action editor.
 

@@ -71,10 +71,10 @@ sealed partial class DockAlign {
             new Binding("r12","R2 · Right bank, top center",1186,250,"button","258","LaunchBall"),
             new Binding("r13","R3 · Right bank, top right",1304,250,"button",""),
             new Binding("r21","R4 · Right bank, middle left",1068,368,"button",""),
-            new Binding("r22","R5 · Right bank, middle center",1186,368,"button","259","Service3"),
+            new Binding("r22","R5 · Right bank, middle center",1186,368,"button","259"),
             new Binding("r23","R6 · Right bank, middle right",1304,368,"button","9"),
-            new Binding("r31","R7 · Right bank, bottom left",1009,486,"button","256"),
-            new Binding("r32","R8 · Right bank, bottom right",1127,486,"button","257","Service2"),
+            new Binding("r31","R7 · Right bank, bottom left",1009,486,"button","256","Service2"),
+            new Binding("r32","R8 · Right bank, bottom right",1127,486,"button","257","Service3"),
             new Binding("stickL","← · Right stick, push left",851,378,"west",Axis(3,true),"ExitGame"),
             new Binding("stickR","→ · Right stick, push right",969,378,"east",Axis(3,false),"CoinDoor")
         };
@@ -124,8 +124,10 @@ sealed partial class DockAlign {
         Func<string,string[]> signals=a=>Read(text,"Input","Mapping."+a).Split('|').Select(s=>s.Trim())
             .Where(s=>s.StartsWith(id+";")&&!s.Contains("&")).Select(s=>s.Substring(id.Length+1)).ToArray();
         foreach(var r in rows){
-            if(r.Defaults.Length==0)continue;
-            var list=signals(r.Defaults[0]);
+            // Earlier profiles had volume up on R5, down on R8 and nothing on R7.
+            string old=r.Id=="r22"?"Service3":r.Id=="r32"?"Service2":r.Id=="r31"?null:r.Defaults.FirstOrDefault();
+            if(old==null)continue;
+            var list=signals(old);
             string value=list.FirstOrDefault();
             if(r.Id=="r22")value=signals("VolumeUp").FirstOrDefault()??value;
             if(r.Id=="r32")value=signals("VolumeDown").FirstOrDefault()??value;
@@ -149,7 +151,7 @@ sealed partial class DockAlign {
         }
         else if(legacy){
             // Resolve legacy owners before adding newly documented panel inputs.
-            if(model==XR)foreach(var r in rows.Where(r=>r.Defaults.Length==0 && r.Id!="r31"))r.Signal=r.Shared="";
+            if(model==XR)foreach(var r in rows.Where(r=>r.Defaults.Length==0 && r.Id!="r22"))r.Signal=r.Shared="";
             ImportLegacy(text,id,rows);
         }
         else return;

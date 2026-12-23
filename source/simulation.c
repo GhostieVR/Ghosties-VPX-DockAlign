@@ -1040,9 +1040,10 @@ int main(int argc, char **argv) {
             assert(queryLabel("coin",lbl,64) && !wcscmp(lbl,L"Coin 1"));
             assert(queryLabel("start",lbl,64) && !wcscmp(lbl,L"Start"));
             assert(queryLabel("l21",lbl,64) && !wcscmp(lbl,L"Height +"));
-            assert(queryLabel("r32",lbl,64) && !wcscmp(lbl,L"ROM Vol -"));
+            assert(queryLabel("r32",lbl,64) && !wcscmp(lbl,L"ROM Vol +"));
             assert(queryLabel("l12",lbl,64) && wcsstr(lbl,L"Show menu"));
-            assert(queryLabel("r31",lbl,64) && !lbl[0]);
+            // R7 carries ROM volume down in the game and Random on the games list.
+            assert(queryLabel("r31",lbl,64) && !wcscmp(lbl,L"ROM Vol -"));
             SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
             OK(views(sess,&vli,&vs,2,&vc,vv));
             assert(queryLabel("start",lbl,64) && !wcscmp(lbl,L"Actions"));

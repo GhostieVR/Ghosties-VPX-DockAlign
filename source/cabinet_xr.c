@@ -1,4 +1,4 @@
-#define WIN32_LEAN_AND_MEAN
+﻿#define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
 #define XR_USE_GRAPHICS_API_D3D11
 
@@ -20,22 +20,26 @@ static const GUID kIID_ID3D11DeviceContext1 = {0xbb2c6faa, 0xb5fb, 0x4082, {0x8e
 static const GUID kIID_ID3D11Device = {0xdb6f6ddb, 0xac77, 0x4e88, {0x82, 0x53, 0x81, 0x9d, 0xf9, 0xbb, 0xf1, 0x40}};
 
 // Calibrated Arcade2TV-XR dimensions (24.0" wide = 609.6 mm):
-// - Flat rear shelf (211 mm deep), holding speakers and Quest controller docks.
-// - Sloped front control deck (20.0 deg downward slope toward player, ~227 mm
-//   projected depth at center nose, curving slightly back at outer front corners).
+// - Flat rear shelf (225 mm deep), holding speakers and Quest controller docks.
+// - Sloped front control deck (20.0 deg downward slope toward player, ~202 mm
+//   projected depth at center nose, angled back at the outer front corners).
+// Top-view positions (outline, deck controls, speakers, dock pockets) were measured
+// from overhead photos on 23 Dec 2026, to about 1-2 mm. Heights, the slope angle,
+// the side walls and the dock offsets below were not, and are as calibrated before.
 // Coordinate origin for local model points is dock midpoint M = (0, 0, 0):
 // +X = player's right, +U = gravity up, +F = forward toward screen / rear edge.
 #define CAB_HALF_W         0.3048f
 #define CAB_BODY_HALF_W    0.2900f  // lower housing inset ~1.5 cm under overhanging top deck
 #define CAB_SHELF_Y       -0.0115f  // rear shelf top sits ~11.5 mm below Quest grip midpoint
 #define CAB_CREASE_Z      -0.0890f
-#define CAB_REAR_Z         0.1220f
+#define CAB_REAR_Z         0.1360f  // crease + 225 mm measured shelf depth
 #define CAB_SLOPE_COS      0.93969f // cos(20.0 deg)
 #define CAB_SLOPE_SIN      0.34202f // sin(20.0 deg)
-#define CAB_SLOPE_LEN      0.2420f  // center nose length along slope
-#define CAB_SLOPE_SIDE     0.2140f  // outer curved corner length along slope
+#define CAB_SLOPE_LEN      0.2147f  // center nose length along slope (measured)
+#define CAB_SLOPE_SIDE     0.1640f  // outer side length along slope (measured)
 #define CAB_BODY_BOT_Y    -0.1600f
-#define CAB_BASE_FWD_M     0.0185f  // calibrated +0.73" forward shift away from player (+axisF)
+#define CAB_BASE_FWD_M    -0.0015f  // +axisF is away from the player. Was +0.0185 for the old, longer deck;
+                                    // moved 20 mm toward the player from a passthrough fit check, 23 Dec 2026.
 // Three VPX height clicks (1 cm each) above the dock midpoint. Display only:
 // the same lift applies on opening, aligning and returning, and never accumulates.
 #define CAB_BASE_UP_M      0.0300f
@@ -85,32 +89,32 @@ typedef struct {
 
 static const ControlDef kControls[CTRL_COUNT] = {
     // Side flippers (mounted on inset lower side walls under overhanging top deck)
-    {"lf",     L"SL",  L"", KIND_SIDE_LEFT,  -0.292f, -0.128f, -0.052f, 0.080f, -0.058f,  0.000f},
-    {"rf",     L"SR",  L"", KIND_SIDE_RIGHT,  0.292f, -0.128f, -0.052f, 0.080f,  0.058f,  0.000f},
+    {"lf",     L"SL",  L"", KIND_SIDE_LEFT,  -0.292f, -0.094f, -0.082f, 0.080f, -0.058f,  0.000f},
+    {"rf",     L"SR",  L"", KIND_SIDE_RIGHT,  0.292f, -0.094f, -0.082f, 0.080f,  0.058f,  0.000f},
     // Top purple menu/start buttons
-    {"coin",   L"TL",  L"", KIND_TOP_BUTTON, -0.086f,  0.028f,  0.0f,   0.036f,  0.000f,  0.000f},
-    {"start",  L"TR",  L"", KIND_TOP_BUTTON,  0.086f,  0.028f,  0.0f,   0.044f,  0.000f,  0.000f},
-    // Left bank (curved arcade arc + staggered label heights)
-    {"l11",    L"L1",  L"", KIND_TOP_BUTTON, -0.180f,  0.092f,  0.0f,   0.062f, -0.012f,  0.014f},
-    {"l12",    L"L2",  L"", KIND_TOP_BUTTON, -0.140f,  0.082f,  0.0f,   0.030f,  0.000f,  0.010f},
-    {"l13",    L"L3",  L"", KIND_TOP_BUTTON, -0.100f,  0.086f,  0.0f,   0.062f,  0.012f,  0.014f},
-    {"l21",    L"L4",  L"", KIND_TOP_BUTTON, -0.180f,  0.128f,  0.0f,   0.030f, -0.008f,  0.000f},
-    {"l22",    L"L5",  L"", KIND_TOP_BUTTON, -0.140f,  0.118f,  0.0f,   0.050f, -0.024f,  0.000f},
-    {"l23",    L"L6",  L"", KIND_TOP_BUTTON, -0.100f,  0.122f,  0.0f,   0.046f,  0.035f,  0.000f},
-    {"l31",    L"L7",  L"", KIND_TOP_BUTTON, -0.194f,  0.167f,  0.0f,   0.030f, -0.010f, -0.010f},
-    {"l32",    L"L8",  L"", KIND_TOP_BUTTON, -0.154f,  0.160f,  0.0f,   0.048f,  0.008f, -0.012f},
-    // Right bank (curved arcade arc; R3/R6 sit inside right purple bezel)
-    {"r11",    L"R1",  L"", KIND_TOP_BUTTON,  0.182f,  0.092f,  0.0f,   0.064f, -0.010f,  0.014f},
-    {"r12",    L"R2",  L"", KIND_TOP_BUTTON,  0.221f,  0.082f,  0.0f,   0.048f,  0.000f,  0.014f},
-    {"r13",    L"R3",  L"", KIND_TOP_BUTTON,  0.260f,  0.088f,  0.0f,   0.030f,  0.010f,  0.010f},
-    {"r21",    L"R4",  L"", KIND_TOP_BUTTON,  0.182f,  0.128f,  0.0f,   0.030f, -0.006f,  0.000f},
-    {"r22",    L"R5",  L"", KIND_TOP_BUTTON,  0.221f,  0.118f,  0.0f,   0.030f,  0.000f,  0.000f},
-    {"r23",    L"R6",  L"", KIND_TOP_BUTTON,  0.260f,  0.124f,  0.0f,   0.030f,  0.010f,  0.000f},
-    {"r31",    L"R7",  L"", KIND_TOP_BUTTON,  0.170f,  0.167f,  0.0f,   0.030f, -0.006f, -0.012f},
-    {"r32",    L"R8",  L"", KIND_TOP_BUTTON,  0.209f,  0.160f,  0.0f,   0.030f,  0.008f, -0.012f},
+    {"coin",   L"TL",  L"", KIND_TOP_BUTTON,  -0.088f, 0.0315f,  0.0f,   0.036f,  0.000f,  0.000f},
+    {"start",  L"TR",  L"", KIND_TOP_BUTTON,   0.088f, 0.0315f,  0.0f,   0.044f,  0.000f,  0.000f},
+    // Left bank (straight rows 40 mm apart, columns 40 mm apart; measured)
+    {"l11",    L"L1",  L"", KIND_TOP_BUTTON, -0.1730f, 0.0810f,  0.0f,   0.062f, -0.012f,  0.014f},
+    {"l12",    L"L2",  L"", KIND_TOP_BUTTON, -0.1330f, 0.0810f,  0.0f,   0.030f,  0.000f,  0.010f},
+    {"l13",    L"L3",  L"", KIND_TOP_BUTTON, -0.0930f, 0.0800f,  0.0f,   0.062f,  0.012f,  0.014f},
+    {"l21",    L"L4",  L"", KIND_TOP_BUTTON, -0.1730f, 0.1200f,  0.0f,   0.030f, -0.008f,  0.000f},
+    {"l22",    L"L5",  L"", KIND_TOP_BUTTON, -0.1330f, 0.1200f,  0.0f,   0.050f, -0.024f,  0.000f},
+    {"l23",    L"L6",  L"", KIND_TOP_BUTTON, -0.0930f, 0.1200f,  0.0f,   0.046f,  0.035f,  0.000f},
+    {"l31",    L"L7",  L"", KIND_TOP_BUTTON, -0.1935f, 0.1600f,  0.0f,   0.030f, -0.010f, -0.010f},
+    {"l32",    L"L8",  L"", KIND_TOP_BUTTON, -0.1535f, 0.1600f,  0.0f,   0.048f,  0.008f, -0.012f},
+    // Right bank (same pattern as the left; R3/R6 sit inside right purple bezel)
+    {"r11",    L"R1",  L"", KIND_TOP_BUTTON,  0.1915f, 0.0805f,  0.0f,   0.064f, -0.010f,  0.014f},
+    {"r12",    L"R2",  L"", KIND_TOP_BUTTON,  0.2310f, 0.0810f,  0.0f,   0.048f,  0.000f,  0.014f},
+    {"r13",    L"R3",  L"", KIND_TOP_BUTTON,  0.2700f, 0.0800f,  0.0f,   0.030f,  0.010f,  0.010f},
+    {"r21",    L"R4",  L"", KIND_TOP_BUTTON,  0.1915f, 0.1200f,  0.0f,   0.030f, -0.006f,  0.000f},
+    {"r22",    L"R5",  L"", KIND_TOP_BUTTON,  0.2310f, 0.1205f,  0.0f,   0.030f,  0.000f,  0.000f},
+    {"r23",    L"R6",  L"", KIND_TOP_BUTTON,  0.2700f, 0.1200f,  0.0f,   0.030f,  0.010f,  0.000f},
+    {"r31",    L"R7",  L"", KIND_TOP_BUTTON,  0.1720f, 0.1595f,  0.0f,   0.030f, -0.006f, -0.012f},
+    {"r32",    L"R8",  L"", KIND_TOP_BUTTON,  0.2115f, 0.1600f,  0.0f,   0.030f,  0.008f, -0.012f},
     // Right stick left/right navigation actions
-    {"stickL", L"\x2190", L"", KIND_STICK_LEFT,  0.138f, 0.114f, 0.0f, 0.088f, -0.042f, -0.012f},
-    {"stickR", L"\x2192", L"", KIND_STICK_RIGHT, 0.138f, 0.114f, 0.0f, 0.068f,  0.025f, -0.026f},
+    {"stickL", L"\x2190", L"", KIND_STICK_LEFT,   0.120f, 0.098f, 0.0f, 0.088f, -0.042f, -0.012f},
+    {"stickR", L"\x2192", L"", KIND_STICK_RIGHT,   0.120f, 0.098f, 0.0f, 0.068f,  0.025f, -0.026f},
 };
 
 static const char *const kDefaultPurpleSignals[CTRL_COUNT] = {
@@ -162,6 +166,10 @@ static XrSession g_session = XR_NULL_HANDLE;
 static PFN_xrGetInstanceProcAddr g_nextProc = NULL;
 static ID3D11Device *g_sessionD3d = NULL;
 static bool g_genericCabinet = false;
+// Fit check: settings\cabinet-see-through.txt containing 1 drops the deck,
+// body and bezels and draws each control as an outline, so the real cabinet
+// shows through in passthrough.
+static bool g_seeThrough = false;
 static bool g_sessionInitTried = false;
 static uint32_t g_maxLayerCount = 0;
 static uint32_t g_eyeWidth = 0;
@@ -538,7 +546,7 @@ static bool resolveLabelsFromIni(void) {
                 for (int i = 0; i < CTRL_COUNT; i++) {
                     if (signalMatches(sigs[i], iniSig)) {
                         occupied[i]=true;
-                        // R8 keeps its table action. Only an action the games list uses is in the way.
+                        // R7 and R8 keep their table actions. Only an action the games list uses is in the way.
                         if(wheelLabelForAction(mapActions[m]))menuBusy[i]=true;
                         appendWheelLabel(g_ctrlLabels[i], 64, wLabel);
                     }
@@ -552,7 +560,7 @@ static bool resolveLabelsFromIni(void) {
         bool favorites=GetEnvironmentVariableA("DOCKALIGN_FAVORITES",NULL,0)!=0;
         for(int i=0;i<CTRL_COUNT;i++){
             if((i!=5 && i!=18 && i!=19) || !sigs[i][0])continue;
-            if(i==19?menuBusy[i] || !favorites:occupied[i])continue;
+            if(i==5?occupied[i]:menuBusy[i] || (i==19 && !favorites))continue;
             bool shared=false;
             for(int j=0;j<CTRL_COUNT;j++)if(i!=j && signalMatches(sigs[i],sigs[j]))shared=true;
             if(shared || !strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))continue;
@@ -622,6 +630,16 @@ void cabinetXrReloadConfig(void) {
         g_labelVersion++;
         g_meshDirty = true;
         return;
+    }
+
+    wchar_t seeFile[32768];
+    siblingFile(seeFile, g_profilePath, L"cabinet-see-through.txt");
+    g_seeThrough = false;
+    FILE *sf = _wfopen(seeFile, L"r");
+    if (sf) {
+        int on = 0;
+        if (fscanf(sf, "%d", &on) == 1) g_seeThrough = (on == 1);
+        fclose(sf);
     }
 
     wchar_t modeFile[32768];
@@ -1485,6 +1503,28 @@ static void pushSphere(MeshBuilder *mb, XrVector3f center, XrVector3f ax, XrVect
     }
 }
 
+// Flat outline and centre dot on a surface, used by the see-through fit check.
+// Both windings are pushed so it shows whichever way the surface faces.
+static void pushOutline(MeshBuilder *mb, XrVector3f center, XrVector3f ax, XrVector3f af, XrVector3f an,
+                        float radius, float r, float g, float b) {
+    const float w = 0.0009f;
+    XrVector3f c = vAdd(center, vScale(an, 0.001f));
+    XrVector3f in0 = vAdd(c, vScale(ax, radius - w)), out0 = vAdd(c, vScale(ax, radius + w));
+    for (int k = 1; k <= 24; k++) {
+        float a = (float)k * 6.2831853f / 24.f, ca = cosf(a), sa = sinf(a);
+        XrVector3f in1  = vAdd(c, vAdd(vScale(ax, (radius - w) * ca), vScale(af, (radius - w) * sa)));
+        XrVector3f out1 = vAdd(c, vAdd(vScale(ax, (radius + w) * ca), vScale(af, (radius + w) * sa)));
+        pushQuadColor(mb, in0, out0, out1, in1, r, g, b, 1.0f);
+        pushQuadColor(mb, in1, out1, out0, in0, r, g, b, 1.0f);
+        in0 = in1; out0 = out1;
+    }
+    XrVector3f dx = vScale(ax, 0.0025f), df = vScale(af, 0.0025f);
+    XrVector3f p0 = vAdd(c, vAdd(vScale(dx, -1.f), vScale(df, -1.f))), p1 = vAdd(c, vAdd(dx, vScale(df, -1.f)));
+    XrVector3f p2 = vAdd(c, vAdd(dx, df)), p3 = vAdd(c, vAdd(vScale(dx, -1.f), df));
+    pushQuadColor(mb, p0, p1, p2, p3, r, g, b, 1.0f);
+    pushQuadColor(mb, p3, p2, p1, p0, r, g, b, 1.0f);
+}
+
 static void pushAtlasLabelQuad(MeshBuilder *mb, int slot, XrVector3f center, float halfW, float halfH) {
     if (mb->count + 6 > MAX_OVERLAY_VERTS) return;
     int col = slot % ATLAS_COLS, row = slot / ATLAS_COLS;
@@ -1526,7 +1566,7 @@ static void rebuildGeometryCache(void) {
     trimmedBasis(&o, &tx, &tu, &tf);
     (void)o;
 
-    // Deck tangent & surface normal on the 14.1 deg sloped front panel.
+    // Deck tangent & surface normal on the 20 deg sloped front panel.
     XrVector3f deckTanX = tx;
     XrVector3f deckTanF = vAdd(vScale(tf, CAB_SLOPE_COS), vScale(tu, CAB_SLOPE_SIN)); // up the slope
     XrVector3f deckNorm = vAdd(vScale(tu, CAB_SLOPE_COS), vScale(tf, -CAB_SLOPE_SIN));
@@ -1546,41 +1586,46 @@ static void rebuildGeometryCache(void) {
     // Sloped front deck outline (left, right, angled front corners, front nose)
     pushBeamLocal(&mb, -CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z, -CAB_HALF_W, fyS, fzS, edge, er, eg, eb, 0.90f);
     pushBeamLocal(&mb,  CAB_HALF_W, CAB_SHELF_Y, CAB_CREASE_Z,  CAB_HALF_W, fyS, fzS, edge, er, eg, eb, 0.90f);
-    pushBeamLocal(&mb, -CAB_HALF_W, fyS, fzS, -0.220f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
-    pushBeamLocal(&mb, -0.220f,     fyC, fzC,  0.220f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
-    pushBeamLocal(&mb,  0.220f,     fyC, fzC,  CAB_HALF_W, fyS, fzS, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    pushBeamLocal(&mb, -CAB_HALF_W, fyS, fzS, -0.192f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    pushBeamLocal(&mb, -0.192f,     fyC, fzC,  0.192f, fyC, fzC, edge, 0.92f, 0.82f, 0.36f, 0.95f);
+    pushBeamLocal(&mb,  0.192f,     fyC, fzC,  CAB_HALF_W, fyS, fzS, edge, 0.92f, 0.82f, 0.36f, 0.95f);
     // Lower skirt corners (inset under overhanging top deck)
     pushBeamLocal(&mb, -CAB_BODY_HALF_W, CAB_BODY_BOT_Y, fzS + 0.025f,  CAB_BODY_HALF_W, CAB_BODY_BOT_Y, fzS + 0.025f, edge, 0.28f, 0.36f, 0.55f, 0.70f);
     pushBeamLocal(&mb, -CAB_BODY_HALF_W, CAB_BODY_BOT_Y, fzS + 0.025f, -CAB_BODY_HALF_W, fyS - 0.004f, fzS + 0.012f, edge, 0.28f, 0.36f, 0.55f, 0.70f);
     pushBeamLocal(&mb,  CAB_BODY_HALF_W, CAB_BODY_BOT_Y, fzS + 0.025f,  CAB_BODY_HALF_W, fyS - 0.004f, fzS + 0.012f, edge, 0.28f, 0.36f, 0.55f, 0.70f);
 
     // 2. Speaker grilles/rings & Quest dock pocket frames on rear shelf.
-    pushCylinder(&mb, localToWorld(-0.074f, CAB_SHELF_Y + 0.0005f, -0.014f), tu, tx, tf, 0.046f, 0.0016f, 16,
+    if (g_seeThrough) {
+        pushOutline(&mb, localToWorld(-0.079f, CAB_SHELF_Y, 0.0015f), tx, tf, tu, 0.047f, 0.20f, 0.95f, 0.45f);
+        pushOutline(&mb, localToWorld( 0.079f, CAB_SHELF_Y, 0.0015f), tx, tf, tu, 0.047f, 0.20f, 0.95f, 0.45f);
+    } else {
+    pushCylinder(&mb, localToWorld(-0.079f, CAB_SHELF_Y + 0.0005f, 0.0015f), tu, tx, tf, 0.047f, 0.0016f, 16,
                  0.06f, 0.07f, 0.09f, 0.05f, 0.06f, 0.08f, 0.92f);
-    pushCylinder(&mb, localToWorld( 0.074f, CAB_SHELF_Y + 0.0005f, -0.014f), tu, tx, tf, 0.046f, 0.0016f, 16,
+    pushCylinder(&mb, localToWorld( 0.079f, CAB_SHELF_Y + 0.0005f, 0.0015f), tu, tx, tf, 0.047f, 0.0016f, 16,
                  0.06f, 0.07f, 0.09f, 0.05f, 0.06f, 0.08f, 0.92f);
-    pushRingLocal(&mb, -0.074f, CAB_SHELF_Y + 0.002f, -0.014f, 0.055f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
-    pushRingLocal(&mb,  0.074f, CAB_SHELF_Y + 0.002f, -0.014f, 0.055f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
+    }
+    pushRingLocal(&mb, -0.079f, CAB_SHELF_Y + 0.002f, 0.0015f, 0.061f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
+    pushRingLocal(&mb,  0.079f, CAB_SHELF_Y + 0.002f, 0.0015f, 0.061f, 16, 0.0018f, 0.72f, 0.76f, 0.82f, 0.90f);
     for (int side = -1; side <= 1; side += 2) {
-        float dx = side * 0.180f;
-        pushBeamLocal(&mb, dx - 0.030f, CAB_SHELF_Y + 0.001f, -0.054f, dx + 0.030f, CAB_SHELF_Y + 0.001f, -0.054f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
-        pushBeamLocal(&mb, dx - 0.030f, CAB_SHELF_Y + 0.001f,  0.030f, dx + 0.030f, CAB_SHELF_Y + 0.001f,  0.030f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
-        pushBeamLocal(&mb, dx - 0.030f, CAB_SHELF_Y + 0.001f, -0.054f, dx - 0.030f, CAB_SHELF_Y + 0.001f,  0.030f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
-        pushBeamLocal(&mb, dx + 0.030f, CAB_SHELF_Y + 0.001f, -0.054f, dx + 0.030f, CAB_SHELF_Y + 0.001f,  0.030f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        float dx = side * 0.1975f;
+        pushBeamLocal(&mb, dx - 0.040f, CAB_SHELF_Y + 0.001f, -0.0415f, dx + 0.040f, CAB_SHELF_Y + 0.001f, -0.0415f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx - 0.040f, CAB_SHELF_Y + 0.001f,  0.065f, dx + 0.040f, CAB_SHELF_Y + 0.001f,  0.065f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx - 0.040f, CAB_SHELF_Y + 0.001f, -0.0415f, dx - 0.040f, CAB_SHELF_Y + 0.001f,  0.065f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
+        pushBeamLocal(&mb, dx + 0.040f, CAB_SHELF_Y + 0.001f, -0.0415f, dx + 0.040f, CAB_SHELF_Y + 0.001f,  0.065f, 0.0016f, 0.45f, 0.52f, 0.68f, 0.75f);
     }
 
     // 3. Purple status bezel around TL/TR + signature purple outer corner bezels.
-    {
+    if (!g_seeThrough) {
         float bx, by, bz;
-        deckPoint(0.f, 0.028f, 0.002f, &bx, &by, &bz);
+        deckPoint(0.f, 0.0315f, 0.002f, &bx, &by, &bz);
         pushBoxWorld(&mb, localToWorld(bx, by, bz), deckTanX, deckNorm, deckTanF,
                      0.105f, 0.003f, 0.015f, 0.44f, 0.22f, 0.76f, 0.92f);
 
         for (int side = -1; side <= 1; side += 2) {
             float px, py, pz;
-            deckPoint(side * 0.260f, 0.106f, 0.002f, &px, &py, &pz);
+            deckPoint(side * 0.275f, 0.100f, 0.002f, &px, &py, &pz);
             pushBoxWorld(&mb, localToWorld(px, py, pz), deckTanX, deckNorm, deckTanF,
-                         0.025f, 0.0022f, 0.066f, 0.36f, 0.18f, 0.68f, 0.85f);
+                         0.027f, 0.0022f, 0.061f, 0.36f, 0.18f, 0.68f, 0.85f);
         }
     }
 
@@ -1593,19 +1638,23 @@ static void rebuildGeometryCache(void) {
     // 5. Trackball (center dome) + 2 Joysticks + Front-right plunger landmark.
     {
         float tx0, ty0, tz0;
-        deckPoint(0.f, 0.130f, 0.f, &tx0, &ty0, &tz0);
+        deckPoint(0.f, 0.1205f, 0.f, &tx0, &ty0, &tz0);
         XrVector3f tbCenter = localToWorld(tx0, ty0, tz0);
+        if (g_seeThrough) pushOutline(&mb, tbCenter, deckTanX, deckTanF, deckNorm, 0.0381f, 0.20f, 0.95f, 0.45f);
+        else {
         pushCylinder(&mb, tbCenter, deckNorm, deckTanX, deckTanF, 0.044f, 0.003f, 14,
                      0.10f, 0.12f, 0.16f, 0.15f, 0.18f, 0.24f, 1.0f);
         pushSphere(&mb, vAdd(tbCenter, vScale(deckNorm, 0.002f)), deckTanX, deckNorm, deckTanF,
                    0.0381f, 12, 6, 0.90f, 0.92f, 0.96f, 1.0f);
+        }
 
-        const float stickXs[2] = {-0.260f, 0.138f};
-        const float stickSs[2] = {0.114f, 0.114f};
+        const float stickXs[2] = {-0.244f, 0.120f};
+        const float stickSs[2] = {0.101f, 0.098f};
         for (int i = 0; i < 2; i++) {
             float sx, sy, sz;
             deckPoint(stickXs[i], stickSs[i], 0.f, &sx, &sy, &sz);
             XrVector3f base = localToWorld(sx, sy, sz);
+            if (g_seeThrough) { pushOutline(&mb, base, deckTanX, deckTanF, deckNorm, 0.024f, 0.20f, 0.95f, 0.45f); continue; }
             // Dust washer on sloped surface
             pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.024f, 0.002f, 10,
                          0.08f, 0.09f, 0.11f, 0.06f, 0.07f, 0.09f, 1.0f);
@@ -1647,10 +1696,13 @@ static void rebuildGeometryCache(void) {
             float press=travel[i];
             rTop+=press*(1.f-rTop);gTop+=press*(.58f-gTop);bTop+=press*(.13f-bTop);
             // Bezel + plunger cap (30 mm arcade pushbutton)
+            if (g_seeThrough) pushOutline(&mb, base, deckTanX, deckTanF, deckNorm, 0.0165f, 0.20f, 0.95f, 0.45f);
+            else {
             pushCylinder(&mb, base, deckNorm, deckTanX, deckTanF, 0.0165f, 0.004f, 10,
                          rTop * 0.7f, gTop * 0.7f, bTop * 0.7f, 0.12f, 0.12f, 0.16f, 1.0f);
             pushCylinder(&mb, vAdd(base, vScale(deckNorm, 0.004f)), deckNorm, deckTanX, deckTanF,
                          0.0130f, 0.005f-0.004f*press, 10, rTop, gTop, bTop, rTop * 0.75f, gTop * 0.75f, bTop * 0.75f, 1.0f);
+            }
             capPos = vAdd(base, vScale(deckNorm, 0.009f));
         } else if (c->kind == KIND_SIDE_LEFT || c->kind == KIND_SIDE_RIGHT) {
             float dirSign = (c->kind == KIND_SIDE_LEFT) ? -1.f : 1.f;
@@ -1694,6 +1746,7 @@ static void rebuildGeometryCache(void) {
     g_cachedOpaque = mb.count;
 
     // 7. Translucent white-silver matte deck surfaces + dark lower body panels.
+    if (!g_seeThrough) {
     // Rear flat shelf
     pushQuadColor(&mb,
                   localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
@@ -1703,18 +1756,18 @@ static void rebuildGeometryCache(void) {
                   0.16f, 0.19f, 0.24f, 0.42f);
     // Sloped front deck (center + tapered outer corners)
     pushQuadColor(&mb,
-                  localToWorld(-0.220f, fyC - 0.001f, fzC),
-                  localToWorld( 0.220f, fyC - 0.001f, fzC),
+                  localToWorld(-0.192f, fyC - 0.001f, fzC),
+                  localToWorld( 0.192f, fyC - 0.001f, fzC),
                   localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
                   localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
                   0.19f, 0.22f, 0.28f, 0.44f);
     pushTri(&mb,
             localToWorld(-CAB_HALF_W, fyS - 0.001f, fzS),
-            localToWorld(-0.220f,     fyC - 0.001f, fzC),
+            localToWorld(-0.192f,     fyC - 0.001f, fzC),
             localToWorld(-CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
             0.19f, 0.22f, 0.28f, 0.44f);
     pushTri(&mb,
-            localToWorld( 0.220f,     fyC - 0.001f, fzC),
+            localToWorld( 0.192f,     fyC - 0.001f, fzC),
             localToWorld( CAB_HALF_W, fyS - 0.001f, fzS),
             localToWorld( CAB_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
             0.19f, 0.22f, 0.28f, 0.44f);
@@ -1737,6 +1790,7 @@ static void rebuildGeometryCache(void) {
                   localToWorld( CAB_BODY_HALF_W, CAB_SHELF_Y - 0.001f, CAB_CREASE_Z),
                   localToWorld( CAB_BODY_HALF_W, fyS - 0.004f, fzS + 0.012f),
                   0.03f, 0.04f, 0.07f, 0.45f);
+    }
 
     g_cachedTrans = mb.count - g_cachedOpaque;
 

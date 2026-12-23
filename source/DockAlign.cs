@@ -435,7 +435,7 @@ sealed partial class DockAlign : Form {
             f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
                 new Label{Text="Raise wheel center (cm)",Bounds=new Rectangle(22,65,290,28)},
                 new Label{Text="Wheel size (%)",Bounds=new Rectangle(22,109,290,28)},
-                new Label{Text="Start with 40 cm and 160%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave both inputs unassigned in VPX to use these shortcuts. R8 shows favorites only. Hold it to add or remove a table.",Bounds=new Rectangle(22,232,462,152)}});
+                new Label{Text="Start with 40 cm and 160%. Use 0 cm and 100% for VPX’s usual size and height. Dock both controllers and align the list once. Keep VPX open between games. Align again if the room moves.\n\nOn the X-Arcade, L2 shows in-game controls. Press again for menu labels. R7 selects a random table. Leave L2 unassigned in VPX to use its shortcut. R8 shows favorites only. Hold it to add or remove a table.",Bounds=new Rectangle(22,232,462,152)}});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
             if(f.ShowDialog(this)!=DialogResult.OK)return;

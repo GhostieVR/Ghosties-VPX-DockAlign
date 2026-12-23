@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.7
+DockAlign 1.13.8
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -68,13 +68,13 @@ change on screen, with a quiet two-note sound (rising for added, falling for
 removed), and updates the list a couple of seconds later. VPX's list has no
 favorite mark of its own, so R8 on the model shows it: while the highlighted
 table is a favorite, R8 turns rose and reads "♥ Favorite". R8 keeps its
-table binding (ROM volume down by default), so it needs no change in VPX. The
+table binding (ROM volume up by default), so it needs no change in VPX. The
 shortcut turns off only if you map R8 to something the games list itself uses,
 such as Start or Launch. It needs VPX 10.9 Beta 2 or later.
-R3 and R6 have no DockAlign shortcuts.
+R3, R5 and R6 have no DockAlign shortcuts.
 
-Leave L2 and R7 unassigned in VPX for these shortcuts. If an older setup
-still has Coin 1 on R7, remove just that assignment and keep TL for Coin 1.
+R7 keeps its table binding too (ROM volume down by default), under the same
+rule as R8. Leave L2 unassigned in VPX for its shortcut.
 The shortcuts require the refreshed DockAlign plugin, a readable 10.9 input
 profile and separate signals for these buttons. Existing bindings take priority.
 The controls editor shows table assignments, so those two can say Unassigned.
@@ -306,12 +306,35 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.7
+Updating to 1.13.8
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.8
+
+The X-Arcade model in the VR games list now matches the real Arcade2TV-XR.
+Its top view was measured from photos of the cabinet and checked against
+passthrough recordings, so the buttons, sticks, trackball, speakers and
+dock pockets are drawn where your hands find them. The sloped deck is
+shorter (215 mm at the center, 164 mm at the sides), the front edge is
+narrower, the button rows are straight with 40 mm spacing, and the side
+flipper buttons sit further back and lower. The whole model also sits
+20 mm closer to you than before. If you saved a cabinet trim for the old
+model, check it again.
+
+New defaults for the purple X-Arcade: R7 is Service 2 (ROM volume down)
+and R8 is Service 3 (ROM volume up). R5 is unassigned. Before, R5 was
+volume up and R8 was volume down. On some ROMs the Service 3 key restarts
+the game, and R5 is easy to press by accident. A saved profile keeps its
+actions; use Restore actions to take the new defaults.
+
+To check the model against your own cabinet in passthrough, put 1 in
+settings\cabinet-see-through.txt and restart VPX. The model then draws
+each control as a green outline with no deck. Put 0 in the file, or
+delete it, for the normal model.
 
 New in 1.13.7
 
@@ -491,8 +514,8 @@ left to right in three rows (1–3, 4–6, 7–8). The arrows refer to the
 right stick. These location codes stay put when you change actions.
 
 On Williams WPC tables, push the right stick right once to open the coin
-door. Outside the service menu, R5 raises ROM volume (Service 3, key 9)
-and R8 lowers it (Service 2, key 8). Push right again to close the door.
+door. Outside the service menu, R8 raises ROM volume (Service 3, key 9)
+and R7 lowers it (Service 2, key 8). Push right again to close the door.
 These are the actual service buttons. Inside a menu they can change the
 selected setting. Other ROMs may use different controls. ROM volume can
 include music, speech and effects together. VPX volume remains available
@@ -527,8 +550,8 @@ The wired Solo preset shows three linked groups.
 
 TL (Menu, displayed as Button 11) adds Coin 1. R7 selects a random game on the wheel.
 R8 on the wheel shows favorites only. Hold it to add or remove the highlighted table.
-L2 (Button 4) toggles the wheel labels. R3 (Button 9) and R6 (Button 10)
-are unassigned by default. Leave L2 and R7 free of VPX assignments.
+L2 (Button 4) toggles the wheel labels. R3 (Button 9), R5 and R6 (Button 10)
+are unassigned by default. Leave L2 free of VPX assignments.
 Press a button to light up every position sharing its signal. Changing
 one changes the whole group. Saved custom signals take precedence.
 If an orange ring appears, click it and press that physical button.

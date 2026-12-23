@@ -400,7 +400,7 @@ class ControlsTest {
         }
         Check(pairs.Select(x=>grid.Items[x[0]].ForeColor).Distinct().Count()==3,"three factory colors");
         Check(grid.Items[17].SubItems[1].Text=="Unassigned" && grid.Items[17].SubItems[2].Text=="Button 10","R6 available by default");
-        Check(grid.Items[2].SubItems[1].Text=="Coin 1" && grid.Items[18].SubItems[1].Text=="Unassigned","TL adds credit and R7 is free");
+        Check(grid.Items[2].SubItems[1].Text=="Coin 1" && grid.Items[18].SubItems[1].Text=="Door vol \u2212" && grid.Items[16].SubItems[1].Text=="Unassigned","TL adds credit, R7 lowers door volume and R5 is free");
         foreach(int button in new[]{9,10}){
             SDL_SetJoystickVirtualButton(pad,button,1);Call("UpdateInputs");
             Check((grid.Items[2].BackColor==PressedRow)==(button==10) &&
@@ -473,8 +473,8 @@ class ControlsTest {
                              "517;o;0.500000",
                              "6",
                              "258",
-                             "259",
                              "257",
+                             "256",
                              "515;x;-0.500000",
                              "515;o;0.500000" };
         for (int i = 0; i < actions.Length; i++)

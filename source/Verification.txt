@@ -1,3 +1,50 @@
+1.13.8, December 23, 2026
+
+The X-Arcade model (cabinet_xr.c) was rebuilt from measurements. Top-view
+positions come from three overhead photos of the owner's Arcade2TV-XR with
+ID-size cards on the deck and shelf, each surface flattened by a pose fit
+and features triangulated across the photos (1 to 2 mm): deck 214.7 mm at
+the centre and 164 mm at the sides (was 242 and 214), straight front edge
+384 mm (was 440), shelf 225 mm (was 211), buttons on straight rows 40 mm
+apart, sticks, trackball, speakers and dock pockets moved to match.
+settings\cabinet-see-through.txt holding 1 draws the controls as outlines
+with no deck, body, bezels or grilles. The owner recorded passthrough video
+in that mode. Fitting a homography to the outline centres and mapping the
+real buttons through it showed them 21 mm further down the slope than
+drawn, left-right within 2 mm, so CAB_BASE_FWD_M went from +0.0185 to
+-0.0015 (the old value had been tuned against the longer deck). A second
+recording put the bank buttons within 0 to 5 mm in three frames. Side-on
+frames of the same recording showed the side flipper buttons 34 mm too far
+forward and 30 mm too high; SL and SR moved to z -0.094, y -0.082. That
+figure was read by eye from one frame per side. The owner then tried the
+normal model in the headset and reported that everything lines up much
+better. Not measured: the slope angle (the side-on frames show the deck and
+shelf lines along the real edges within a few millimetres), the plunger
+position and the trackball size.
+
+Also in this release, from 1.13.8 test build 1: the purple X-Arcade
+defaults put Service 2 (ROM volume down) on R7 and Service 3 (ROM volume
+up) on R8, with R5 unassigned, and R7 keeps Random on the games list while
+it carries a table action. plugin.c is unchanged from 1.13.7.
+
+Built in a clean copy of the package because DockAlign.exe was open in the
+package folder; the exe reports 1.13.8.0. In that copy: Build-Test and
+Build-Test -TestOnly, Test-Preferences (67), Test-Tables (no player
+folders given), Test-Return and ten Test-Auto configurations pass (10.8,
+-Standalone109, with -CabinetOverlay, -CabinetOverlay -WheelLift native,
+-NextGame, -CabinetOverlay -NextGame, -CabinetOverlay -FirstHeight and
+-BackToBack table, global and off). Test-Auto -Standalone109
+-CabinetOverlay also passes with the see-through file set to 1, using a
+copy of the script that writes the file. Test-Compatibility passes with
+-Standalone109 given the RC folder and again the Beta 2 standalone folder.
+Its -Editor109 half was not run: no editor edition folder was on this
+computer. Test-Scale, MotionTest, WheelInputTest and LayoutTest were not
+run (their sources are unchanged). The ROM volume defaults were not tried
+on real ROMs. docs\images\vr-cabinet.png and game-controls.png are new
+renders from Test-Auto -Standalone109 -CabinetOverlay with the mock
+runtime's eye size raised to 3072 in a scratch copy of simulation.c; the
+other guide screenshots are unchanged.
+
 1.13.7, December 21, 2026
 
 Approval is now asked per VPX release, not per executable, at the owner's
