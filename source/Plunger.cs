@@ -16,13 +16,9 @@ sealed partial class DockAlign {
     // sends at most 38% and VPX reads at most 45%: clear of buttons at 50%.
     const string SpeedTail="V;0.000000;20.000000;0.450000";
     const string SoftPlungerHelp=
-        "Named for the X-Arcade and useful on any plunger you guide home by hand. VPX 10.9 treats any return faster than\n"+
-        "about one stroke a second as a release: the plunger on screen jitters and the\n"+
-        "ball is launched. With this on, a guided plunger pushes the ball only as fast\n"+
-        "as it arrives, and a plunger you let go launches as usual.\n\n"+
-        "DockAlign sends the plunger's speed to VPX on the other axis of the same stick.\n"+
-        "Buttons on that axis keep working. It applies in VR, where DockAlign runs.\n"+
-        "In desktop play with this on, a released plunger pushes the ball more softly.";
+        "Stops VPX 10.9 launching the ball when you guide the plunger home by hand.\n"+
+        "A plunger you let go still launches as usual.\n"+
+        "Works in VR. In desktop play with this on, a released plunger launches more softly.";
     static bool OwnSpeed(string mapping){
         string[] parts=mapping.Split(';');
         return parts.Length==6 && String.Join(";",parts.Skip(2))==SpeedTail;
@@ -158,7 +154,7 @@ sealed partial class DockAlign {
         readonly NumericUpDown dead,scale,limit,curve,release,legacy;
         readonly TravelMeter rawBar=new TravelMeter(Teal,"Raw pull"),mappedBar=new TravelMeter(WizardAccent,"Mapped travel");
         readonly Label rawReadout=new Label(),mappedReadout=new Label();
-        readonly ToolTip tips=new ToolTip{InitialDelay=300,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
+        readonly WrapTip tips=new WrapTip{InitialDelay=300,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
         readonly Timer poll=new Timer{Interval=20};
         readonly Func<double?> readInput;
         readonly Button save;
@@ -190,7 +186,7 @@ sealed partial class DockAlign {
                 "Increase this to slow fast releases. At 100 ms a full return takes at least a tenth of a second. Slow releases may feel unchanged. Zero turns the speed limit off. Watch the live dot as you release.");
             if(Motion.LegacyPull<100){
                 legacy=Number("Previous maximum pull (%)",368,100,Motion.LegacyPull,1,
-                    "Your earlier Maximum virtual pull setting scales input before the dead zone, limit and travel scale. At 75%, half a pull sends 37.5% with a straight curve. Set 100% to retire this adjustment after saving.");
+                    "Your earlier Maximum virtual pull setting scales input before the dead zone, limit and travel scale. At 75%, half a pull sends 37.5% with a straight curve. Set it to 100% and save to remove this old setting.");
                 legacy.Minimum=1;
             }
             Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Virtual travel",390,87,200,27);

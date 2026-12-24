@@ -15,12 +15,9 @@ sealed partial class DockAlign {
         "direction after a slap, try rebound suppression first.";
     const string SuppressHelp =
         "For a second kick in the opposite direction after one slap.\n"+
-        "Raise by 10 percentage points and watch Side (X) in Tune nudge.\n"+
-        "Aim for one clear green hit and a smaller return. Lower it if a\n"+
-        "deliberate counter-nudge feels weak. Recovery must be above zero.\n\n"+
-        "A hard slap can swing just as far back. During recovery, allow\n"+
-        "50 ms near center before a second strong tap for full response.\n"+
-        "Zero turns suppression off.";
+        "Raise it 10 points at a time until Side (X) shows one clear hit and a smaller return.\n"+
+        "Lower it if a deliberate counter-nudge feels weak.\n"+
+        "Needs Recovery time above zero. Zero here turns it off.";
     const string RecoveryHelp =
         "For rocking that continues after the first rebound settles.\n"+
         "Suppression fades from the strong push. At 300 ms it is half\n"+
@@ -28,8 +25,9 @@ sealed partial class DockAlign {
         "Try 50 ms longer if later swings get through. Shorten it if a\n"+
         "quick second tap feels weak. Zero here or in suppression disables both.";
     // One preset for the wizard and Tune nudge. Keep plunger fields intact.
+    // The tilt angle was measured on VPX 10.9, so on any other release the preset leaves tilt as saved.
     static NudgeTune GhostieAxes(){
-        return new NudgeTune{Settle=50,Mode=2,PlumbAngle=2.85m,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
+        return new NudgeTune{Settle=50,Mode=2,PlumbAngle=Is109(Root)?TiltLevels[0]:(decimal?)null,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
     }
     static MotionSettings GhostieFilters(MotionSettings motion){
         motion.Smooth=60;motion.Suppression=60;motion.Recovery=200;
@@ -38,7 +36,7 @@ sealed partial class DockAlign {
     static string GhostieSummary(){
         var n=GhostieAxes();
         return "X-Arcade Sensor mode, "+n.Settle+"% cabinet settle, "+n.Strength+"% strength, "+n.Dead[0]+"% dead zones, 1 g scale, full limits and reversed Y. "+
-            "Simulated tilt at "+n.PlumbAngle.Value.ToString("0.00",Inv)+" degrees.";
+            (n.PlumbAngle.HasValue?"Simulated tilt at "+n.PlumbAngle.Value.ToString("0.00",Inv)+" degrees.":"Tilt stays as saved: the preset's angle is for VPX 10.9.");
     }
     static string FilterValues(){return File.Exists(FilterFile)?File.ReadAllText(FilterFile).Trim():"0 0 0 100";}
 

@@ -1,3 +1,88 @@
+1.13.9, December 24, 2026
+
+Packaging. Built in DockAlign-1.13.9-rc from the 1.13.9 test build 1 folder,
+which is the 1.13.8 release plus the changes below. Only DockAlign.exe was
+rebuilt; layer\DockAlign.dll and plugin\DockAlignPlugin.dll are byte for
+byte the 1.13.8 files and plugin.cfg still reads 1.13.7. The exe reports
+1.13.9.0. Test-Tables (10.9.0 RC and 10.8 folders), Build-Test -TestOnly,
+Test-Preferences and Test-Update -Live pass on the release build. The
+release ZIP was unpacked and checked with the updater's own ExtractPackage
+and CheckPackage, applied over an unpacked 1.13.8 with ApplyUpdate, and the
+updated copy started with --updated showed the 1.13.9 notes. Not run:
+Update now from the button against the published release (1.13.8 has no
+updater, so the first real use is the release after this one), the plugin
+refresh on a linked VPX folder, Test-Return, Test-Auto, Test-Compatibility
+and Test-Scale (layer and plugin unchanged), and anything in a headset.
+
+Wizard auto-save default. The owner first chose All tables as the starting
+choice, reasoning that the player stands in the same place for every table.
+A session on the installed build disproved it: after Reset all table
+positions, thirteen games in Cabinet defaults mode each rewrote the shared
+height, by 1 to 20 cm, and the owner confirmed every change was a manual
+adjustment. The 229 earlier Current-table-only receipts show each table
+returning to its own height, from about -14 cm (Junk Yard, Stargate, Robot)
+to +3 cm (Star Trek), so one shared value cannot fit them. PositionSaveStep
+now preselects mode 1, Current table only, when AutoUnset(): no
+auto-save.txt, no auto-save-chosen.txt and no alignment.log. SetMode writes
+auto-save-chosen.txt, and ApplyPositionSaveStep calls SetMode while unset
+so a chosen Off is recorded. Nothing is saved unless Next is pressed. Why
+tables differ in height was not investigated.
+
+Shared saves from a table with its own position (Capture.cs Commit). The
+owner tried Cabinet defaults auto-save on nine tables; three had their own
+position and did not follow. An isolated run of --finish-alignment showed a
+separate fault: Start comes from the table's own file but the changed axes
+of Next were written into cabinet.txt as absolute values, so a 1 cm
+adjustment moved the shared height from +2 to -9 cm and left the table
+file alone. Commit now adds Next minus Start to the target, refuses a
+shared result beyond 100 cm, and when the target is the shared profile and
+the table has its own file writes Next to that file too, backed up as
+<backup>.table. For a table without its own file Check guarantees the
+profile equals Start, so the result is unchanged. ControlsTest covers it.
+Build-Test -TestOnly, Test-Tables, Test-Preferences and Test-Update pass.
+Not tried in a headset.
+
+Update now (Updates.cs, DockAlign.cs Main). The owner asked for an update
+option after Check for updates, with the release notes shown once the new
+copy opens. UpdatePackage accepts only Ghosties-DockAlign-v<version>.zip at
+this repository's release download address with a sha256 digest from the
+GitHub API (confirmed present for the 1.13.8 asset on December 24).
+DownloadPackage checks size and digest. ExtractPackage takes the DockAlign
+folder, refuses names that leave it and skips settings. CheckPackage needs
+the program, layer and plugin and the announced file version. ApplyUpdate
+copies the files to be replaced to settings\update-backups, then renames
+each old file to *.old-update and writes the new one; any failure deletes
+what was written and renames the old files back. The old process writes
+settings\update-notes.txt (version, tag, release body) and starts the new
+copy with --updated, which waits up to 15 s for the single-instance mutex,
+deletes *.old-update, runs InstallNormal for each linked and enabled player
+folder while restoring the selected player, and shows NotesText of the
+body. Build.ps1 and Test-Preferences.ps1 reference System.IO.Compression
+and System.IO.Compression.FileSystem. Test-Update -Live, Test-Tables,
+Build-Test -TestOnly and Test-Preferences pass. Not run: the chain from the
+button against a real newer release, and RefreshPlugins with a linked
+player folder.
+
+Tilt levels. The owner asked that the tight 2.85-degree threshold be
+recommended only with the X-Arcade settings, and for a wizard page with
+three levels. Purple.cs TiltLevels holds 2.85 (the preset's angle), 3.4 and
+4; SaveTilt writes PlumbThresholdAngle and SimulatedPlumb alone to the
+private profile and, when linked, the normal one. Setup.cs TiltStep is step
+4 of 6 and saves only when the selection changes. WizardNudgeApplied no
+longer compares the angle. In Tune nudge the suggested angle with none saved
+is 4, or 2.85 while X-Arcade Sensor is selected. Test-Tables (RC and 10.8
+folders) and Build-Test -TestOnly pass. Only DockAlign.exe was rebuilt. 3.40
+has not been played. 4 degrees as the VPX default rests on the 1.12.1
+measurement of standalone 7267; 10.8 was not measured. At the owner's
+request the levels are for 10.9 only: with Is109(Root) false TiltStep shows
+no choices and Tune nudge does not suggest 2.85. The 10.8.1.5436 executable
+contains the same PlumbThresholdAngle, SimulatedPlumb and PlumbDamping
+names as 10.9.0.7447. A VPX source tree marked 10.8.1 on this machine
+declares the angle as 0.15 to 4 with a default of 1, which was not checked
+against the 5436 executable. GhostieAxes returns no angle unless
+Is109(Root), so the preset writes 2.85 on 10.9 only; saved 10.8 angles are
+not removed.
+
 1.13.8, December 23, 2026
 
 The X-Arcade model (cabinet_xr.c) was rebuilt from measurements. Top-view

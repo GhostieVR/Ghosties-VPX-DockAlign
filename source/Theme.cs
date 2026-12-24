@@ -8,6 +8,28 @@ using System.Windows.Forms;
 [assembly:System.Reflection.AssemblyTitle("Ghostie's DockAlign")]
 [assembly:System.Reflection.AssemblyProduct("Ghostie's DockAlign")]
 
+// Windows draws a tooltip line at any width. Break long lines so hover help stays a readable block.
+sealed class WrapTip : ToolTip {
+    const int Width=108;
+    public static string Wrap(string text){
+        if(String.IsNullOrEmpty(text))return text;
+        var lines=new System.Collections.Generic.List<string>();
+        foreach(string line in text.Split('\n')){
+            string rest=line;
+            // File paths have no spaces worth breaking at: leave them whole.
+            while(rest.Length>Width){
+                int at=rest.LastIndexOf(' ',Width);
+                if(at<=0)break;
+                lines.Add(rest.Substring(0,at));
+                rest=rest.Substring(at+1);
+            }
+            lines.Add(rest);
+        }
+        return String.Join("\n",lines);
+    }
+    public new void SetToolTip(Control control,string caption){base.SetToolTip(control,Wrap(caption));}
+}
+
 // Draw the supplied PNG unchanged inside a white rounded app tile.
 static class GhostArt {
     static readonly Stream Source=typeof(GhostArt).Assembly.GetManifestResourceStream("Ghost.png");

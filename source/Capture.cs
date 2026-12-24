@@ -244,10 +244,22 @@ sealed partial class DockAlign {
             string source=File.Exists(target)?target:Profile;
             var values=Values(source);
             var previous=(decimal[])values.Clone();
-            for(int i=1;i<4;i++)if(h.Next[i]!=h.Start[i])values[i]=h.Next[i];
+            // Apply the movement, not the result. A table with its own position starts from
+            // different values than the shared one, and it must keep the adjustment too.
+            string own=local?null:PositionFile(h.Table);
+            if(own==Profile)own=null;
+            for(int i=1;i<4;i++)values[i]+=h.Next[i]-h.Start[i];
+            if(values.Skip(1).Any(n=>Math.Abs(n)>100))
+                throw new InvalidOperationException("The shared position would leave the 100 cm range. Save this adjustment for the current table only.");
             string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+            string ownTmp=own==null?null:own+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 File.WriteAllText(tmp,PositionText(values),Utf8);
+                if(own!=null){
+                    var mine=Values(own);
+                    for(int i=1;i<4;i++)mine[i]=h.Next[i];
+                    File.WriteAllText(ownTmp,PositionText(mine),Utf8);
+                }
                 var current=Alignment.Load();
                 if(current.Token!=h.Token || current.Table!=h.Table)throw new IOException("Alignment changed.");
                 current.Check();
@@ -256,11 +268,15 @@ sealed partial class DockAlign {
                     File.Copy(source,h.Backup);
                     try{File.Move(tmp,target);}catch{File.Delete(h.Backup);throw;}
                 }
+                if(own!=null)File.Replace(ownTmp,own,h.Backup+".table");
                 string destination=local?Path.GetFileName(h.Table):"cabinet defaults";
-                string note=!local && PositionFile(h.Table)!=Profile?" (table override still applies)":"";
+                string note=own!=null?" and "+Path.GetFileName(h.Table):"";
                 Write(Receipt,(automatic?"Automatically saved":"Saved")+" for "+destination+note+"\n"+Summary(previous,values));
                 Write(h.Backup+".receipt",File.ReadAllText(Receipt));
-            }finally{if(File.Exists(tmp))File.Delete(tmp);}
+            }finally{
+                if(File.Exists(tmp))File.Delete(tmp);
+                if(ownTmp!=null && File.Exists(ownTmp))File.Delete(ownTmp);
+            }
         }
     }
     static int FinishTable(string token,string pid){
@@ -318,6 +334,10 @@ sealed partial class DockAlign {
         return parts.Length==2 && parts[1]=="table"?1:0;
     }
     static int AutoMode(){long stamp;return AutoMode(out stamp);}
+    // Off deletes auto-save.txt, so a chosen Off needs its own record. An alignment log means
+    // this copy was already in use before that record existed, and its Off is kept.
+    static string AutoChosenPath {get{return Path.Combine(Data,"auto-save-chosen.txt");}}
+    static bool AutoUnset(){return !File.Exists(AutoPath) && !File.Exists(AutoChosenPath) && !File.Exists(Log);}
     static string AutoText(int mode){
         return DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)+(mode==1?" table":"");
     }
@@ -347,9 +367,10 @@ sealed partial class DockAlign {
         using(Guard()){
             if(mode!=0)Write(AutoPath,AutoText(mode));
             else if(File.Exists(AutoPath))File.Delete(AutoPath);
+            Write(AutoChosenPath,"1\r\n");
         }
     }
-    void SetupCapture(ToolTip tips){
+    void SetupCapture(WrapTip tips){
         displayed=Fields();
         positionNote.UseMnemonic=false;positionNote.AutoEllipsis=true;
         const string autoSaveHelp="Choose a mode before aligning. Make your final adjustments in VPX after the last DockAlign lock.\n\n"+

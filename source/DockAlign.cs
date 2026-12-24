@@ -71,7 +71,7 @@ sealed partial class DockAlign : Form {
         // No table, private INI, forced VR mode or injected layer. VPX owns startup.
         return new ProcessStartInfo(exe){WorkingDirectory=folder,UseShellExecute=false};
     }
-    Button AddPlayerPicker(ToolTip tips,Action showState){
+    Button AddPlayerPicker(WrapTip tips,Action showState){
         var picker=new ComboBox{Name="PlayerPicker",AccessibleName="VPX installation",
             DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=540};
         picker.SetBounds(24,104,301,30);
@@ -598,9 +598,9 @@ sealed partial class DockAlign : Form {
             "100% uses the size saved in each table. Try 105% for 5% larger or 95% for 5% smaller. Save cabinet defaults and align again to apply.",
             "Increase to move the table right. Decrease to move it left.",
             "Increase to move the table farther away. Decrease to bring it closer.",
-            "Positive makes you feel taller by lowering the table. Negative makes you feel shorter. Zero uses the dock height."
+            "Increase to raise your viewpoint (the table sits lower). Zero uses the dock height."
         };
-        var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000};
+        var tips=new WrapTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000};
         Disposed+=(s,e)=>tips.Dispose();
         decimal[] values = SavedOrDefaultPosition();
         for (int i = 0; i < 4; i++) {
@@ -638,7 +638,7 @@ sealed partial class DockAlign : Form {
         });
         var manual=new Button();
         Add(manual,"Enter VPX offsets...",24,370,174,38);
-        tips.SetToolTip(manual,"Optional while playing. After exiting VPX, DockAlign checks the last table for you.");
+        tips.SetToolTip(manual,"Type in the offsets VPX shows in Virtual Reality Settings while you play.\nYou rarely need this: after you exit VPX, DockAlign reads them for you.");
         manual.Click+=(s,e)=>Try(()=>{CaptureCalibration();ReviewPosition();});
         var support=new Button();
         Add(support,"Status and backups",207,370,174,38);
@@ -741,16 +741,22 @@ sealed partial class DockAlign : Form {
     static int Main(string[] args) {
         if(args.Length==3 && args[0]=="--finish-table")return FinishTable(args[1],args[2]);
         if(args.Length==2 && args[0]=="--finish-alignment")return FinishAlignment(args[1]);
+        // Update now starts the new copy with --updated while the old one is still closing.
+        bool updated=args.Length==1 && args[0]=="--updated";
         using (var gate = new System.Threading.Mutex(false, @"Local\VPXDockAlign5436")) {
-            if (!gate.WaitOne(0)) {
+            bool free;
+            try{free=gate.WaitOne(updated?15000:0);}catch(System.Threading.AbandonedMutexException){free=true;}
+            if (!free) {
                 MessageBox.Show(Brand+" is already open.");
                 return 1;
             }
             try {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                var window=new DockAlign(args.Length == 1 ? args[0] : null);
-                if(args.Length==0 && !File.Exists(Profile) && !File.Exists(SetupFile))
+                CleanOldFiles(Home);
+                var window=new DockAlign(args.Length == 1 && !updated ? args[0] : null);
+                if(File.Exists(UpdateNotesFile))window.Shown+=(s,e)=>window.Try(window.FinishUpdate);
+                else if(args.Length==0 && !File.Exists(Profile) && !File.Exists(SetupFile))
                     window.Shown+=(s,e)=>((Button)window.Controls["SetupWizard"]).PerformClick();
                 Application.Run(window);
             } catch (Exception e) {

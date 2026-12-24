@@ -32,7 +32,7 @@ class TableUi {
         if(error!=null)throw error;
         if(!seen)throw new Exception("Dialog did not open "+button);
     }
-    static void WizardSave(int expected,int choice,bool cancel,bool preset=false,bool generic=false){
+    static void WizardSave(int expected,int choice,bool cancel,bool preset=false,bool generic=false,int tilt=-1,bool other=false,int modeKept=-1){
         Exception error=null;int page=0;
         using(var timer=new Timer{Interval=90}){
             timer.Tick+=(s,e)=>{
@@ -73,20 +73,45 @@ class TableUi {
                         }
                     }
                     if(page==4){
+                        var levels=d.Controls.OfType<RadioButton>().Where(r=>r.Name.StartsWith("WizardTilt")).OrderBy(r=>r.Name).ToArray();
+                        var advice=d.Controls["WizardTiltAdvice"] as Label;
+                        if(other){
+                            var none=d.Controls["WizardTiltUnavailable"] as Label;
+                            Check(levels.Length==0 && advice==null && none!=null && none.Text.Contains("10.9") &&
+                                d.Controls.OfType<Label>().All(l=>l.GetPreferredSize(new Size(l.Width,0)).Height<=l.Height),
+                                "tilt levels are withheld outside VPX 10.9");
+                            Snap(d,"wizard-tilt-other");
+                        }else{
+                        Check((levels.Length==3 || levels.Length==4) && levels.Count(r=>r.Checked)==1 && levels[0].Text.Contains("2.85") &&
+                            levels[1].Text.Contains("3.40") && levels[2].Text.Contains("4.00") && levels[2].Text.Contains("VPX default"),
+                            "tilt page offers tight, medium and loose with one selected");
+                        Check(d.Controls.OfType<Label>().All(l=>l.GetPreferredSize(new Size(l.Width,0)).Height<=l.Height) &&
+                            advice.Bottom<Button(d,"Next").Top,"tilt page text fits");
+                        if(preset){
+                            Check(levels[0].Checked && levels[0].Text.Contains("recommended") && advice.Text.Contains("recommended"),
+                                "tight is selected and recommended after the X-Arcade preset");
+                            Snap(d,"wizard-tilt");
+                        }
+                        if(generic)Check(!levels[0].Text.Contains("recommended") && advice.Text.Contains("start with Loose"),
+                            "generic cabinets are pointed at the loose default");
+                        if(tilt>=0)levels[tilt].Checked=true;
+                        }
+                    }
+                    if(page==5){
                         var options=d.Controls.OfType<RadioButton>().ToArray();
                         Check(options.Length==3 && options[expected].Checked,"wizard remembers position scope");
                         options[choice].Checked=true;
                         Check(options.All(o=>o.AccessibleDescription.Length>100),"position choice guidance");
                         if(choice==2)Snap(d,"wizard-position");
                     }
-                    if(page==5){
+                    if(page==6){
                         var hint=d.Controls["WizardStageTracking"] as Label;
                         Check(hint!=null && hint.Text.Contains("room-scale") && hint.Text.Contains("Center to play space (Stage tracking)") &&
                             hint.Bottom<=Button(d,"Finish").Top && hint.GetPreferredSize(new Size(hint.Width,0)).Height<=hint.Height,
                             "room-scale guidance fits above Finish");
                         if(preset)Snap(d,"wizard-stage");
                     }
-                    var next=Button(d,page==5?"Finish":page==4 && cancel?"Close":"Next");
+                    var next=Button(d,page==6?"Finish":page==5 && cancel?"Close":"Next");
                     next.PerformClick();
                     timer.Start();
                 }catch(Exception ex){error=ex;d.Close();}
@@ -94,9 +119,9 @@ class TableUi {
             timer.Start();Button(home,"Setup wizard...").PerformClick();timer.Stop();
         }
         if(error!=null)throw error;
-        int actual=cancel?expected:choice;
+        int actual=cancel?(modeKept<0?expected:modeKept):choice;
         string file="settings/auto-save.txt";
-        Check(page==(cancel?4:5) && ((ComboBox)app.GetField("autoSave",Private).GetValue(home)).SelectedIndex==actual &&
+        Check(page==(cancel?5:6) && ((ComboBox)app.GetField("autoSave",Private).GetValue(home)).SelectedIndex==actual &&
             (actual==0?!File.Exists(file):File.ReadAllText(file).EndsWith(" table")== (actual==1)),"wizard navigation, saved scope and home sync");
     }
     static void Select(string path){app.GetMethod("SelectTable",Private).Invoke(home,new object[]{path});}
@@ -148,7 +173,10 @@ class TableUi {
                 }
             }
             if(players.Length==2){
-                WizardSave(0,1,true);
+                // A fresh install opens on Current table only. Closing saves nothing, and a chosen Off is remembered.
+                WizardSave(1,2,true,modeKept:0);
+                WizardSave(1,0,false);
+                Check(!File.Exists("settings/auto-save.txt") && File.Exists("settings/auto-save-chosen.txt"),"Off chosen in the wizard is recorded");
                 WizardSave(0,1,false);
                 string stamp=File.ReadAllText("settings/auto-save.txt");
                 WizardSave(1,1,false);
@@ -325,7 +353,29 @@ class TableUi {
                 File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id.Replace("_1","_2")+".inputs"),"");
                 WizardSave(current,current,false);
                 Check(File.ReadAllText(ini)==saved,"unchecked preset leaves existing tuning alone");
+                WizardSave(current,current,false,false,false,1);
+                string medium=File.ReadAllText(ini);
+                Check(medium.Contains("PlumbThresholdAngle = 3.4") && medium.Contains("SimulatedPlumb = 1") &&
+                    medium.Replace("PlumbThresholdAngle = 3.4","PlumbThresholdAngle = 2.85")==saved &&
+                    Directory.GetFiles("settings","before-tilt-private-*.ini").Length==1,"tilt page saves the angle alone, with a backup");
+                WizardSave(current,current,false);
+                Check(File.ReadAllText(ini)==medium,"a chosen tilt level stays and does not bring the preset back");
                 WizardSave(current,current,false,false,true);
+                Check(File.ReadAllText(ini)==medium,"generic pass keeps the saved tilt");
+                var versions=(ComboBox)home.Controls["PlayerPicker"];
+                Func<string,int> pick=folder=>versions.Items.IndexOf(app.GetMethod("PlayerLabel",flags).Invoke(null,new object[]{folder}));
+                versions.SelectedIndex=pick(players[1]);
+                string oldInput=(string)app.GetProperty("InputData",flags).GetValue(null,null);
+                Check(Path.GetFullPath(oldInput)!=Path.GetFullPath(input),"10.8 keeps its own input profile");
+                string oldIni=Path.Combine(oldInput,"VPinballX.ini");
+                File.WriteAllText(Path.Combine(oldInput,"arcade2tv-xr-purple-v1-"+id+".inputs"),"");
+                File.WriteAllText(oldIni,"[Input]\nMapping.Credit1 = Key;34\n");
+                WizardSave(current,current,false,true,false,-1,true);
+                string old=File.ReadAllText(oldIni);
+                Check(old.Contains("Mapping.Nudge0.Type = 2") && old.Contains(id+";512;A;0.180000") && !old.Contains("PlumbThresholdAngle"),
+                    "on 10.8 the preset applies the nudge tuning and leaves tilt alone");
+                versions.SelectedIndex=pick(players[0]);
+                Check(File.ReadAllText(ini)==medium,"the 10.8 pass leaves the 10.9 tilt alone");
             }
         }
     }

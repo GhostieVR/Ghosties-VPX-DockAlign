@@ -181,6 +181,15 @@ class ControlsTest {
             }
             if(failure!=null)throw failure;
             Check(File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 -0.02","height alone preserves X and Y");
+            // Cabinet defaults mode on a table with its own position: both move by the adjustment alone.
+            string own=(string)app.GetMethod("TableFile",Static).Invoke(null,new object[]{table,".position"});
+            File.WriteAllText(profile,original);File.WriteAllText(own,"0.65 0.005 -0.25 0.1\r\n");File.WriteAllText(flag,"1");
+            token++;File.WriteAllText(marker,"v2 "+token+" 2147483647 private 0.1 10.5 1.25 12.5 0.65 0.005 -0.25\n"+table+"\n");
+            pose(1.25m,0,1);
+            Check(finish()==0 && File.ReadAllText(profile).Trim()=="0.65 0.005 -0.25 0.04" && File.ReadAllText(own).Trim()=="0.65 0.005 -0.25 0.11",
+                "a table with its own position moves the shared position by the adjustment and keeps it too");
+            Check(File.ReadAllText(Path.Combine(data,"before-alignment-"+token+".txt.table")).Trim()=="0.65 0.005 -0.25 0.1","the table position is backed up");
+            File.Delete(own);
             // Migrated VPX profiles can keep the old angle indefinitely.
             File.WriteAllText(profile,original);
             File.WriteAllText(flag,"1");
@@ -543,9 +552,13 @@ class ControlsTest {
                     Check(tips.GetToolTip(child)==tips.GetToolTip(c),"spinner help");
             }
             var angleField=(NumericUpDown)editorType.GetField("plumb",Private).GetValue(dialog);
-            Check(tips.GetToolTip(angleField).Contains("4 degrees") && tips.GetToolTip(angleField).Contains("0.25"),"tilt tuning guidance");
+            // Reference angles appear on VPX 10.9 only. Elsewhere the help stays short.
+            bool angles=(bool)app.GetMethod("Is109",Static).Invoke(null,new object[]{app.GetField("Root",Static).GetValue(null)});
+            string tiltTip=tips.GetToolTip(angleField);
+            Check(tiltTip.Contains("0.25") && tiltTip.Contains("2.85")==angles && tiltTip.Contains("3.40")==angles &&
+                (angles || (tiltTip.Contains("adjust by feel") && tiltTip.Split('\n').Length<=5)),"tilt tuning guidance");
             Check(tips.GetToolTip((Control)editorType.GetField("setPlumb",Private).GetValue(dialog)).Contains("Leave clear"),"tilt save scope");
-            foreach(string pair in new[]{"smoothing|vibration","suppression|50 ms near center","recovery|150 ms"}){
+            foreach(string pair in new[]{"smoothing|vibration","suppression|10 points","recovery|150 ms"}){
                 string[] parts=pair.Split('|');
                 var field=(NumericUpDown)editorType.GetField(parts[0],Private).GetValue(dialog);
                 var caption=dialog.Controls.Cast<Control>().Single(c=>c.Text==field.AccessibleName);
@@ -553,16 +566,21 @@ class ControlsTest {
             }
             var limits=(NumericUpDown[])editorType.GetField("limit",Private).GetValue(dialog);
             limits[0].Value=.5m;
-            Check(tips.GetToolTip(limits[0]).Contains("59%") && tips.GetToolTip(limits[0]).Contains("4.903") &&
+            Check(tips.GetToolTip(limits[0]).Contains("59%") &&
                 tips.GetToolTip(limits[1]).Contains("100%"),"live per-axis example");
             limits[0].Value=1m;
             Console.WriteLine("PASS nudge help, spinner coverage and per-axis calculations.");
             var result=editorType.GetMethod("Result").Invoke(dialog,null);
             string restored=(string)applyTune.Invoke(result,new object[]{direct,id});
-            Check(restored.Contains("PlumbThresholdAngle = 2.85") && restored.Contains("SimulatedPlumb = 1"),"preset tilt");
-            ((CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog)).Checked=false;
+            // The preset's tilt angle is for VPX 10.9. On any other release it leaves tilt as saved.
+            Func<string,string> savedAngle=settings=>(string)app.GetMethod("Read",Static).Invoke(null,new object[]{settings,"Player","PlumbThresholdAngle"});
+            bool newer=(bool)app.GetMethod("Is109",Static).Invoke(null,new object[]{app.GetField("Root",Static).GetValue(null)});
+            var tiltBox=(CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog);
+            Check(newer?tiltBox.Checked && restored.Contains("PlumbThresholdAngle = 2.85") && restored.Contains("SimulatedPlumb = 1")
+                :!tiltBox.Checked && savedAngle(restored)==savedAngle(direct),newer?"preset tilt":"preset leaves tilt alone outside VPX 10.9");
+            tiltBox.Checked=false;
             var unchanged=editorType.GetMethod("Result").Invoke(dialog,null);
-            string customTilt=restored.Replace("PlumbThresholdAngle = 2.85","PlumbThresholdAngle = 3.35");
+            string customTilt=(string)app.GetMethod("Put",Static).Invoke(null,new object[]{restored,"Player","PlumbThresholdAngle","3.35"});
             Check(((string)applyTune.Invoke(unchanged,new object[]{customTilt,id})).Contains("PlumbThresholdAngle = 3.35"),"preserve existing tilt");
             var preset=tune.GetMethod("Load").Invoke(null,new object[]{restored,id});
             Check(((decimal[])tune.GetField("Dead").GetValue(preset)).SequenceEqual(new decimal[]{18,18}) &&

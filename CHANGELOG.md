@@ -4,6 +4,24 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.9
+
+**Update from inside DockAlign.** When **Check for updates** finds a newer release it offers **Update now**. DockAlign downloads the release ZIP, checks it against the SHA-256 GitHub publishes, backs up the program files to `settings\update-backups`, replaces them, restarts, refreshes the plugin where automatic alignment is enabled and shows the release notes. Your `settings` folder is never changed. Versions up to 1.13.8 update by hand once.
+
+**Tilt levels.** The setup wizard has a new page with three tilt levels for VPX 10.9: tight 2.85°, medium 3.40° and loose 4.00° (the VPX default). Tight is recommended only with the X-Arcade Sensor nudge type. Ghostie's nudge defaults set 2.85° on VPX 10.9 only.
+
+**Per-table saving by default.** On a new setup, **Auto-save position** starts on **Current table only**, so each table you adjust keeps its own position. Before, it started on Off. An existing copy keeps its choice.
+
+**Fixed.** With Auto-save position on Cabinet defaults, adjusting a table that has its own saved position copied that table's values into the shared position. The shared position now moves by the amount you adjusted, and that table's own position moves with it.
+
+**Guide.** New [X-Arcade features](docs/guide.md#x-arcade-features) section with charts of the nudge filter and the guided plunger. Thirteen hover tips reworded.
+
+## 1.13.8
+
+**The VR X-Arcade now matches the real one.** The model in the VR games list is drawn from measurements of a real Arcade2TV-XR and checked against the cabinet in passthrough. The deck is shorter, the button rows are straight with 40 mm spacing, the side flipper buttons sit further back and lower, and the whole model sits 20 mm closer to you. If you saved a **Cabinet trim** for the old model, check it again. To check the fit, put `1` in `settings\cabinet-see-through.txt` and restart VPX.
+
+**ROM volume moved to R7 and R8.** New defaults for the purple X-Arcade: R7 is Service 2 (ROM volume down), R8 is Service 3 (ROM volume up) and R5 is unassigned. A saved profile keeps its actions; use **Restore actions** to take the new defaults.
+
 ## 1.13.7
 
 **DockAlign no longer asks about every new VPX build.** Any build of VPX 10.9.0 or 10.8.1 (from 5436) aligns without the "Untested VPX build" question, whatever its build number. DockAlign asks only for a different VPX release, such as 10.9.1.

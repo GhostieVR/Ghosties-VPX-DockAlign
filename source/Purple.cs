@@ -188,6 +188,38 @@ sealed partial class DockAlign {
         var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
         SaveControlFiles(changes,originals);
     }
+    // The setup wizard's three tilt levels, for VPX 10.9. Tight is the preset's angle, tuned with
+    // the X-Arcade Sensor nudge type. Loose is where VPX 10.9 starts with no saved angle.
+    static readonly decimal[] TiltLevels={2.85m,3.4m,4m};
+    static decimal? SavedTilt(){
+        decimal angle;
+        return NudgeTune.ValidAngle(Read(InitialSettings(ControlSource),"Player","PlumbThresholdAngle"),out angle)?angle:(decimal?)null;
+    }
+    static string WithTilt(string text,decimal angle){
+        if(angle<.15m || angle>15m)throw new ArgumentException("Invalid plumb threshold.");
+        string bom=Bytes.GetString(System.Text.Encoding.UTF8.GetPreamble());
+        bool marked=text.StartsWith(bom,StringComparison.Ordinal);
+        if(marked)text=text.Substring(bom.Length);
+        text=Put(text,"Player","SimulatedPlumb","1");
+        return (marked?bom:"")+Put(text,"Player","PlumbThresholdAngle",angle.ToString("0.######",Inv));
+    }
+    // Tilt alone: nudge sensors, filters and buttons stay as saved.
+    static void SaveTilt(decimal angle){
+        RequireInputTarget();
+        RequireClosed();
+        string ini=PrivateIni,old=InitialSettings(ini);
+        bool sync=OwnsNormal();
+        string normal=sync?File.ReadAllText(Normal,Bytes):null;
+        Directory.CreateDirectory(InputData);
+        Directory.CreateDirectory(Data);
+        string stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
+        Write(Path.Combine(Data,"before-tilt-private-"+stamp+".ini"),old,Bytes);
+        if(sync)Write(Path.Combine(Data,"before-tilt-normal-"+stamp+".ini"),normal,Bytes);
+        var changes=new Dictionary<string,string>{{ini,WithTilt(old,angle)}};
+        if(sync)changes[Normal]=WithTilt(normal,angle);
+        var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
+        SaveControlFiles(changes,originals);
+    }
     static string Sensor(string text, string id, bool nudge, int pullAxis, bool reverse, PlungerTune? plungerTune=null) {
         string kind = nudge ? "Nudge" : "Plunger", countKey = kind + "SensorCount";
         string[] fields = nudge ? new[] { "X", "Y", "AccX", "AccY", "VelX", "VelY" } : new[] { "Position", "Velocity" };

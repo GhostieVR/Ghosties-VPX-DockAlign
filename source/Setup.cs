@@ -82,18 +82,18 @@ sealed partial class DockAlign {
         refresh();
         Style(f,automatic);
     }
-    static RadioButton[] PositionSaveStep(Form f,ToolTip tips){
+    static RadioButton[] PositionSaveStep(Form f,WrapTip tips){
         PlaceSetup(f,new Label(),"After you align a table and adjust its position, should DockAlign save those changes automatically?",22,90,496,48);
         var choices=new[]{"Off","Current table only","All tables (cabinet defaults)"};
         var details=new[]{"Review changes and decide whether to keep them yourself.",
-            "Save a separate position for each table you adjust.",
-            "Update the shared position. Tables with their own saved positions keep them."};
+            "Recommended. Tables sit at different heights, so each one you adjust keeps its own position.",
+            "Move every table together, for when you move your chair or cabinet. Switch back afterwards."};
         var examples=new[]{
             "Good for experimenting. Review the adjustment before starting another game.\nTurning auto-save off keeps positions you already saved.",
             "Choose this if one table sits too high or too far away. Align, adjust it and exit without aligning again.\nThe next time you align that table, DockAlign uses its saved position.",
             "Choose this if you moved your chair or cabinet. Adjust one table to update the shared position.\nTables with individual positions keep them. To include one, reset its position in Table profile."};
         var buttons=new RadioButton[3];
-        int current=AutoMode();
+        int current=AutoUnset()?1:AutoMode();
         for(int i=0;i<3;i++){
             int y=147+67*i;
             buttons[i]=PlaceSetup(f,new RadioButton{Checked=current==i,ForeColor=WizardAccent,
@@ -111,7 +111,7 @@ sealed partial class DockAlign {
     void ApplyPositionSaveStep(RadioButton[] buttons){
         int selected=Array.FindIndex(buttons,b=>b.Checked);
         if(selected<0)throw new InvalidOperationException("Choose a position saving option.");
-        if(selected!=AutoMode())SetMode(selected);
+        if(selected!=AutoMode() || AutoUnset())SetMode(selected);
         autoSave.SelectedIndex=AutoMode();
         ReviewPosition();
     }
@@ -132,7 +132,8 @@ sealed partial class DockAlign {
         try{
             var now=NudgeTune.Load(InitialSettings(ControlSource),id);
             var want=GhostieAxes();
-            return now.Mode==2 && XArcadeSettle()==want.Settle && now.Strength==want.Strength && now.PlumbAngle==want.PlumbAngle &&
+            // Tilt is left out: it has its own wizard page, and a level chosen there is not a reason to offer the preset again.
+            return now.Mode==2 && XArcadeSettle()==want.Settle && now.Strength==want.Strength &&
                 now.Dead.SequenceEqual(want.Dead) && now.Scale.SequenceEqual(want.Scale) && now.Limit.SequenceEqual(want.Limit) &&
                 MotionSettings.Load().Encode()==GhostieFilters(MotionSettings.Load()).Encode();
         }catch{return null;}
@@ -148,21 +149,68 @@ sealed partial class DockAlign {
             SaveTune(id,GhostieAxes(),current,motion);
         }
     }
+    // Three levels, plus the saved angle when it is none of them. Nothing is preselected that
+    // would change VPX: Next saves only when the choice differs from the one shown on arrival.
+    // The angles were measured on VPX 10.9. Any other release gets an explanation and no choices.
+    static RadioButton[] TiltStep(Form f,WrapTip tips,bool generic,out int initial){
+        if(!Is109(Root)){
+            initial=-1;
+            PlaceSetup(f,new Label{ForeColor=WizardAccent,Font=new Font(f.Font,FontStyle.Bold)},"These tilt levels are for VPX 10.9.",22,95,496,26);
+            PlaceSetup(f,new Label{Name="WizardTiltUnavailable"},"DockAlign offers a tight, medium and loose tilt angle that were measured on VPX 10.9. The selected VPX folder runs another version, where the same angles are not recommended. Next leaves its tilt setting as it is.",22,128,496,88);
+            PlaceSetup(f,new Label{ForeColor=Muted},"To set an angle by hand, open Controls and nudge, choose Tune nudge and check Set tilt threshold.",22,222,496,46);
+            return new RadioButton[0];
+        }
+        decimal? saved=SavedTilt();
+        bool sensor=!generic && XArcadeSettle()>=0;
+        PlaceSetup(f,new Label(),"VPX hangs a simulated plumb bob inside the cabinet. Every nudge swings it. When it swings past the angle below, the game gives a tilt warning. A smaller angle tilts sooner.",22,90,496,64);
+        string[] names={"Tight","Medium","Loose"};
+        string[] details={
+            "Competitive, like a strictly set up machine. Hard shoves earn warnings. Tuned with the X-Arcade Sensor nudge type.",
+            "In between. Room for firm nudges, and rough play still tilts.",
+            "Where VPX 10.9 starts when no angle is saved, and the most forgiving of the three."};
+        const string help="Each table decides how many warnings end the ball, so try a few games before changing again.\n"+
+            "For any other angle from 0.15 to 15 degrees, open Controls and nudge, choose Tune nudge\n"+
+            "and check Set tilt threshold. Changing tilt keeps your nudge strength, filters and buttons.";
+        int custom=saved.HasValue && !TiltLevels.Contains(saved.Value)?1:0;
+        initial=!saved.HasValue?2:custom==1?3:Array.IndexOf(TiltLevels,saved.Value);
+        var buttons=new RadioButton[3+custom];
+        var bold=new Font(f.Font,FontStyle.Bold);
+        f.Disposed+=(s,e)=>bold.Dispose();
+        for(int i=0;i<buttons.Length;i++){
+            int y=162+70*i;
+            string title=i==3?"Keep my setting: "+saved.Value.ToString("0.00",Inv)+" degrees":
+                names[i]+": "+TiltLevels[i].ToString("0.00",Inv)+" degrees"+(i==0 && sensor?" (recommended with X-Arcade Sensor)":i==2?" (VPX default)":"");
+            string detail=i==3?"Set in Tune nudge or in VPX. Next leaves it as it is.":details[i];
+            var button=buttons[i]=PlaceSetup(f,new RadioButton{Name="WizardTilt"+i,Checked=i==initial,ForeColor=WizardAccent,Font=bold,
+                AccessibleDescription=detail+" "+help},title,22,y,496,26);
+            var label=PlaceSetup(f,new Label{Cursor=Cursors.Hand},detail,43,y+27,466,42);
+            tips.SetToolTip(button,help);tips.SetToolTip(label,help);
+            label.Click+=(s,e)=>{button.Checked=true;button.Focus();};
+        }
+        int below=162+70*buttons.Length+6;
+        PlaceSetup(f,new Label{Name="WizardTiltAdvice",ForeColor=Teal},sensor?
+            "You use the X-Arcade Sensor nudge type, so Tight is the recommended level. Medium and Loose are easier on casual players.":
+            "Tight was tuned for the X-Arcade Sensor nudge type. With any other nudge setup, start with Loose and tighten it if the game never tilts.",22,below,496,46);
+        PlaceSetup(f,new Label{ForeColor=Muted},"Next saves a change. Close VPX first. Your current level stays selected until you pick another. Hover for other angles.",22,below+50,496,46);
+        return buttons;
+    }
     void SetupWizard(){
         int step=0;
         bool generic=GenericMode;
-        string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","Auto-save table position?","Setup complete"};
+        string[] titles={"Choose your cabinet","How do you start your tables?","Cabinet buttons and plunger","How easily should the game tilt?","Auto-save table position?","Setup complete"};
         while(true){
             bool xrSetup=step==2 && !generic;
-            int height=step==1?524:xrSetup?768:step==3?535:step==4?550:375;
-            using(var tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
+            // The tilt page grows by one row when the saved angle is none of the three levels.
+            int height=step==1?524:xrSetup?768:step==3 && Is109(Root)?(SavedTilt().HasValue && !TiltLevels.Contains(SavedTilt().Value)?615:545):step==4?535:step==5?550:375;
+            using(var tips=new WrapTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true})
             using(var f=SetupDialog(xrSetup?"Set up your X-Arcade2TV-XR":titles[step],"Setup wizard    /    "+(step+1)+" of "+titles.Length+(step==2 && generic?"    /    Optional":""),height)){
                 var back=PlaceSetup(f,new Button{DialogResult=DialogResult.Retry},"Back",22,height-59,100,36);
                 back.Enabled=step>0;
                 f.CancelButton=PlaceSetup(f,new Button{DialogResult=DialogResult.Cancel},"Close",276,height-59,110,36);
-                var next=PlaceSetup(f,new Button(),step==4?"Finish":"Next",398,height-59,120,36);
+                var next=PlaceSetup(f,new Button(),step==5?"Finish":"Next",398,height-59,120,36);
                 Button primary=next;
-                RadioButton[] saveChoices=null;
+                RadioButton[] saveChoices=null,tiltChoices=null;
+                int tiltShown=-1;
                 CheckBox preset=null,soft=null;
                 ComboBox device=null;
                 Action refreshDevices=null;
@@ -184,17 +232,18 @@ sealed partial class DockAlign {
                             preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
                                 "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
                             var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
-                            const string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
-                                "It enables simulated tilt at 2.85 degrees. Lower angles make it easier to tilt.\n"+
-                                "Standalone 7267 starts at 4 degrees. Your buttons, plunger and table overrides stay as saved.\n\n"+
-                                "Already happy with your nudges? Clear this box. To change tilt alone, open\n"+
-                                "Controls and nudge, choose Tune nudge and check Set tilt threshold.";
+                            string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
+                                (Is109(Root)?"It enables simulated tilt at 2.85 degrees. Lower angles make it easier to tilt.\n"+
+                                "Standalone 7267 starts at 4 degrees. ":"Tilt stays as saved: the preset's 2.85 degrees is for VPX 10.9. ")+
+                                "Your buttons, plunger and table overrides stay as saved.\n\n"+
+                                "Already happy with your nudges? Clear this box. To change tilt alone, use the\n"+
+                                "next page, which offers 2.85 (tight), 3.40 (medium) and 4.00 (loose) on VPX 10.9.";
                             tips.SetToolTip(preset,presetHelp);tips.SetToolTip(summary,presetHelp);
                             preset.AccessibleDescription=presetHelp;
                             var deviceLabel=PlaceSetup(f,new Label(),"Main X-Arcade controller",43,328,472,23);
                             device=PlaceSetup(f,new ComboBox{Name="WizardNudgeDevice",DropDownStyle=ComboBoxStyle.DropDownList,
                                 AccessibleName="Main X-Arcade controller"},"",43,354,472,31);
-                            const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.\nWith several saved profiles the newest is selected. Older ones are usually ids VPX no longer uses.";
+                            const string portHelp="Choose the port that handles your cabinet buttons and nudging.\nIf the plunger has its own port, keep that one for the plunger.\nMissing a controller? Open controls, save its buttons and return here.\nWith several saved profiles the newest is selected. Older ones are usually ports VPX no longer sees.";
                             tips.SetToolTip(device,portHelp);tips.SetToolTip(deviceLabel,portHelp);
                             device.AccessibleDescription=portHelp;
                             var note=PlaceSetup(f,new Label{ForeColor=Muted},"",43,400,472,66);
@@ -277,9 +326,12 @@ sealed partial class DockAlign {
                         });
                         break;
                     case 3:
-                        saveChoices=PositionSaveStep(f,tips);
+                        tiltChoices=TiltStep(f,tips,generic,out tiltShown);
                         break;
                     case 4:
+                        saveChoices=PositionSaveStep(f,tips);
+                        break;
+                    case 5:
                         PlaceSetup(f,new Label(),"Click Finish to return to DockAlign.",22,95,496,30);
                         PlaceSetup(f,new Label(),"1.  Launch a table as usual and wait until you can see it in VR.",22,141,496,44);
                         PlaceSetup(f,new Label(),"2.  Wake both controllers and place them in their holders.",22,188,496,44);
@@ -300,7 +352,12 @@ sealed partial class DockAlign {
                     }
                     if(step==2 && xrSetup && soft.Checked!=(SoftPlunger && Is109(Root)))
                         using(Guard())ApplySoftPlunger(soft.Checked);
-                    if(step==3)ApplyPositionSaveStep(saveChoices);
+                    if(step==3 && tiltChoices.Length>0){
+                        int level=Array.FindIndex(tiltChoices,b=>b.Checked);
+                        if(level<0)throw new InvalidOperationException("Choose a tilt level.");
+                        if(level!=tiltShown)using(Guard())SaveTilt(TiltLevels[level]);
+                    }
+                    if(step==4)ApplyPositionSaveStep(saveChoices);
                     if(step==1 && Compatibility(Path.Combine(Root,"VPinballX_BGFX64.exe"),0)==0)
                         throw new IOException("Click Browse to choose a supported VPX BGFX folder.");
                     f.DialogResult=DialogResult.OK;

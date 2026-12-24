@@ -156,7 +156,7 @@ sealed partial class DockAlign {
         Hardware model=GenericMode?Generic:XR;
         Button cabinetMap, nudgeButton;
         string[] before=new string[0];
-        readonly ToolTip help=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000,ShowAlways=true};
+        readonly WrapTip help=new WrapTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=20000,ShowAlways=true};
         readonly Button buttonsOnly=new Button();
         readonly CheckBox analog = new CheckBox { Checked = true };
         readonly Label nudgeReadout=new Label();
@@ -349,7 +349,7 @@ sealed partial class DockAlign {
             help.SetToolTip(percent,help.GetToolTip(travel));
             help.SetToolTip(tunePlunger,"Adjust dead zone, travel scale and limit. Choose Save all here to keep plunger edits.");
             help.SetToolTip(analog,"Check to set up cabinet and left stick nudging with Save all.\nClear to preserve existing nudge settings. This does not turn nudging off.");
-            help.SetToolTip(tune,"Adjust strength, dead zones and direction. Save nudge saves separately, regardless of the checkbox.");
+            help.SetToolTip(tune,"Adjust strength, dead zones and direction. Save nudge saves separately, whether or not Include nudge in Save all is checked.");
             help.SetToolTip(nudgeReadout,"Raw side (X) and front (Y) input. Peak holds a tap for 0.85 seconds. Release the plunger and center the left stick first.");
             help.SetToolTip(buttonsOnly,"Save actions and learned inputs without needing a plunger. Pending plunger edits are discarded. Nudge stays unchanged.");
             help.SetToolTip(cancel,"Discard pending button and plunger edits. Changes already saved in Tune nudge stay in effect.");
@@ -761,7 +761,7 @@ sealed partial class DockAlign {
             NumericUpDown Number(int x,int y,decimal max,int digits,decimal step){
                 return Add(new NumericUpDown{Maximum=max,DecimalPlaces=digits,Increment=step},"",x,y,151,29);
             }
-            readonly ToolTip tips=new ToolTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
+            readonly WrapTip tips=new WrapTip{InitialDelay=350,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
             protected override void Dispose(bool disposing){
                 if(disposing){tips.Dispose();if(layer!=IntPtr.Zero){FreeLibrary(layer);layer=IntPtr.Zero;}}
                 base.Dispose(disposing);
@@ -780,12 +780,12 @@ sealed partial class DockAlign {
                 Help(axis+"\n"+scaleHelp+"\nThe maximum before filtering and strength is "+
                     (unit*cap).ToString("0.###",Inv)+" m/s².",scale[j]);
                 Help(axis+"\n"+limitHelp+"\nWith these settings the cap starts at "+raw.ToString("0.##",Inv)+
-                    "% raw travel.\nThe capped signal is "+(unit*cap).ToString("0.###",Inv)+" m/s² before filtering and strength.",limit[j]);
+                    "% raw travel.",limit[j]);
             }
             const string scaleHelp="Sets how strongly VPX reads this axis across its whole range.\nAt 9.81, full input with Limit 1 represents about 1 g.\nDouble the scale and the same tap sends twice the acceleration.\nUse Nudge strength first if both directions feel too strong.";
-            const string limitHelp="Caps strong hits while leaving smaller inputs below the cap unchanged.\nVPX removes the dead zone, rescales the remaining range, then applies this cap.\n1 allows the full range. At 0.5 the signal stops growing halfway through it.\nThis cannot shorten rocking already in progress.";
+            const string limitHelp="Caps strong hits while leaving smaller inputs below the cap unchanged.\n1 allows the full range. At 0.5 the signal stops growing halfway through it.\nThis cannot shorten rocking already in progress.";
             const string deadHelp="Ignores small movements around center. At 15%, readings from −15% to +15% give zero.\nVPX stretches the remaining range to full travel. Raise this just above idle noise.\nLower it if gentle taps disappear.";
-            const string reverseHelp="Flips direction on this axis without changing sensitivity.\nIf side nudges go the wrong way, reverse X. If front taps fail, try reversing Y.\nIntent mode recognizes front pushes in the negative Y direction.";
+            const string reverseHelp="Flips direction on this axis without changing sensitivity.\nIf side nudges go the wrong way, reverse X. If front taps fail, try reversing Y.\nIn Intent mode front taps register in one direction only, so try Reverse if they do nothing.";
             readonly NumericUpDown smoothing,suppression,recovery;
             readonly TraceGraph[] graphs={new TraceGraph(),new TraceGraph()};
             readonly Label[] output={new Label(),new Label()};
@@ -852,7 +852,11 @@ sealed partial class DockAlign {
                 var settleLabel=Add(new Label(),"Cabinet settle (%)",20,221,205,25);settle=Number(234,217,100,0,5);
                 settle.Value=50;settle.AccessibleName="Cabinet settle in percent";
                 Help(SettleHelp,settleLabel,settle);
-                Help("Chooses how a slap on the cabinet becomes a push on the ball.\n\n"+IntentHelp+"\n\n"+DirectHelp+(xArcade?"\n\n"+XArcadeHelp:""),modeLabel);
+                Help("Chooses how a slap on the cabinet becomes a push on the ball.\n\n"+
+                    "Intent Sensor: VPX finds each push and rocks a simulated cabinet. Works with any sensor.\n"+
+                    "Cabinet Sensor (direct): the ball follows the sensor exactly. For a calibrated sensor.\n"+
+                    (xArcade?"X-Arcade Sensor: built for the X-Arcade. One slap gives one push and one return.\n":"")+
+                    "\nPick a type and hover over the list for detail.",modeLabel);
                 Help("Adjusts both directions together. Start at 60%. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
                 Help("Only direct Cabinet Sensor mode uses this weight to calculate force.\nChanging it has no effect in Intent mode.",weightLabel,weight,inactiveWeight);
                 mode.SelectedIndexChanged+=(s,e)=>{
@@ -863,6 +867,8 @@ sealed partial class DockAlign {
                         :"Intent mode looks for a push and lets VPX's simulated cabinet rock from it. Adjust strength in small steps. Cabinet weight is unused.";
                     Help(XArcadeMode?XArcadeHelp:weight.Enabled?DirectHelp:IntentHelp,mode,hint);
                     if(smoothing!=null)foreach(var field in new[]{smoothing,suppression,recovery})field.Enabled=!XArcadeMode;
+                    // With no saved angle, suggest the tight one only alongside the X-Arcade Sensor it was tuned with.
+                    if(plumb!=null && !current.PlumbAngle.HasValue && !setPlumb.Checked)plumb.Value=TiltLevels[XArcadeMode && Is109(Root)?0:2];
                     for(int j=0;j<2;j++){states[j]=new NudgeState();}
                 };
                 string[] names={"Dead zone (%)","Unit scale (m/s²)","Limit (0 to 1)","Reversed axis"};
@@ -904,17 +910,20 @@ sealed partial class DockAlign {
                 setPlumb=Add(new CheckBox(),"Set tilt threshold (degrees)",583,568,208,29);
                 plumb=Number(790,568,15,2,.05m);
                 plumb.Minimum=.15m;plumb.AccessibleName="Plumb threshold in degrees";
-                plumb.Value=current.PlumbAngle ?? GhostieAxes().PlumbAngle.Value;
+                plumb.Value=current.PlumbAngle ?? TiltLevels[2];
                 plumb.Enabled=false;
                 setPlumb.CheckedChanged+=(s,e)=>plumb.Enabled=setPlumb.Checked;
-                const string tiltHelp="VPX tilts when the simulated bob swings far enough to touch the ring.\n"+
-                    "Lower the angle if hard nudges rarely register. Raise it if light taps give warnings.\n"+
-                    "Try 0.25 degrees at a time on the same table. Each table handles warnings differently.\n\n"+
-                    "Standalone 7267 starts at 4 degrees. Ghostie's preset uses 2.85.\n"+
-                    "Changing just this angle keeps your nudge strength and Anti-Jiggy settings.";
-                Help("Check to enable simulated tilt and write this angle when you choose Save nudge.\n"+
-                    "Leave clear to keep the existing VPX tilt settings. Clearing it does not turn tilt off.\n"+
-                    "If VPX has no saved angle, the field suggests 2.85.\n\n"+tiltHelp,setPlumb);
+                // The reference angles were measured on VPX 10.9, so only 10.9 sees them.
+                bool measured=Is109(Root);
+                string tiltHelp="VPX tilts when the simulated plumb bob swings past this angle. Smaller angles tilt sooner.\n"+
+                    "Change it 0.25 degrees at a time on one table, since tables count warnings differently.\n"+
+                    "Your nudge strength and filters stay as they are.\n\n"+
+                    (measured?"4.00 is where VPX 10.9 starts, and is loose.\n"+
+                        "3.40 sits in between.\n"+
+                        "2.85 is tight and competitive. It was tuned for the X-Arcade Sensor nudge type.":
+                        "DockAlign's suggested angles are for VPX 10.9. On this version, adjust by feel.");
+                Help("Check to turn simulated tilt on and save this angle with Save nudge.\n"+
+                    "Leave clear to keep the tilt settings VPX already has. Clearing it does not turn tilt off.\n\n"+tiltHelp,setPlumb);
                 Help(tiltHelp,plumb);
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
@@ -924,8 +933,7 @@ sealed partial class DockAlign {
                     start.Click+=(s,e)=>{
                         var preset=GhostieAxes();
                         ShowTune(preset);
-                        plumb.Value=preset.PlumbAngle.Value;
-                        setPlumb.Checked=true;
+                        if(preset.PlumbAngle.HasValue){plumb.Value=preset.PlumbAngle.Value;setPlumb.Checked=true;}
                         SetMotion(GhostieFilters(new MotionSettings()));
                     };
                     Help(GhostieSummary()+"\n\nSave nudge applies the full preset, including linked VPX settings.\n"+
@@ -935,7 +943,7 @@ sealed partial class DockAlign {
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
                 AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",808,617,129,34);
                 Help("Discard all changes in this window, including any preset you selected.",(Control)CancelButton);
-                Help("Close VPX first. Saves and backs up the DockAlign profile.\nWith automatic alignment enabled here, this also updates the direct VPX profile.\nReopen your table to test.",(Control)AcceptButton);
+                Help("Close VPX first. Saves your nudge settings and keeps a backup.\nIf automatic alignment is on, tables you launch from VPX itself get them too.\nReopen your table to test.",(Control)AcceptButton);
                 Style(this,(Button)AcceptButton);
                 ShowTune(current);
                 SetMotion(MotionSettings.Load());

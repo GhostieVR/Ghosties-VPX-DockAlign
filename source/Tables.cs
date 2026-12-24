@@ -237,7 +237,7 @@ sealed partial class DockAlign {
         int[] pull=TuningValues(files[1],new[]{motion.LegacyPull,motion.Curve,motion.Release},new[]{1,0,0},new[]{200,100,500});
         int[] nudge=TuningValues(files[2],new[]{100,motion.Smooth,motion.Suppression,motion.Recovery},new[]{0,0,0,0},new[]{200,100,100,1000});
         using(var f=SetupDialog("Table profile","Changes apply only to the selected table.",635))
-        using(var tips=new ToolTip{InitialDelay=300,AutoPopDelay=18000,ShowAlways=true}){
+        using(var tips=new WrapTip{InitialDelay=300,AutoPopDelay=18000,ShowAlways=true}){
             f.AutoScroll=true;
             f.Height=Math.Min(f.Height,Screen.FromControl(this).WorkingArea.Height-36);
             var name=PlaceSetup(f,new Label{UseMnemonic=false,AutoEllipsis=true,ForeColor=Teal},Path.GetFileName(path),22,86,495,25);
@@ -284,11 +284,11 @@ sealed partial class DockAlign {
                 foreach(Control child in field.Controls)tips.SetToolTip(child,tip);
             };
             for(int i=1;i<4;i++)number(0,PositionNames[i]+" (cm)",position[i],-100,100,
-                new[]{"","Increase to move right.","Increase to move away.","Increase to raise your viewpoint."}[i]+" Cabinet default is "+Cm(defaults[i])+".");
+                new[]{"","Increase to move right.","Increase to move away.","Increase to raise your viewpoint (the table sits lower)."}[i]+" Cabinet default is "+Cm(defaults[i])+".");
             number(1,"Pull strength (%)",pull[0],1,200,"Lower for weaker launches across the stroke. At 80%, a straight half pull sends 40%. Above 100%, deep pulls can reach full travel early.");
-            number(1,"Sensitivity curve (%)",pull[1],0,100,"Raise for finer partial pulls. At 100%, half a pull gives quarter travel before strength and VPX mapping.");
+            number(1,"Sensitivity curve (%)",pull[1],0,100,"Raise for finer partial pulls. At 100%, half a pull gives quarter travel.");
             number(1,"Full release time (ms)",pull[2],0,500,"Increase to slow fast releases. Try 80 ms. Zero removes the speed limit.");
-            number(2,"Nudge strength multiplier (%)",nudge[0],0,200,"100% preserves normal strength. Try 80% for a sensitive table. Zero suppresses both mapped axes.");
+            number(2,"Nudge strength multiplier (%)",nudge[0],0,200,"100% preserves normal strength. Try 80% for a sensitive table. Zero turns nudging off for this table.");
             number(2,"Anti-Jiggy smoothing (ms)",nudge[1],0,100,SmoothHelp);
             number(2,"Rebound suppression (%)",nudge[2],0,100,SuppressHelp);
             number(2,"Recovery time (ms)",nudge[3],0,1000,RecoveryHelp);
