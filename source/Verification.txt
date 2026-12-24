@@ -1,3 +1,46 @@
+1.13.10, December 24, 2026
+
+Packaging. Built in DockAlign-1.13.10-rc from the 1.13.10 test build 1
+folder, which is the 1.13.9 release plus the changes below. Only
+DockAlign.exe was rebuilt; layer\DockAlign.dll and
+plugin\DockAlignPlugin.dll are byte for byte the 1.13.9 files and
+plugin.cfg still reads 1.13.7. The exe reports 1.13.10.0.
+Build-Test -TestOnly, Test-Tables (10.9.0 RC and 10.8 folders),
+Test-Preferences and Test-Update -Live pass on the release build.
+The release ZIP was unpacked and checked with the 1.13.9 updater's own
+ExtractPackage and CheckPackage, and applied over an unpacked 1.13.9 with
+its ApplyUpdate. Not run: Update now from the button against the published
+release, the plugin refresh on a linked VPX folder, Test-Return, Test-Auto,
+Test-Compatibility and Test-Scale (layer and plugin unchanged).
+
+Tune nudge. The tilt checkbox is renamed Change tilt threshold (degrees).
+A line under it reads "Saved now: 2.90 degrees. Check the box to change
+it." or "No tilt angle saved yet. Check the box to set one." The message
+after Save nudge adds "Tilt threshold saved at", "Tilt threshold left at"
+or "Tilt left as VPX has it." What is written to the VPX profiles is
+unchanged. Build-Test checks the line in both states, that the row fits,
+that a dialog opened on a saved angle leaves it alone, and the three
+messages.
+
+Setup wizard step 3. Use default buttons shows only while no X-Arcade
+profile is saved. It runs ControlSetup.SaveDefaults: a never shown controls
+window scans, requires exactly one identified X-Arcade main port with no
+saved profile and the plunger on the main port, restores default actions
+(which removes VPX's own Xbox 360 layout) and runs Save all. Build-Test
+saves a virtual cabinet that carries VPX's pad layout, checks buttons,
+plunger, nudge, one backup and the removed layout, and that a second call
+is refused and changes nothing. With the real Arcade2TV-XR connected to
+the build PC the scan picked its main port and saved it into the test
+folder. When the selected controller already has Ghostie's nudge defaults
+the checkbox reads "Ghostie's nudge defaults are already applied".
+Test-Tables checks the button appears only with no profile, the intro
+fits, and the applied wording.
+
+Not tried: Use default buttons clicked in the real wizard (its two
+messages and the page redraw), a linked VPX 10.9 profile on that path, the
+real message after Save nudge, a headset. docs\images\wizard-ghostie.png
+is from an older build.
+
 1.13.9, December 24, 2026
 
 Packaging. Built in DockAlign-1.13.9-rc from the 1.13.9 test build 1 folder,

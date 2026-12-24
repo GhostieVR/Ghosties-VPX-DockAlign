@@ -4,6 +4,14 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.10
+
+**Use default buttons.** On a new Arcade2TV-XR setup, step 3 of the setup wizard has a **Use default buttons** button. One click finds the cabinet's main port and saves the standard purple-mode buttons, the plunger and the nudge sensor, with a backup. If VPX had applied its own Xbox 360 layout to the cabinet, that is removed. The button shows only while no X-Arcade profile is saved, so it never replaces buttons you have changed.
+
+**Saved tilt angle is shown.** In **Tune nudge** the tilt checkbox opens clear on every visit, which made a saved angle look unsaved. It is now named **Change tilt threshold (degrees)**, a line under it shows the angle that is saved, and the message after **Save nudge** says what happened to tilt. What is saved has not changed.
+
+**Nudge defaults already applied.** When your controller already has Ghostie's nudge defaults, step 3 of the wizard says so in place of an unticked "recommended" box.
+
 ## 1.13.9
 
 **Update from inside DockAlign.** When **Check for updates** finds a newer release it offers **Update now**. DockAlign downloads the release ZIP, checks it against the SHA-256 GitHub publishes, backs up the program files to `settings\update-backups`, replaces them, restarts, refreshes the plugin where automatic alignment is enabled and shows the release notes. Your `settings` folder is never changed. Versions up to 1.13.8 update by hand once.

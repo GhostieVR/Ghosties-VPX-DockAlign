@@ -157,7 +157,7 @@ sealed partial class DockAlign {
             initial=-1;
             PlaceSetup(f,new Label{ForeColor=WizardAccent,Font=new Font(f.Font,FontStyle.Bold)},"These tilt levels are for VPX 10.9.",22,95,496,26);
             PlaceSetup(f,new Label{Name="WizardTiltUnavailable"},"DockAlign offers a tight, medium and loose tilt angle that were measured on VPX 10.9. The selected VPX folder runs another version, where the same angles are not recommended. Next leaves its tilt setting as it is.",22,128,496,88);
-            PlaceSetup(f,new Label{ForeColor=Muted},"To set an angle by hand, open Controls and nudge, choose Tune nudge and check Set tilt threshold.",22,222,496,46);
+            PlaceSetup(f,new Label{ForeColor=Muted},"To set an angle by hand, open Controls and nudge, choose Tune nudge and check Change tilt threshold.",22,222,496,46);
             return new RadioButton[0];
         }
         decimal? saved=SavedTilt();
@@ -170,7 +170,7 @@ sealed partial class DockAlign {
             "Where VPX 10.9 starts when no angle is saved, and the most forgiving of the three."};
         const string help="Each table decides how many warnings end the ball, so try a few games before changing again.\n"+
             "For any other angle from 0.15 to 15 degrees, open Controls and nudge, choose Tune nudge\n"+
-            "and check Set tilt threshold. Changing tilt keeps your nudge strength, filters and buttons.";
+            "and check Change tilt threshold. Changing tilt keeps your nudge strength, filters and buttons.";
         int custom=saved.HasValue && !TiltLevels.Contains(saved.Value)?1:0;
         initial=!saved.HasValue?2:custom==1?3:Array.IndexOf(TiltLevels,saved.Value);
         var buttons=new RadioButton[3+custom];
@@ -212,6 +212,7 @@ sealed partial class DockAlign {
                 RadioButton[] saveChoices=null,tiltChoices=null;
                 int tiltShown=-1;
                 CheckBox preset=null,soft=null;
+                bool fresh=false;
                 ComboBox device=null;
                 Action refreshDevices=null;
                 switch(step){
@@ -228,7 +229,12 @@ sealed partial class DockAlign {
                         break;
                     case 2:
                         if(xrSetup){
-                            PlaceSetup(f,new Label(),"Open controls to choose your main controller and save its buttons. If your controls already work, keep them and continue below.",22,92,496,56);
+                            // A cabinet with no saved profile gets one click. Once a profile exists the page says so.
+                            var profiles=WizardXrDevices();
+                            fresh=profiles.Length==0;
+                            PlaceSetup(f,new Label{Name="WizardButtonsIntro"},fresh?
+                                "Connect the X-Arcade in purple mode and click Use default buttons. It saves the standard buttons, plunger and nudge. Use Open controls to change what a button does.":
+                                "Your X-Arcade buttons are saved (last saved "+File.GetLastWriteTime(XR.SignalFile(profiles[0])).ToString("d MMM yyyy",Inv)+"). Use Open controls to check or change them, or continue below.",22,92,496,58);
                             preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
                                 "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
                             var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
@@ -271,8 +277,13 @@ sealed partial class DockAlign {
                                 deviceLabel.ForeColor=preset.Checked?Light:Muted;
                                 next.Enabled=!preset.Checked || device.SelectedIndex>=0;
                                 var chosen=device.SelectedItem as WizardController;
-                                note.Text=!preset.Checked?(chosen!=null && WizardNudgeApplied(chosen.Id)==true?
-                                        "These defaults are already in use on this controller. Check to apply them again.":
+                                bool applied=chosen!=null && WizardNudgeApplied(chosen.Id)==true;
+                                // An unticked "recommended" box reads as not done, so say it is done.
+                                preset.Text=!applied?"Apply Ghostie's nudge defaults (recommended for X-Arcade users)":
+                                    preset.Checked?"Apply Ghostie's nudge defaults again":"Ghostie's nudge defaults are already applied";
+                                note.Text=!preset.Checked?(applied?
+                                        "Nothing to do here. Check the box only to apply them again"+(Is109(Root)?", which also sets tilt back to 2.85 degrees.":"."):
+                                        device.Items.Count==0?"Save your buttons above first. This preset is offered once they are saved.":
                                         "Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge."):
                                     device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":
                                     device.SelectedIndex<0?"Choose the main X-Arcade controller above before continuing.":
@@ -318,12 +329,31 @@ sealed partial class DockAlign {
                             PlaceSetup(f,new Label(),"To assign buttons, click Open controls and select your controller. Select a row, click Learn selected input and press a cabinet button. Use Change actions to choose what it does in VPX.",22,140,496,78);
                             PlaceSetup(f,new Label(),"You can also set up a physical plunger and adjust nudging. Save any changes in the controls window before clicking Next.",22,218,496,45);
                         }
-                        var controlsButton=PlaceSetup(f,new Button(),"Open controls...",22,xrSetup?155:265,192,34);
+                        var controlsButton=PlaceSetup(f,new Button{Name="WizardOpenControls"},"Open controls...",xrSetup && fresh?270:22,xrSetup?155:265,192,34);
                         if(xrSetup)primary=controlsButton;
                         controlsButton.Click+=(s,e)=>Try(()=>{
                             if(FindPlayer())using(var editor=new ControlSetup())editor.ShowDialog(f);
                             if(refreshDevices!=null)refreshDevices();
+                            // The first saved profile changes what this page offers: draw it again.
+                            if(xrSetup && fresh && WizardXrDevices().Length>0)f.DialogResult=DialogResult.Ignore;
                         });
+                        if(xrSetup && fresh){
+                            var quick=PlaceSetup(f,new Button{Name="WizardDefaultButtons"},"Use default buttons",22,155,236,34);
+                            primary=quick;
+                            tips.SetToolTip(quick,"Finds the X-Arcade's main port and saves the standard purple-mode buttons, the plunger on its usual axis and the nudge sensor. "+
+                                "It is the same as Open controls followed by Save all, with a backup. Close VPX first.\n"+
+                                "If VPX applied its own Xbox 360 layout to the cabinet, that is removed.");
+                            quick.Click+=(s,e)=>Try(()=>{
+                                if(!FindPlayer())return;
+                                string saved;bool undid;
+                                string why=ControlSetup.SaveDefaults(out saved,out undid);
+                                if(why!=null){MessageBox.Show(f,why,Brand,MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+                                MessageBox.Show(f,"Saved the default X-Arcade buttons, plunger and nudge sensor."+
+                                    (undid?"\n\nVPX's own Xbox 360 layout was on the cabinet and has been removed.":"")+
+                                    "\n\nNext applies Ghostie's nudge defaults if the box below is checked.",Brand);
+                                f.DialogResult=DialogResult.Ignore;
+                            });
+                        }
                         break;
                     case 3:
                         tiltChoices=TiltStep(f,tips,generic,out tiltShown);
@@ -365,6 +395,7 @@ sealed partial class DockAlign {
                 f.AcceptButton=next;
                 if(step!=1)Style(f,primary);
                 var result=f.ShowDialog(this);
+                if(result==DialogResult.Ignore)continue;
                 if(result==DialogResult.Retry)step--;
                 else if(result!=DialogResult.OK || ++step==titles.Length)return;
             }

@@ -48,6 +48,17 @@ class TableUi {
                         Check(generic?box==null:box!=null && box.Checked==(saved.Items.Count>0) && (saved.Items.Count==0 || saved.SelectedIndex==0),
                             "XR only; preset starts checked on the newest saved controller, clear with none saved");
                         if(!generic)Check(box.AccessibleDescription.Contains("2.85") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
+                        if(!generic){
+                            // One click for a cabinet with no saved profile. Once one exists the page says so and offers the editor alone.
+                            bool none=saved.Items.Count==0;
+                            var quick=d.Controls["WizardDefaultButtons"] as Button;
+                            var open=d.Controls["WizardOpenControls"] as Button;
+                            var intro=d.Controls["WizardButtonsIntro"] as Label;
+                            Check((quick!=null)==none && open!=null && (none?quick.Right<open.Left && intro.Text.Contains("Use default buttons"):open.Left==22 && intro.Text.StartsWith("Your X-Arcade buttons are saved")) &&
+                                TextRenderer.MeasureText(intro.Text,intro.Font,new Size(intro.Width,0),TextFormatFlags.WordBreak).Height<=intro.Height && intro.Bottom<=open.Top,
+                                "buttons step offers one-click defaults only with no saved profile");
+                            if(none)Snap(d,"wizard-default-buttons");
+                        }
                         if(!generic && !preset){
                             var list=(ComboBox)d.Controls["WizardNudgeDevice"];
                             if(list.Items.Count==0){
@@ -61,6 +72,11 @@ class TableUi {
                                     "newest profile listed first and preselected");
                                 list.SelectedIndex=1;
                                 Check(!box.Checked && Button(d,"Next").Enabled,"controller already on the preset starts clear");
+                                Check(box.Text=="Ghostie's nudge defaults are already applied" && d.Controls.OfType<Label>().Any(l=>l.Text.StartsWith("Nothing to do here.")),"applied preset says so");
+                                box.Checked=true;
+                                Check(box.Text=="Apply Ghostie's nudge defaults again","applied preset can be applied again");
+                                box.Checked=false;
+                                Snap(d,"wizard-ghostie-applied");
                             }
                             box.Checked=false;
                         }

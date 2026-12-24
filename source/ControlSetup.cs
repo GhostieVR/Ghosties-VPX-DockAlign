@@ -226,6 +226,42 @@ sealed partial class DockAlign {
             RestoreDefaults();
             SaveChanges(false);
         }
+        // The setup wizard's one-click path for an X-Arcade with no saved profile: the same save as
+        // opening this window on a factory cabinet and choosing Save all. The window is never shown.
+        // Returns null once saved, or why Open controls is needed instead.
+        public static string SaveDefaults(out string savedId,out bool undid){
+            savedId=null;undid=false;
+            if(GenericMode)return "Default buttons are for the Arcade2TV-XR. Use Open controls to learn your buttons.";
+            using(var editor=new ControlSetup()){
+                SDL.Start();
+                editor.started=true;
+                editor.Scan();
+                if(editor.devices.Items.Count==0)
+                    return "No controller detected. Connect the X-Arcade, switch it to purple mode and try again.";
+                if(editor.Selected==null || editor.Selected.Model!=XR)
+                    return "DockAlign could not tell which controller is the X-Arcade's main port. Check that it is in purple mode, or choose the port in Open controls.";
+                return editor.SaveSelectedDefaults(out savedId,out undid);
+            }
+        }
+        // The selected port, once it is known to be the cabinet's.
+        string SaveSelectedDefaults(out string savedId,out bool undid){
+            savedId=null;undid=false;
+            poll.Stop();
+            var pad=Selected;
+            if(pad==null || model!=XR || handle==IntPtr.Zero || grid.Items.Count==0)
+                return feedback.Text+" Use Open controls to check the cabinet.";
+            if(File.Exists(XR.SignalFile(pad.Id)) || File.Exists(Path.Combine(InputData,pad.Id+".preset")))
+                return "This cabinet already has saved buttons. Use Open controls to change them.";
+            if(Pull==null || !Pull.Standard)
+                return "The plunger was not found on the main port. Use Open controls and Detect plunger.";
+            // VPX's own Xbox 360 layout, if it was accepted for the cabinet, goes the way Open controls offers.
+            undid=vpxDefaults;
+            RestoreDefaults();
+            Apply();
+            savedId=pad.Id;
+            return null;
+        }
+        bool vpxDefaults;
         IntPtr handle;
         bool started;
         short[] rest;
@@ -520,10 +556,11 @@ sealed partial class DockAlign {
             poll.Start();
             clearOthers=false;
             otherPorts=new string[0];
+            vpxDefaults=false;
             if(model==XR){
                 string rod=saved?File.ReadAllText(Path.Combine(InputData,Selected.Id+".preset")).Trim():Selected.Id;
                 otherPorts=OtherPorts(current,Selected.Id,rod);
-                if(otherPorts.Length>0 || StrayThresholds(current,Selected.Id,rows)){
+                if(vpxDefaults=otherPorts.Length>0 || StrayThresholds(current,Selected.Id,rows)){
                     feedback.Text="VPX's Xbox 360 defaults are on the X-Arcade. Restore default actions and save to undo them.";
                     if(IsHandleCreated)BeginInvoke((MethodInvoker)OfferUndo);
                 }
@@ -907,8 +944,10 @@ sealed partial class DockAlign {
                     Help("Estimate using the axis limit, scale, direction and strength. VPX then applies its own sensor mode and table physics.",output[j]);
                 }
                 Add(new Label{ForeColor=Muted},"Watch for a second kick after one slap. Then try two deliberate taps. Hover over each filter for tips.",583,514,354,48);
-                setPlumb=Add(new CheckBox(),"Set tilt threshold (degrees)",583,568,208,29);
-                plumb=Number(790,568,15,2,.05m);
+                setPlumb=Add(new CheckBox(),"Change tilt threshold (degrees)",583,563,240,29);
+                plumb=Number(827,563,15,2,.05m);plumb.Width=110;
+                // The box always opens clear, so say what is saved: a greyed number alone reads as unsaved.
+                var savedTilt=Add(new Label{Name="SavedTilt",ForeColor=Teal},TiltSaved(current.PlumbAngle),583,591,354,21);
                 plumb.Minimum=.15m;plumb.AccessibleName="Plumb threshold in degrees";
                 plumb.Value=current.PlumbAngle ?? TiltLevels[2];
                 plumb.Enabled=false;
@@ -923,8 +962,11 @@ sealed partial class DockAlign {
                         "2.85 is tight and competitive. It was tuned for the X-Arcade Sensor nudge type.":
                         "DockAlign's suggested angles are for VPX 10.9. On this version, adjust by feel.");
                 Help("Check to turn simulated tilt on and save this angle with Save nudge.\n"+
+                    "The box opens clear every time. The line below shows the angle that is saved.\n"+
                     "Leave clear to keep the tilt settings VPX already has. Clearing it does not turn tilt off.\n\n"+tiltHelp,setPlumb);
                 Help(tiltHelp,plumb);
+                Help("The tilt angle saved for VPX right now. The box beside it opens clear every time, even after a save.\n"+
+                    "Save nudge with the box clear leaves this angle as it is.",savedTilt);
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
                 Help("Sets smoothing, rebound suppression and recovery to zero. Keeps sensor calibration, strength and plunger settings. Choose Save nudge to apply.",neutral);
@@ -937,7 +979,7 @@ sealed partial class DockAlign {
                         SetMotion(GhostieFilters(new MotionSettings()));
                     };
                     Help(GhostieSummary()+"\n\nSave nudge applies the full preset, including linked VPX settings.\n"+
-                        "To change tilt alone, skip this button and check Set tilt threshold instead.",start);
+                        "To change tilt alone, skip this button and check Change tilt threshold instead.",start);
                 }
                 Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
@@ -947,6 +989,14 @@ sealed partial class DockAlign {
                 Style(this,(Button)AcceptButton);
                 ShowTune(current);
                 SetMotion(MotionSettings.Load());
+            }
+            public static string TiltSaved(decimal? angle){
+                return angle.HasValue?"Saved now: "+angle.Value.ToString("0.00",Inv)+" degrees. Check the box to change it.":"No tilt angle saved yet. Check the box to set one.";
+            }
+            // Shown after Save nudge, so a save says what happened to tilt either way.
+            public static string TiltReceipt(decimal? written,decimal? before){
+                return written.HasValue?"Tilt threshold saved at "+written.Value.ToString("0.00",Inv)+" degrees.":
+                    before.HasValue?"Tilt threshold left at "+before.Value.ToString("0.00",Inv)+" degrees.":"Tilt left as VPX has it.";
             }
             void ShowTune(NudgeTune t){
                 mode.SelectedIndex=-1;
@@ -991,7 +1041,7 @@ sealed partial class DockAlign {
                         SaveTune(id,f.Result(),current,motion);
                         loadedControls=InitialSettings(ControlSource);
                     }
-                    MessageBox.Show(this,OwnsNormal()?"Saved to DockAlign and direct VPX launches. Reopen your table.":"Saved to the DockAlign profile. Reopen your table.","Nudge settings");
+                    MessageBox.Show(this,(OwnsNormal()?"Saved to DockAlign and direct VPX launches. Reopen your table.":"Saved to the DockAlign profile. Reopen your table.")+"\n\n"+NudgeEditor.TiltReceipt(f.Result().PlumbAngle,loaded.PlumbAngle),"Nudge settings");
                 }
             }catch(Exception e){MessageBox.Show(this,e.Message,"Nudge settings");}
         }

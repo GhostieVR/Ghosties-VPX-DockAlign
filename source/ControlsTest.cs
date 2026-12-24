@@ -461,6 +461,38 @@ class ControlsTest {
                      "Mapping.LeftStagedFlipper = Key;225 | " + id + ";514;o;0.300000\r\nMapping.RightFlipper = Key;229 | " + id + ";517;o;-0.300000\r\n" +
                      "Mapping.Custom1 = " + id + ";11\r\nMapping.Custom2 = " + id + ";514;x;-0.500000\r\nMapping.Custom3 = " + id + ";4 & Key;3\r\n";
         File.WriteAllText(ini, old);
+        // The wizard's one-click defaults: a second, never shown editor saves a cabinet that has no profile,
+        // removes VPX's own pad layout, and refuses once a profile exists. Everything it wrote is put back.
+        {
+            string settings=Path.Combine(dir,"settings");
+            var kept=Directory.GetFiles(settings,"*",SearchOption.AllDirectories).ToDictionary(p=>p,p=>File.ReadAllBytes(p));
+            var hidden=(Form)Activator.CreateInstance(setup.GetType());
+            var ports=(ComboBox)setup.GetType().GetField("devices",Private).GetValue(hidden);
+            foreach(object item in devices.Items)ports.Items.Add(item);
+            ports.SelectedItem=devices.SelectedItem;
+            var save=setup.GetType().GetMethod("SaveSelectedDefaults",Private);
+            var first=new object[]{null,false};
+            string refused=(string)save.Invoke(hidden,first);
+            string written=File.ReadAllText(ini);
+            Check(refused==null && (string)first[0]==id && (bool)first[1],"one-click defaults save and report VPX's pad layout");
+            Check(Read(written,"Mapping.LeftFlipper").Contains(id+";") && Read(written,"Mapping.Plunger0.Position").StartsWith(id+";516;") &&
+                Read(written,"Mapping.Nudge0.AccX").StartsWith(id+";512;") && !Read(written,"Mapping.UIIncrease").Contains(id) &&
+                File.Exists(Path.Combine(settings,id+".preset")) && Directory.GetFiles(settings,"*-"+id+".inputs").Length==1 &&
+                Directory.GetFiles(settings,"before-controls-*.ini").Length==1,"one-click defaults write buttons, plunger, nudge and a backup");
+            var second=new object[]{null,false};
+            Check(((string)save.Invoke(hidden,second)).Contains("already has saved buttons") && File.ReadAllText(ini)==written,"one-click defaults leave a saved cabinet alone");
+            hidden.Dispose();
+            // The whole path, scan included. The virtual pads are not an X-Arcade, so it declines, unless a real
+            // cabinet is plugged into this PC: then it must pick that port and save it here, in the test folder.
+            var none=new object[]{null,false};
+            string answer=(string)setup.GetType().GetMethod("SaveDefaults").Invoke(null,none);
+            string real=(string)none[0];
+            Check(answer==null?real!=null && real!=id && Directory.GetFiles(settings,"*-"+real+".inputs").Length==1 && Read(File.ReadAllText(ini),"Mapping.LeftFlipper").Contains(real+";")
+                :answer.Contains("could not tell") || answer.Contains("No controller"),"one-click defaults need an identified X-Arcade port");
+            foreach(string path in Directory.GetFiles(settings,"*",SearchOption.AllDirectories))if(!kept.ContainsKey(path))File.Delete(path);
+            foreach(var pair in kept)File.WriteAllBytes(pair.Key,pair.Value);
+            Console.WriteLine("PASS one-click X-Arcade defaults"+(answer==null?", including the real cabinet connected to this PC.":". No real cabinet was connected for the scan."));
+        }
         using (var b = new Bitmap(setup.Width, setup.Height)) {
             setup.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
             b.Save(Path.Combine(dir, "mapped.png"));
@@ -523,6 +555,15 @@ class ControlsTest {
             Check((string)applyTune.Invoke(unchanged,new object[]{direct,id})==(string)applyTune.Invoke(initialTune,new object[]{direct,id}),"neutral nudge preserves sensor calibration");
             Render(genericEditor,Path.Combine(dir,"generic-neutral.png"));
         }
+        // A saved angle is named under the box, which still opens clear with the number greyed.
+        var angledTune=tune.GetMethod("Load").Invoke(null,new object[]{app.GetMethod("Put",Static).Invoke(null,new object[]{direct,"Player","PlumbThresholdAngle","2.9"}),id});
+        using(var angled=(Form)Activator.CreateInstance(editorType,new object[]{angledTune,true})){
+            var box=(CheckBox)editorType.GetField("setPlumb",Private).GetValue(angled);
+            var number=(NumericUpDown)editorType.GetField("plumb",Private).GetValue(angled);
+            Check(angled.Controls["SavedTilt"].Text=="Saved now: 2.90 degrees. Check the box to change it." && !box.Checked && !number.Enabled && number.Value==2.9m &&
+                tune.GetField("PlumbAngle").GetValue(editorType.GetMethod("Result").Invoke(angled,null))==null,"saved tilt angle is named and left alone");
+            Render(angled,Path.Combine(dir,"nudge-saved.png"));
+        }
         using(var dialog=(Form)Activator.CreateInstance(editorType,new object[]{initialTune,true})){
             Render(dialog,Path.Combine(dir,"nudge-direct.png"));
             CheckBanner(dialog);
@@ -558,6 +599,19 @@ class ControlsTest {
             Check(tiltTip.Contains("0.25") && tiltTip.Contains("2.85")==angles && tiltTip.Contains("3.40")==angles &&
                 (angles || (tiltTip.Contains("adjust by feel") && tiltTip.Split('\n').Length<=5)),"tilt tuning guidance");
             Check(tips.GetToolTip((Control)editorType.GetField("setPlumb",Private).GetValue(dialog)).Contains("Leave clear"),"tilt save scope");
+            // The box opens clear on every visit, so the saved angle is spelled out under it and after a save.
+            var savedLine=dialog.Controls["SavedTilt"] as Label;
+            var changeBox=(CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog);
+            decimal? loadedAngle=(decimal?)tune.GetField("PlumbAngle").GetValue(initialTune);
+            Check(savedLine!=null && savedLine.Text==(loadedAngle.HasValue?"Saved now: "+loadedAngle.Value.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+" degrees. Check the box to change it.":"No tilt angle saved yet. Check the box to set one.") && tips.GetToolTip(savedLine).Contains("opens clear"),"saved tilt line");
+            Check(changeBox.Text=="Change tilt threshold (degrees)" && changeBox.Right<=angleField.Left && angleField.Right<=savedLine.Right+4 &&
+                TextRenderer.MeasureText(changeBox.Text,changeBox.Font).Width+22<=changeBox.Width &&
+                TextRenderer.MeasureText(savedLine.Text,savedLine.Font).Width<=savedLine.Width &&
+                savedLine.Top>=changeBox.Bottom-2 && savedLine.Bottom<=((Control)dialog.AcceptButton).Top,"tilt row fits");
+            var receipt=editorType.GetMethod("TiltReceipt");
+            Check((string)receipt.Invoke(null,new object[]{(decimal?)3.5m,(decimal?)2.85m})=="Tilt threshold saved at 3.50 degrees." &&
+                (string)receipt.Invoke(null,new object[]{null,(decimal?)2.9m})=="Tilt threshold left at 2.90 degrees." &&
+                (string)receipt.Invoke(null,new object[]{null,null})=="Tilt left as VPX has it.","tilt receipt after Save nudge");
             foreach(string pair in new[]{"smoothing|vibration","suppression|10 points","recovery|150 ms"}){
                 string[] parts=pair.Split('|');
                 var field=(NumericUpDown)editorType.GetField(parts[0],Private).GetValue(dialog);

@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.9
+DockAlign 1.13.10
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -318,9 +318,9 @@ Browse selects the VPX folder for DockAlign launches, even if automatic alignmen
 
 Step 3: cabinet buttons and plunger
 
-For a new Arcade2TV-XR setup, open controls and select the main cabinet controller. DockAlign fills in the button assignments. Choose Save all or Save buttons only to apply them. If your controls already work, click Next to keep them.
+For a new Arcade2TV-XR setup, connect the cabinet in purple mode, close VPX and click Use default buttons. DockAlign finds the main port and saves the standard buttons, the plunger and the nudge sensor, with a backup. If VPX had applied its own Xbox 360 layout to the cabinet, that is removed. The button appears only while no X-Arcade profile is saved. To change what a button does, or if DockAlign cannot find the cabinet, use Open controls, select the main cabinet controller and choose Save all or Save buttons only. Once your buttons are saved the page says so, and you can click Next to keep them.
 
-Apply Ghostie's nudge defaults starts checked once your controls are saved, unless that controller already uses them. Save your controls first. Next applies the same preset as Tune nudge, including any linked VPX profile. Clear the box to keep your tuning. Buttons, plunger and table overrides are preserved. On VPX 10.9 the preset enables simulated tilt at 2.85 degrees. On VPX 10.8 it leaves tilt as saved.
+Apply Ghostie's nudge defaults starts checked once your controls are saved, unless that controller already uses them. In that case the box reads Ghostie's nudge defaults are already applied and there is nothing to do. Save your controls first. Next applies the same preset as Tune nudge, including any linked VPX profile. Clear the box to keep your tuning. Buttons, plunger and table overrides are preserved. On VPX 10.9 the preset enables simulated tilt at 2.85 degrees. On VPX 10.8 it leaves tilt as saved.
 
 If more than one main controller is listed, the newest saved profile is selected. Older profiles are usually controller ids that VPX no longer reports, and applying the preset to one leaves your cabinet unchanged.
 
@@ -344,14 +344,34 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.9
+Updating to 1.13.10
 
-From 1.13.9 on, Check for updates can install a new release for you with Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
+From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
 1. Close VPX and DockAlign.
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.10
+
+Use default buttons. On a new Arcade2TV-XR setup, step 3 of the setup wizard
+has a new button, Use default buttons. One click finds the cabinet's main
+port and saves the standard purple-mode buttons, the plunger and the nudge
+sensor, with a backup. If VPX had applied its own Xbox 360 layout to the
+cabinet, that is removed. The button shows only while no X-Arcade profile
+is saved, so it never replaces buttons you have changed. Open controls is
+still there for everything else.
+
+Saved tilt angle is shown. In Tune nudge the tilt checkbox opens clear on
+every visit, which made a saved angle look unsaved. It is now named Change
+tilt threshold (degrees), a line under it shows the angle that is saved,
+and the message after Save nudge says what happened to tilt. What is saved
+has not changed.
+
+Nudge defaults already applied. When your controller already has Ghostie's
+nudge defaults, step 3 of the wizard now says so in place of an unticked
+"recommended" box.
 
 New in 1.13.9
 
@@ -426,7 +446,7 @@ its .pdb file. Ghostie's nudge defaults now set the simulated tilt threshold
 to 2.85 degrees (was 2.75), so the game is a little harder to tilt. Updating
 keeps your saved angle. To take the new value, run the Setup wizard and
 apply Ghostie's nudge defaults, or open Controls and nudge, choose Tune
-nudge and check Set tilt threshold.
+nudge and check Change tilt threshold.
 
 New in 1.13.5
 
@@ -710,10 +730,12 @@ recovery time above zero.
 
 On VPX 10.9 the preset also enables simulated tilt at 2.85 degrees. A lower
 angle makes tilt easier to trigger. VPX 10.9 standalone build 7267 starts
-at 4 degrees. To keep your current filters, open Tune nudge, check Set tilt
+at 4 degrees. To keep your current filters, open Tune nudge, check Change tilt
 threshold (degrees), enter your angle and choose Save nudge. Leave the box
 clear to keep the existing VPX tilt settings. The checkbox controls what
-you save this time. Clearing it does not disable simulated tilt.
+you save this time, so it opens clear on every visit. The line under it
+shows the angle that is saved, and the message after Save nudge confirms it.
+Clearing the checkbox does not disable simulated tilt.
 
 2.85 is a tight, competitive angle tuned with the X-Arcade Sensor nudge type on VPX 10.9. On a generic cabinet, another sensor type or VPX 10.8, keep what VPX has unless you want tilt stricter. Ghostie's defaults and tilt, above, lists the three levels the wizard offers.
 
