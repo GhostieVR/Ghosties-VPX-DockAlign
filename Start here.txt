@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.11
+DockAlign 1.13.12
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -346,7 +346,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.11
+Updating to 1.13.12
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -354,6 +354,12 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.12
+
+Fixed: on the X-Arcade model in the VR games list, pressing R2, R5, R7 or
+R8 also lit a second button. Each press now lights only its own button.
+The joysticks on the model still move with the sticks.
 
 New in 1.13.11
 

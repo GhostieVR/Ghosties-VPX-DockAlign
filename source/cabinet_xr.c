@@ -156,6 +156,10 @@ static HMODULE g_xinputLib = NULL;
 static PFN_CabXInputGetState g_xinputGetState = NULL;
 static bool g_xinputInitTried = false;
 static float g_xiBtn[CTRL_COUNT];
+// True while the plugin reports presses through DOCKALIGN_KEYS. It reads the
+// saved profile on the one identified cabinet port, so the fixed XInput map
+// across every pad is used for buttons only when the plugin reports nothing.
+static bool g_keysLive = false;
 static float g_xiStick[2][2]; // [0=L, 1=R][0=X, 1=Y] in [-1..+1]
 
 static float srgbToLinearCab(float c) {
@@ -211,12 +215,13 @@ static void pollCabinetXInput(void) {
         if (lt > nb[10]) nb[10] = lt;
         if (rt > nb[11]) nb[11] = rt;
         if (b & CAB_XI_BACK)           { nb[12] = 1.f; }
-        if (b & CAB_XI_DPAD_RIGHT)     { nb[13] = 1.f; }
+        // D-pad as in Hardware.cs PurpleLayout: R2 up, R5 down, R7 left, R8 right.
+        if (b & CAB_XI_DPAD_UP)        { nb[13] = 1.f; }
         if (b & CAB_XI_LEFT_THUMB)     { nb[14] = 1.f; }
-        if (b & CAB_XI_DPAD_LEFT)      { nb[16] = 1.f; }
+        if (b & CAB_XI_DPAD_DOWN)      { nb[16] = 1.f; }
         if (b & CAB_XI_RIGHT_THUMB)    { nb[17] = 1.f; }
-        if (b & CAB_XI_DPAD_UP)        { nb[18] = 1.f; }
-        if (b & CAB_XI_DPAD_DOWN)      { nb[19] = 1.f; }
+        if (b & CAB_XI_DPAD_LEFT)      { nb[18] = 1.f; }
+        if (b & CAB_XI_DPAD_RIGHT)     { nb[19] = 1.f; }
         float lx = normThumbCab(st.Gamepad.sThumbLX), ly = normThumbCab(st.Gamepad.sThumbLY);
         float rx = normThumbCab(st.Gamepad.sThumbRX), ry = normThumbCab(st.Gamepad.sThumbRY);
         if (fabsf(lx) > fabsf(ns[0][0])) ns[0][0] = lx;
@@ -927,6 +932,8 @@ void cabinetXrSyncEnvFlag(void) {
     char keys[32]={0};unsigned mask=0;int labels=0;
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
     if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
+    bool keysLive=n && n<sizeof keys;
+    if(keysLive!=g_keysLive){g_keysLive=keysLive;g_meshDirty=true;}
     // Set by the plugin while the highlighted table is a favorite.
     bool favorite=GetEnvironmentVariableA("DOCKALIGN_FAVORITE",NULL,0)!=0;
     if(gameLabels!=(labels!=0) || favorite!=favoriteTable){gameLabels=labels!=0;favoriteTable=favorite;reloadLabelsOnly();}
@@ -1828,7 +1835,7 @@ static void rebuildGeometryCache(void) {
             float p = 0.0f;
             if (bc->ctrlIdx >= 0 && bc->ctrlIdx < CTRL_COUNT) {
                 p = travel[bc->ctrlIdx];
-                if (g_xiBtn[bc->ctrlIdx] > p) p = g_xiBtn[bc->ctrlIdx];
+                if (!g_keysLive && g_xiBtn[bc->ctrlIdx] > p) p = g_xiBtn[bc->ctrlIdx];
             }
             float disp = -bc->maxStrokeM * p;
             float dx = bc->nx * disp, dy = bc->ny * disp, dz = bc->nz * disp;

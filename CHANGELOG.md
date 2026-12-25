@@ -4,6 +4,10 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.12
+
+**Fixed.** On the X-Arcade model in the VR games list, pressing R2, R5, R7 or R8 also lit a second button. Each press now lights only its own button.
+
 ## 1.13.11
 
 **A detailed X-Arcade model.** The Arcade2TV-XR in the VR games list is now generated from a 3D CAD model of the cabinet. It keeps the measured layout from 1.13.8 and adds the purple side trim, the speaker rings, the rear jack plate, two-piece buttons and ball-top joysticks at their real height. Button caps sink as you press them, the joysticks tilt with your hand and the plunger rod extends when you pull the knob.
