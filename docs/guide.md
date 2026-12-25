@@ -111,7 +111,7 @@ Check **X-Arcade plunger filter** to stop VPX 10.9 launching the ball when you b
 
 ### Step 4: tilt
 
-This page asks how easily the game should tilt. It offers three levels on VPX 10.9 only. With a VPX 10.8 folder selected the page explains this and changes nothing. Tight is 2.85 degrees: competitive, and tuned with the X-Arcade Sensor nudge type. Medium is 3.40. Loose is 4.00, where VPX 10.9 starts. A smaller angle tilts sooner. The page opens on your current level and Next saves only a change, so close VPX before changing it. Tight is recommended only while you use X-Arcade Sensor. On a generic cabinet or another sensor type, start with Loose. An angle you set elsewhere appears as a fourth choice, Keep my setting. Changing tilt here keeps your nudge strength, filters and buttons.
+This page asks how easily the game should tilt. It offers three levels on VPX 10.9 only. With a VPX 10.8 folder selected the page explains this and changes nothing. Tight is 2.85 degrees: competitive. Medium is 3.40, the level Ghostie's nudge defaults set. Loose is 4.00, where VPX 10.9 starts. A smaller angle tilts sooner. The page opens on your current level and Next saves only a change, so close VPX before changing it. Medium is recommended while you use X-Arcade Sensor. On a generic cabinet or another sensor type, start with Loose. An angle you set elsewhere appears as a fourth choice, Keep my setting. Changing tilt here keeps your nudge strength, filters and buttons.
 
 ![Tilt levels: tight, medium and loose](images/wizard-tilt.png)
 
@@ -518,12 +518,12 @@ still take priority. To use rebound suppression, set both its percentage and
 recovery time above zero.
 
 **Ghostie’s defaults** appears in Nudge tuning for the X-Arcade XR profile only. It loads
-X-Arcade Sensor at 60% with 50% cabinet settle, 18% dead zones, 9.80665 m/s²
+X-Arcade Sensor at 70% with 50% cabinet settle, 18% dead zones, 9.80665 m/s²
 scale, 1.00 limits, normal X and reversed Y. Smoothing of 60 ms, rebound
 suppression of 60% and recovery of 200 ms are kept for the other sensor types. Choose **Save nudge** to apply or **Cancel** to
 discard. Updating DockAlign leaves existing tuning intact.
 
-On VPX 10.9 the preset also enables simulated tilt at 2.85 degrees. A lower
+On VPX 10.9 the preset also enables simulated tilt at 3.40 degrees. A lower
 angle makes tilt easier to trigger. VPX 10.9 standalone build 7267 starts
 at 4 degrees. To keep your current filters, open Tune nudge, check Change tilt
 threshold (degrees), enter your angle and choose Save nudge. Leave the box
@@ -532,7 +532,7 @@ you save this time, so it opens clear on every visit. The line under it
 shows the angle that is saved, and the message after Save nudge confirms it.
 Clearing the checkbox does not disable simulated tilt.
 
-2.85 is a tight, competitive angle tuned with the X-Arcade Sensor nudge type on VPX 10.9. On a generic cabinet, another sensor type or VPX 10.8, keep what VPX has unless you want tilt stricter. [Ghostie's defaults and tilt](#ghosties-defaults-and-tilt) lists the three levels the wizard offers.
+3.40 is the middle of the three angles and was chosen with the X-Arcade Sensor nudge type on VPX 10.9. 2.85 is tight and competitive. On a generic cabinet, another sensor type or VPX 10.8, keep what VPX has unless you want tilt stricter. [Ghostie's defaults and tilt](#ghosties-defaults-and-tilt) lists the three levels the wizard offers.
 
 **Tune nudge** shows live input and recent peaks. Release the plunger, center the left stick, and tap the cabinet. If the ball moves too much, lower strength in small steps. **Save nudge** applies those changes independently.
 
@@ -577,17 +577,17 @@ To turn it on, open **Controls and nudge → Tune nudge** and choose **X-Arcade 
 
 ### Ghostie's defaults and tilt
 
-**Apply Ghostie's nudge defaults** on the wizard's X-Arcade page, or **Ghostie's defaults** in Tune nudge, loads X-Arcade Sensor at 60% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
+**Apply Ghostie's nudge defaults** on the wizard's X-Arcade page, or **Ghostie's defaults** in Tune nudge, loads X-Arcade Sensor at 70% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
 
 The next wizard page sets how easily the game tilts. It offers levels on VPX 10.9 only, because the angles were measured there.
 
 | Level | Angle | Use it when |
 | --- | ---: | --- |
-| Tight | 2.85 degrees | You want competitive tilt and use X-Arcade Sensor |
-| Medium | 3.40 degrees | Tight ends too many balls |
+| Tight | 2.85 degrees | You want competitive tilt |
+| Medium | 3.40 degrees | You use X-Arcade Sensor. The preset sets this level |
 | Loose | 4.00 degrees | You want what VPX 10.9 starts with, or use another sensor type |
 
-On VPX 10.9 the preset sets Tight. On VPX 10.8 the preset leaves tilt as saved and the wizard page changes nothing. See [Setup wizard](#setup-wizard) for the wizard pages.
+On VPX 10.9 the preset sets Medium. On VPX 10.8 the preset leaves tilt as saved and the wizard page changes nothing. See [Setup wizard](#setup-wizard) for the wizard pages.
 
 ### A plunger you can guide home
 

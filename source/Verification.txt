@@ -1,3 +1,58 @@
+1.13.13, December 25, 2026
+
+Packaging. Built in DockAlign-1.13.13-rc from the 1.13.12 sources.
+layer\DockAlign.dll and DockAlign.exe are rebuilt; the exe reports
+1.13.13.0. plugin\DockAlignPlugin.dll and plugin.cfg are byte for byte
+the 1.13.11 files. The author played the nudge, plunger, tilt and
+strength changes on the cabinet in six test builds on VPX 10.9.0 RC.
+Those builds also logged a tilt check and recorded the sensors. The
+release layer is the last of them with that test code taken out, and
+that exact file was not played. Build-Test -TestOnly, Test-Tables
+(10.9.0 RC and 10.8 folders), Test-Preferences and Test-Update pass on
+the release build. Not run: Test-Auto, Test-Return, Test-Compatibility,
+Test-Scale, Test-Update -Live and Update now against the published
+release.
+
+Shake pass-through (NudgeRing.h, Motion.h). The author tilted easily on
+side nudges. A log-only copy of VPX's plumb bob showed every expected
+tilt came from the X-Arcade Sensor shake pass-through, which hands VPX
+the raw sensor when swings keep their height: 37 expected tilts in the
+December 11 recording (770 pushes) at 2.85 degrees and 31 at 4.00, none
+with the pass-through off. Two faults. Slap build-up counted as a
+shake: a held swing is now one between 95% and 115% of the one before
+it, with the one before at 60% or more, and four in a row are needed.
+And the switch to the raw sensor took 25 ms in mid swing, a jolt that
+swung the bob further than the shake did: it now takes 500 ms, and the
+shake arrives at 60%. Replayed at 60% nudge strength the worst shake
+reaches 82% of a 3.40 degree limit, at 70% strength 95%, with no
+expected tilts. At 2.85 degrees and 70% one shake tilts. The author
+played it and called it good enough. The plumb copy leaves out VPX's
+Kalman stage and uses source dated August 2026, so it is close, not
+exact. MotionTest expects a 90% shake to reach the game at 50 to 70%.
+
+Plunger let-go (Motion.h). The author reported too much power, a
+casual 25% pull guided in shooting the ball out. The let-go test asked
+for most of the height to fall within 80 ms, which a hand manages on
+any short pull. It now asks for half of the height within one report
+or four fifths within two. Replayed through this code, the three
+December 12 plunger recordings go from 36, 127 and 49 launches to 18,
+97 and 16, and none of the 82 dropped has one report that falls 45% of
+its height. A launch that starts on a report from the middle of the
+fall can be raised by the next report. The author played it: "the
+plunger feels better now". Not explained: "almost 80%" from a 25% pull,
+since a launch never exceeded the height pulled. A hand that brings the
+whole height in within about 90 ms still counts as let go. MotionTest:
+25, 40 and 60% pulls brought in by hand send no speed, a 25% pull let
+go sends 25%.
+
+Defaults (Tuning.cs, Purple.cs, Setup.cs, ControlSetup.cs). Ghostie's
+nudge defaults set Medium, 3.40 degrees, on VPX 10.9 and 70% strength,
+both asked for by the author after playing. The wizard's tilt page
+recommends Medium with X-Arcade Sensor and opens on it when no angle is
+saved. A saved angle or strength is not changed by updating. A cabinet
+on the old preset no longer matches it, so the wizard offers the preset
+again. Test-Tables and ControlsTest check the 70% and the 3.40.
+
 1.13.12, December 24, 2026
 
 Packaging. Built in DockAlign-1.13.12-rc from the 1.13.11 sources plus

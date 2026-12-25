@@ -630,7 +630,7 @@ class ControlsTest {
             Func<string,string> savedAngle=settings=>(string)app.GetMethod("Read",Static).Invoke(null,new object[]{settings,"Player","PlumbThresholdAngle"});
             bool newer=(bool)app.GetMethod("Is109",Static).Invoke(null,new object[]{app.GetField("Root",Static).GetValue(null)});
             var tiltBox=(CheckBox)editorType.GetField("setPlumb",Private).GetValue(dialog);
-            Check(newer?tiltBox.Checked && restored.Contains("PlumbThresholdAngle = 2.85") && restored.Contains("SimulatedPlumb = 1")
+            Check(newer?tiltBox.Checked && restored.Contains("PlumbThresholdAngle = 3.4") && restored.Contains("SimulatedPlumb = 1")
                 :!tiltBox.Checked && savedAngle(restored)==savedAngle(direct),newer?"preset tilt":"preset leaves tilt alone outside VPX 10.9");
             tiltBox.Checked=false;
             var unchanged=editorType.GetMethod("Result").Invoke(dialog,null);
@@ -647,11 +647,11 @@ class ControlsTest {
             applyMotion.Invoke(dialog,new[]{presetFilters});
             Check(new[]{"Smooth","Suppression","Recovery","Release"}.Select(k=>(int)motionType.GetField(k).GetValue(presetFilters))
                 .SequenceEqual(new[]{60,60,200,83}),"playtested filters preserve plunger release");
-            foreach(string key in new[]{"Mapping.Nudge0.Strength","Mapping.Plunger0.Position","Mapping.Credit1"})
+            foreach(string key in new[]{"Mapping.Plunger0.Position","Mapping.Credit1"})
                 Check(Read(restored,key)==Read(text,key),"preset editor "+key);
             // Ghostie's preset now selects X-Arcade Sensor mode: VPX direct mode at the model cabinet weight.
-            Check(Read(restored,"Mapping.Nudge0.Type")=="2" && Read(restored,"Mapping.Nudge0.CabWeight")=="113" &&
-                (int)tune.GetField("Settle").GetValue(result)==50,"preset selects X-Arcade Sensor at 50% settle");
+            Check(Read(restored,"Mapping.Nudge0.Type")=="2" && Read(restored,"Mapping.Nudge0.Strength")=="0.7" && Read(restored,"Mapping.Nudge0.CabWeight")=="113" &&
+                (int)tune.GetField("Settle").GetValue(result)==50,"preset selects X-Arcade Sensor at 70% strength and 50% settle");
             var sensorType=dialog.Controls.OfType<ComboBox>().Single(c=>c.Items.Contains("Intent Sensor"));
             Check(sensorType.Items.Count==3 && sensorType.SelectedIndex==2 && tips.GetToolTip(sensorType).Contains("X-Arcade tilt sensor"),"X-Arcade Sensor choice and help");
             var settleField=(NumericUpDown)editorType.GetField("settle",Private).GetValue(dialog);

@@ -894,7 +894,7 @@ sealed partial class DockAlign {
                     "Cabinet Sensor (direct): the ball follows the sensor exactly. For a calibrated sensor.\n"+
                     (xArcade?"X-Arcade Sensor: built for the X-Arcade. One slap gives one push and one return.\n":"")+
                     "\nPick a type and hover over the list for detail.",modeLabel);
-                Help("Adjusts both directions together. Start at 60%. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
+                Help("Adjusts both directions together. Start at 60%, or 70% with X-Arcade Sensor. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
                 Help("Only direct Cabinet Sensor mode uses this weight to calculate force.\nChanging it has no effect in Intent mode.",weightLabel,weight,inactiveWeight);
                 mode.SelectedIndexChanged+=(s,e)=>{
                     weight.Enabled=weight.Visible=mode.SelectedIndex==1;inactiveWeight.Visible=mode.SelectedIndex==0;
@@ -905,7 +905,7 @@ sealed partial class DockAlign {
                     Help(XArcadeMode?XArcadeHelp:weight.Enabled?DirectHelp:IntentHelp,mode,hint);
                     if(smoothing!=null)foreach(var field in new[]{smoothing,suppression,recovery})field.Enabled=!XArcadeMode;
                     // With no saved angle, suggest the tight one only alongside the X-Arcade Sensor it was tuned with.
-                    if(plumb!=null && !current.PlumbAngle.HasValue && !setPlumb.Checked)plumb.Value=TiltLevels[XArcadeMode && Is109(Root)?0:2];
+                    if(plumb!=null && !current.PlumbAngle.HasValue && !setPlumb.Checked)plumb.Value=TiltLevels[XArcadeMode && Is109(Root)?PresetTilt:2];
                     for(int j=0;j<2;j++){states[j]=new NudgeState();}
                 };
                 string[] names={"Dead zone (%)","Unit scale (m/s²)","Limit (0 to 1)","Reversed axis"};
@@ -958,8 +958,8 @@ sealed partial class DockAlign {
                     "Change it 0.25 degrees at a time on one table, since tables count warnings differently.\n"+
                     "Your nudge strength and filters stay as they are.\n\n"+
                     (measured?"4.00 is where VPX 10.9 starts, and is loose.\n"+
-                        "3.40 sits in between.\n"+
-                        "2.85 is tight and competitive. It was tuned for the X-Arcade Sensor nudge type.":
+                        "3.40 sits in between. Ghostie's nudge defaults set it.\n"+
+                        "2.85 is tight and competitive.":
                         "DockAlign's suggested angles are for VPX 10.9. On this version, adjust by feel.");
                 Help("Check to turn simulated tilt on and save this angle with Save nudge.\n"+
                     "The box opens clear every time. The line below shows the angle that is saved.\n"+

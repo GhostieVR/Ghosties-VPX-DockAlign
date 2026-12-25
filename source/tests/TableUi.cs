@@ -47,7 +47,7 @@ class TableUi {
                         var saved=generic?null:(ComboBox)d.Controls["WizardNudgeDevice"];
                         Check(generic?box==null:box!=null && box.Checked==(saved.Items.Count>0) && (saved.Items.Count==0 || saved.SelectedIndex==0),
                             "XR only; preset starts checked on the newest saved controller, clear with none saved");
-                        if(!generic)Check(box.AccessibleDescription.Contains("2.85") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
+                        if(!generic)Check(box.AccessibleDescription.Contains("3.40 degrees") && box.AccessibleDescription.Contains("tilt alone"),"preset help");
                         if(!generic){
                             // One click for a cabinet with no saved profile. Once one exists the page says so and offers the editor alone.
                             bool none=saved.Items.Count==0;
@@ -104,11 +104,11 @@ class TableUi {
                         Check(d.Controls.OfType<Label>().All(l=>l.GetPreferredSize(new Size(l.Width,0)).Height<=l.Height) &&
                             advice.Bottom<Button(d,"Next").Top,"tilt page text fits");
                         if(preset){
-                            Check(levels[0].Checked && levels[0].Text.Contains("recommended") && advice.Text.Contains("recommended"),
-                                "tight is selected and recommended after the X-Arcade preset");
+                            Check(levels[1].Checked && levels[1].Text.Contains("recommended") && !levels[0].Text.Contains("recommended") && advice.Text.Contains("Medium is the recommended"),
+                                "medium is selected and recommended after the X-Arcade preset");
                             Snap(d,"wizard-tilt");
                         }
-                        if(generic)Check(!levels[0].Text.Contains("recommended") && advice.Text.Contains("start with Loose"),
+                        if(generic)Check(!levels[1].Text.Contains("recommended") && advice.Text.Contains("start with Loose"),
                             "generic cabinets are pointed at the loose default");
                         if(tilt>=0)levels[tilt].Checked=true;
                         }
@@ -361,18 +361,19 @@ class TableUi {
                 int current=mode.SelectedIndex;
                 WizardSave(current,current,false,true);
                 string saved=File.ReadAllText(ini);
-                Check(saved.Contains("PlumbThresholdAngle = 2.85") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 2.85 degrees");
-                Check(saved.Contains("Mapping.Nudge0.Type = 2") && saved.Contains("Mapping.Nudge0.CabWeight = 113") &&
-                      File.ReadAllText("settings/x-arcade-nudge.txt").Trim()=="50","wizard preset selects X-Arcade Sensor at 50% settle");
+                Check(saved.Contains("PlumbThresholdAngle = 3.4") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 3.40 degrees");
+                Check(saved.Contains("Mapping.Nudge0.Type = 2") && saved.Contains("Mapping.Nudge0.Strength = 0.7") && saved.Contains("Mapping.Nudge0.CabWeight = 113") &&
+                      File.ReadAllText("settings/x-arcade-nudge.txt").Trim()=="50","wizard preset selects X-Arcade Sensor at 70% strength and 50% settle");
                 Check(saved.Contains(id+";512;A;0.180000") && saved.Contains("Key;34") && saved.Contains("existing") &&
                       File.ReadAllText("settings/input-filters.txt").Trim()=="60 80 0 100 60 200","wizard preset preserves buttons and plunger");
                 File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id.Replace("_1","_2")+".inputs"),"");
                 WizardSave(current,current,false);
                 Check(File.ReadAllText(ini)==saved,"unchecked preset leaves existing tuning alone");
-                WizardSave(current,current,false,false,false,1);
-                string medium=File.ReadAllText(ini);
-                Check(medium.Contains("PlumbThresholdAngle = 3.4") && medium.Contains("SimulatedPlumb = 1") &&
-                    medium.Replace("PlumbThresholdAngle = 3.4","PlumbThresholdAngle = 2.85")==saved &&
+                // The preset sets Medium, so pick another level: the page saves only a change.
+                WizardSave(current,current,false,false,false,0);
+                string medium=File.ReadAllText(ini); // Named for the level it used to hold. It is the Tight file now.
+                Check(medium.Contains("PlumbThresholdAngle = 2.85") && medium.Contains("SimulatedPlumb = 1") &&
+                    medium.Replace("PlumbThresholdAngle = 2.85","PlumbThresholdAngle = 3.4")==saved &&
                     Directory.GetFiles("settings","before-tilt-private-*.ini").Length==1,"tilt page saves the angle alone, with a backup");
                 WizardSave(current,current,false);
                 Check(File.ReadAllText(ini)==medium,"a chosen tilt level stays and does not bring the preset back");

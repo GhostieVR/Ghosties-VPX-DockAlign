@@ -165,21 +165,21 @@ sealed partial class DockAlign {
         PlaceSetup(f,new Label(),"VPX hangs a simulated plumb bob inside the cabinet. Every nudge swings it. When it swings past the angle below, the game gives a tilt warning. A smaller angle tilts sooner.",22,90,496,64);
         string[] names={"Tight","Medium","Loose"};
         string[] details={
-            "Competitive, like a strictly set up machine. Hard shoves earn warnings. Tuned with the X-Arcade Sensor nudge type.",
-            "In between. Room for firm nudges, and rough play still tilts.",
+            "Competitive, like a strictly set up machine. Hard shoves earn warnings.",
+            "In between. Room for firm nudges, and rough play still tilts. Ghostie's nudge defaults set this level.",
             "Where VPX 10.9 starts when no angle is saved, and the most forgiving of the three."};
         const string help="Each table decides how many warnings end the ball, so try a few games before changing again.\n"+
             "For any other angle from 0.15 to 15 degrees, open Controls and nudge, choose Tune nudge\n"+
             "and check Change tilt threshold. Changing tilt keeps your nudge strength, filters and buttons.";
         int custom=saved.HasValue && !TiltLevels.Contains(saved.Value)?1:0;
-        initial=!saved.HasValue?2:custom==1?3:Array.IndexOf(TiltLevels,saved.Value);
+        initial=!saved.HasValue?(sensor?PresetTilt:2):custom==1?3:Array.IndexOf(TiltLevels,saved.Value);
         var buttons=new RadioButton[3+custom];
         var bold=new Font(f.Font,FontStyle.Bold);
         f.Disposed+=(s,e)=>bold.Dispose();
         for(int i=0;i<buttons.Length;i++){
             int y=162+70*i;
             string title=i==3?"Keep my setting: "+saved.Value.ToString("0.00",Inv)+" degrees":
-                names[i]+": "+TiltLevels[i].ToString("0.00",Inv)+" degrees"+(i==0 && sensor?" (recommended with X-Arcade Sensor)":i==2?" (VPX default)":"");
+                names[i]+": "+TiltLevels[i].ToString("0.00",Inv)+" degrees"+(i==PresetTilt && sensor?" (recommended with X-Arcade Sensor)":i==2?" (VPX default)":"");
             string detail=i==3?"Set in Tune nudge or in VPX. Next leaves it as it is.":details[i];
             var button=buttons[i]=PlaceSetup(f,new RadioButton{Name="WizardTilt"+i,Checked=i==initial,ForeColor=WizardAccent,Font=bold,
                 AccessibleDescription=detail+" "+help},title,22,y,496,26);
@@ -189,8 +189,8 @@ sealed partial class DockAlign {
         }
         int below=162+70*buttons.Length+6;
         PlaceSetup(f,new Label{Name="WizardTiltAdvice",ForeColor=Teal},sensor?
-            "You use the X-Arcade Sensor nudge type, so Tight is the recommended level. Medium and Loose are easier on casual players.":
-            "Tight was tuned for the X-Arcade Sensor nudge type. With any other nudge setup, start with Loose and tighten it if the game never tilts.",22,below,496,46);
+            "You use the X-Arcade Sensor nudge type, so Medium is the recommended level. Tight is competitive and Loose is the most forgiving.":
+            "Medium is what Ghostie's defaults set for the X-Arcade Sensor nudge type. With any other nudge setup, start with Loose and tighten it if the game never tilts.",22,below,496,46);
         PlaceSetup(f,new Label{ForeColor=Muted},"Next saves a change. Close VPX first. Your current level stays selected until you pick another. Hover for other angles.",22,below+50,496,46);
         return buttons;
     }
@@ -239,8 +239,8 @@ sealed partial class DockAlign {
                                 "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
                             var summary=PlaceSetup(f,new Label(),GhostieSummary(),43,253,472,65);
                             string presetHelp="Next applies the full preset once, including linked VPX settings. Close VPX first.\n"+
-                                (Is109(Root)?"It enables simulated tilt at 2.85 degrees. Lower angles make it easier to tilt.\n"+
-                                "Standalone 7267 starts at 4 degrees. ":"Tilt stays as saved: the preset's 2.85 degrees is for VPX 10.9. ")+
+                                (Is109(Root)?"It enables simulated tilt at 3.40 degrees. Lower angles make it easier to tilt.\n"+
+                                "Standalone 7267 starts at 4 degrees. ":"Tilt stays as saved: the preset's 3.40 degrees is for VPX 10.9. ")+
                                 "Your buttons, plunger and table overrides stay as saved.\n\n"+
                                 "Already happy with your nudges? Clear this box. To change tilt alone, use the\n"+
                                 "next page, which offers 2.85 (tight), 3.40 (medium) and 4.00 (loose) on VPX 10.9.";
@@ -282,7 +282,7 @@ sealed partial class DockAlign {
                                 preset.Text=!applied?"Apply Ghostie's nudge defaults (recommended for X-Arcade users)":
                                     preset.Checked?"Apply Ghostie's nudge defaults again":"Ghostie's nudge defaults are already applied";
                                 note.Text=!preset.Checked?(applied?
-                                        "Nothing to do here. Check the box only to apply them again"+(Is109(Root)?", which also sets tilt back to 2.85 degrees.":"."):
+                                        "Nothing to do here. Check the box only to apply them again"+(Is109(Root)?", which also sets tilt back to 3.40 degrees.":"."):
                                         device.Items.Count==0?"Save your buttons above first. This preset is offered once they are saved.":
                                         "Leave unchecked to keep your nudge tuning. You can try this preset later in Tune nudge."):
                                     device.Items.Count==0?"Use Open controls and save your buttons first. Then return here to apply the preset.":

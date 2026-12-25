@@ -188,9 +188,10 @@ sealed partial class DockAlign {
         var originals=changes.Keys.ToDictionary(path=>path,path=>File.Exists(path)?File.ReadAllText(path,Bytes):null);
         SaveControlFiles(changes,originals);
     }
-    // The setup wizard's three tilt levels, for VPX 10.9. Tight is the preset's angle, tuned with
+    // The setup wizard's three tilt levels, for VPX 10.9. Medium is the preset's angle (PresetTilt). Tight was tuned with
     // the X-Arcade Sensor nudge type. Loose is where VPX 10.9 starts with no saved angle.
     static readonly decimal[] TiltLevels={2.85m,3.4m,4m};
+    const int PresetTilt=1;
     static decimal? SavedTilt(){
         decimal angle;
         return NudgeTune.ValidAngle(Read(InitialSettings(ControlSource),"Player","PlumbThresholdAngle"),out angle)?angle:(decimal?)null;

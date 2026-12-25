@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.12
+DockAlign 1.13.13
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -230,15 +230,15 @@ To turn it on, open Controls and nudge → Tune nudge and choose X-Arcade Sensor
 
 Ghostie's defaults and tilt
 
-Apply Ghostie's nudge defaults on the wizard's X-Arcade page, or Ghostie's defaults in Tune nudge, loads X-Arcade Sensor at 60% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
+Apply Ghostie's nudge defaults on the wizard's X-Arcade page, or Ghostie's defaults in Tune nudge, loads X-Arcade Sensor at 70% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
 
 The next wizard page sets how easily the game tilts. It offers levels on VPX 10.9 only, because the angles were measured there.
 
-- Tight is 2.85 degrees, for competitive tilt with X-Arcade Sensor.
-- Medium is 3.40 degrees, for when Tight ends too many balls.
+- Tight is 2.85 degrees, for competitive tilt.
+- Medium is 3.40 degrees, the preset's level with X-Arcade Sensor.
 - Loose is 4.00 degrees, where VPX 10.9 starts. Use it with another sensor type.
 
-On VPX 10.9 the preset sets Tight. On VPX 10.8 the preset leaves tilt as saved and the wizard page changes nothing. See Setup wizard for the wizard pages.
+On VPX 10.9 the preset sets Medium. On VPX 10.8 the preset leaves tilt as saved and the wizard page changes nothing. See Setup wizard for the wizard pages.
 
 A plunger you can guide home
 
@@ -330,7 +330,7 @@ Check X-Arcade plunger filter to stop VPX 10.9 launching the ball when you bring
 
 Step 4: tilt
 
-This page asks how easily the game should tilt. It offers three levels on VPX 10.9 only. With a VPX 10.8 folder selected the page explains this and changes nothing. Tight is 2.85 degrees: competitive, and tuned with the X-Arcade Sensor nudge type. Medium is 3.40. Loose is 4.00, where VPX 10.9 starts. A smaller angle tilts sooner. The page opens on your current level and Next saves only a change, so close VPX before changing it. Tight is recommended only while you use X-Arcade Sensor. On a generic cabinet or another sensor type, start with Loose. An angle you set elsewhere appears as a fourth choice, Keep my setting. Changing tilt here keeps your nudge strength, filters and buttons.
+This page asks how easily the game should tilt. It offers three levels on VPX 10.9 only. With a VPX 10.8 folder selected the page explains this and changes nothing. Tight is 2.85 degrees: competitive. Medium is 3.40, the level Ghostie's nudge defaults set. Loose is 4.00, where VPX 10.9 starts. A smaller angle tilts sooner. The page opens on your current level and Next saves only a change, so close VPX before changing it. Medium is recommended while you use X-Arcade Sensor. On a generic cabinet or another sensor type, start with Loose. An angle you set elsewhere appears as a fourth choice, Keep my setting. Changing tilt here keeps your nudge strength, filters and buttons.
 
 Step 5: position saving
 
@@ -346,7 +346,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.12
+Updating to 1.13.13
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -354,6 +354,37 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.13
+
+X-Arcade nudge and plunger tuning. All four changes are for the X-Arcade
+Sensor nudge type and the X-Arcade plunger filter.
+
+Shaking the cabinet. A deliberate shake, the kind that jiggles a ball
+out of an outlane, used to reach the game at full strength all at once.
+That swung VPX's tilt bob past the limit at any tilt angle. A shake now
+comes in over half a second at 60% strength and starts after four
+steady swings. The ball still moves and the game no longer tilts on
+every jiggle. A burst of slaps is no longer taken for a shake.
+
+Plunger brought in by hand. A short pull guided back in was read as a
+release and launched the ball from the full height of the pull. DockAlign
+now waits for the fall of a spring: half of the height within one 30 ms
+report, or four fifths within two. Guide the plunger in and the ball
+gets a gentle push. Let go and it launches as before.
+
+Medium tilt is the default. Ghostie's nudge defaults now set 3.40
+degrees on VPX 10.9, where they set 2.85. The wizard's tilt page
+recommends Medium with X-Arcade Sensor. Tight is still there for
+competitive play.
+
+70% nudge strength. Ghostie's nudge defaults now load X-Arcade Sensor at
+70% strength, where they loaded 60%.
+
+Updating keeps the strength and tilt angle you saved. To take the new
+defaults, run the Setup wizard and tick Apply Ghostie's nudge defaults
+on step 3, or choose Ghostie's defaults in Tune nudge and Save nudge.
+The plugin is unchanged since 1.13.11.
 
 New in 1.13.12
 
@@ -513,7 +544,7 @@ New installations start the VR games list at 40 cm and 160% and Raise player at 
 X-Arcade owners: turn on the new nudge mode
 
 Updating keeps your current nudge settings, so the new X-Arcade Sensor mode stays off until you choose it. Close VPX, then either:
-- run the Setup wizard and tick Apply Ghostie's nudge defaults on step 3 (replaces your nudge tuning and sets tilt to 2.85 degrees), or
+- run the Setup wizard and tick Apply Ghostie's nudge defaults on step 3 (replaces your nudge tuning and sets tilt to 3.40 degrees), or
 - open Controls and nudge, choose Tune nudge, set Nudge sensor type to X-Arcade Sensor (DockAlign) and choose Save nudge (keeps your strength, dead zones and tilt).
 Keep your settings folder. Deleting it would also remove your alignment, buttons and table positions.
 
@@ -762,7 +793,7 @@ strength, axis direction and plunger settings stay as shown. Table overrides
 still take priority. To use rebound suppression, set both its percentage and
 recovery time above zero.
 
-On VPX 10.9 the preset also enables simulated tilt at 2.85 degrees. A lower
+On VPX 10.9 the preset also enables simulated tilt at 3.40 degrees. A lower
 angle makes tilt easier to trigger. VPX 10.9 standalone build 7267 starts
 at 4 degrees. To keep your current filters, open Tune nudge, check Change tilt
 threshold (degrees), enter your angle and choose Save nudge. Leave the box
@@ -771,9 +802,9 @@ you save this time, so it opens clear on every visit. The line under it
 shows the angle that is saved, and the message after Save nudge confirms it.
 Clearing the checkbox does not disable simulated tilt.
 
-2.85 is a tight, competitive angle tuned with the X-Arcade Sensor nudge type on VPX 10.9. On a generic cabinet, another sensor type or VPX 10.8, keep what VPX has unless you want tilt stricter. Ghostie's defaults and tilt, above, lists the three levels the wizard offers.
+3.40 is the middle of the three angles and was chosen with the X-Arcade Sensor nudge type on VPX 10.9. 2.85 is tight and competitive. On a generic cabinet, another sensor type or VPX 10.8, keep what VPX has unless you want tilt stricter. Ghostie's defaults and tilt, above, lists the three levels the wizard offers.
 
-The X-Arcade XR profile offers Ghostie’s defaults. The preset loads X-Arcade Sensor at 60% strength
+The X-Arcade XR profile offers Ghostie’s defaults. The preset loads X-Arcade Sensor at 70% strength
 with 50% cabinet settle, 18% dead zones, 1.00 limits on both axes and
 a nominal 1 g scale (9.80665 m/s²), X normal and Y reversed. Smoothing of 60 ms, rebound suppression
 of 60% and recovery of 200 ms are kept for the other sensor types. Choose Save nudge to apply. Test with the plunger released

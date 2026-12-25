@@ -96,7 +96,16 @@ static bool ringOn[2];
 static void xArcadeRing(NudgeRing *r,int axis,int settle){
     double own=axis?.055:.04,damping=own+(.35-own)*settle/50.0;
     if(axis)nudgeRingSetup(r,5.6,.07,1.5,3,260,.22,450,0,damping,4.3);
-    else nudgeRingSetup(r,5.5,.035,1.5,3,260,.5,0,0,damping,4.5);
+    else{
+        nudgeRingSetup(r,5.5,.035,1.5,3,260,.5,0,0,damping,4.5);
+        // Four held swings start a shake, it comes in over half a second and
+        // arrives at 60%. Coming in at once is what swung the plumb bob: at a
+        // quarter strength switched in over 25 ms the worst shake in the
+        // December 11 recording reached 87% of a 3.40 degree limit, and at 60%
+        // eased in over 500 ms it reaches 82% (97% of 2.85). Those are at 60%
+        // nudge strength. At the preset's 70% it reaches 95% of 3.40.
+        r->shakeGain=.6;r->shakeInMs=500;r->shakeNeed=4;
+    }
 }
 // Live graph in Tune nudge. Raw is full travel from -1 to 1 and the result is
 // what VPX sees after its dead zone.
@@ -138,10 +147,16 @@ static double plungerFeed(const MotionAxis *m,uint64_t now){
 // DockAlign drives the axis: 0 while the plunger is guided, so the ball is
 // pushed at the speed the plunger really arrives with, and VPX's own launch
 // speed for the height it fell from when it was let go.
-// Let go means it came most of the way in and most of the fall of the last
-// quarter second happened within one spring stroke, 50 ms and a report. A
-// spring takes the same time from any height. A hand takes longer the further
-// it comes.
+// Let go means it came most of the way in and fell the way a spring drives
+// it: half of the height within one report, or four fifths within two (on
+// the X-Arcade, which reports every 30 ms; 35 and 65 ms on faster ones). A
+// spring takes the same short time from any height, so the fall shows in one
+// report or two however far the plunger was pulled. A hand shares the fall
+// out over three reports or more.
+// Until 1.13.13 the test was most of the height within 80 ms, which a hand
+// manages on any short pull. In the December 12 recordings every fall that
+// test launched and this one does not is a run of even steps: 9 of 28 in one
+// session, launched at up to 40%, and one hand coming in from 87% at 70%.
 // A plunger that is let go seldom reports rest first. It bounces: 100, 67, 4,
 // 50, 0 is a typical run of reports. So the fall is judged at the first report
 // well below where it started, and until the launch is over the travel sent
@@ -155,6 +170,15 @@ static double plungerFeed(const MotionAxis *m,uint64_t now){
 #define SPEED_REST .02
 #define SPEED_LOW .35
 #define SPEED_LEAST .05
+#define SPEED_GAP_MS 30
+// Share of the height that fell within one report (STEP) or two (PAIR): no
+// launch below the first figure, the whole launch from the second. Recorded
+// hands reach .39 and .67, recorded releases at least .45 or .83. A hand
+// that brings the whole height in within about 90 ms still counts as let go.
+#define SPEED_STEP_NONE .42
+#define SPEED_STEP_ALL .5
+#define SPEED_PAIR_NONE .72
+#define SPEED_PAIR_ALL .82
 typedef struct { uint64_t at; double pull; } PullReport;
 static PullReport pullReports[SPEED_REPORTS];
 static int pullHead,pullCount;
@@ -168,41 +192,63 @@ static double plungerPull(const MotionAxis *m,int raw){
     return fmin(1,pull*(1.0-curvePercent*0.01*(1.0-pull/full))*maxPull*0.01/full);
 }
 static const PullReport *pullBack(int i){return &pullReports[(pullHead-1-i+2*SPEED_REPORTS)%SPEED_REPORTS];}
-// Highest pull since a moment, counting where the plunger was at that moment.
-static double pullSince(uint64_t when){
-    double top=0;
+// Where the plunger was at a moment. A controller that reports only a change
+// had not moved one usual gap before a late report: 100, then 57 two gaps
+// later, was still 100 halfway.
+static double pullAt(const MotionAxis *m,uint64_t when){
     for(int i=0;i<pullCount;i++){
         const PullReport *r=pullBack(i);
-        if(r->at>when){top=fmax(top,r->pull);continue;}
-        double at=r->pull;
-        if(i){
-            const PullReport *next=pullBack(i-1);
-            if(next->at-r->at<=FEED_GAP_MS*1000000ULL)at+=(next->pull-at)*(when-r->at)/(next->at-r->at);
-        }
-        return fmax(top,at);
+        if(r->at>when)continue;
+        if(!i)return r->pull;
+        const PullReport *next=pullBack(i-1);
+        double gap=(next->at-r->at)/1e6,usual=fmax(m->reportMs,SPEED_GAP_MS);
+        double held=gap<=1.5*usual?0:gap-usual,into=(when-r->at)/1e6-held;
+        return into<=0?r->pull:r->pull+(next->pull-r->pull)*into/(gap-held);
     }
+    return 0;
+}
+// Highest pull since a moment, counting where the plunger was at that moment.
+static double pullSince(const MotionAxis *m,uint64_t when){
+    double top=fmax(0,pullAt(m,when));
+    for(int i=0;i<pullCount && pullBack(i)->at>when;i++)top=fmax(top,pullBack(i)->pull);
     return top;
 }
+static double speedShare(double fell,double none,double all){return fmin(1,fmax(0,(fell-none)/(all-none)));}
 static bool plungerLetGo(MotionAxis *m,int raw,uint64_t now){
     double pull=plungerPull(m,raw),before=pullCount?pullBack(0)->pull:0;
     pullReports[pullHead]=(PullReport){now,pull};
     pullHead=(pullHead+1)%SPEED_REPORTS;
     if(pullCount<SPEED_REPORTS)pullCount++;
-    if(!speedDevice || pull>=before || now<speedUntil+(SPEED_AGAIN_MS-SPEED_HOLD_MS)*1000000ULL)return false;
+    bool launching=now<speedUntil;
+    if(!speedDevice || pull>=before || (!launching && now<speedUntil+(SPEED_AGAIN_MS-SPEED_HOLD_MS)*1000000ULL))return false;
     uint64_t stroke=(uint64_t)((SPEED_STROKE_MS+m->reportMs)*1e6),look=SPEED_LOOK_MS*1000000ULL;
-    double top=pullSince(now>stroke?now-stroke:0),from=fmax(top,pullSince(now>look?now-look:0));
+    double top=pullSince(m,now>stroke?now-stroke:0),from=fmax(top,pullSince(m,now>look?now-look:0));
     double low=fmax(0,pull),fell=top-low;
     if(fell<SPEED_LEAST || low>fmax(SPEED_REST,SPEED_LOW*from))return false;
-    // How much of the height it had a quarter second ago it still had one
-    // stroke ago. A steady hand never has more than 56%.
-    double share=fmin(1,fmax(0,(top/from-.6)/.25));
+    // The steepest report of the last quarter second, and this report with
+    // the one before it.
+    double usual=fmax(m->reportMs,SPEED_GAP_MS),step=0;
+    uint64_t one=(uint64_t)((usual+5)*1e6),two=(uint64_t)((2*usual+5)*1e6);
+    for(int i=0;i<pullCount && pullBack(i)->at+look>=now;i++){
+        const PullReport *r=pullBack(i);
+        step=fmax(step,pullAt(m,r->at>one?r->at-one:0)-r->pull);
+    }
+    double pair=pullAt(m,now>two?now-two:0)-low;
+    double share=fmax(speedShare(step/from,SPEED_STEP_NONE,SPEED_STEP_ALL),speedShare(pair/from,SPEED_PAIR_NONE,SPEED_PAIR_ALL));
     if(share<=0)return false;
     fell=top;
     // VPX's launch speed for a pull, in strokes a second, as the axis value
     // its dead zone, limit and scale turn back into that speed.
     double axis=fmin(speedLimit,100/13.0*fell*share/fabs(speedScale));
     axis=speedDead+(1-speedDead)*axis;
-    speedValue=(int)lround(fmax(-32768,fmin(32767,(speedScale<0?32768:-32768)*axis)));
+    int value=(int)lround(fmax(-32768,fmin(32767,(speedScale<0?32768:-32768)*axis)));
+    // The first low report can come in the middle of the fall and show only
+    // part of it. The next one may raise the launch. It never restarts it.
+    if(launching){
+        if(abs(value)>abs(speedValue))speedValue=value;
+        return true;
+    }
+    speedValue=value;
     speedUntil=now+SPEED_HOLD_MS*1000000ULL;
     return true;
 }

@@ -104,6 +104,25 @@ static void testPlungerSpeed(int frameMs){
     speed=letGoFrom(half,frameMs);
     printf(", from 50%% after guiding %d",-speed);
     assert(-speed>=(int)(100/13.0*.45/20*32768) && -speed<=(int)(100/13.0*.6/20*32768));
+    // A short pull brought in by hand sends no speed. Until 1.13.13 each of
+    // these was launched from its full height: a hand covers a short pull
+    // within the 80 ms the old test allowed.
+    // These hands take 140 to 170 ms. This test hands over reports once a frame,
+    // which at 22 ms frames makes a fall look up to a frame shorter than it was.
+    const double pulls[]={.25,.4,.6},rates[]={1.8,2.5,3.5};
+    for(int i=0;i<3;i++){
+        int from=(int)(pulls[i]*32767);
+        plungerAxis(plungerPad,4,(int16_t)from);drain();step(400);
+        bringIn(from,0,rates[i],frameMs,true);
+        drain();for(int j=0;j<6;j++){step(50);assert(last[3]==0);}
+        assert(last[4]==0);
+    }
+    // The same short pull let go is still launched from its height.
+    int quarter=32767/4;
+    plungerAxis(plungerPad,4,(int16_t)quarter);drain();step(400);
+    speed=letGoFrom(quarter,frameMs);
+    printf(", from 25%% %d",-speed);
+    assert(abs(-speed-(int)lround(100/13.0*.25/20*32768))<=4);
     // Recorded on the cabinet: a full pull let go never reports rest before it
     // bounces. Full launch at the first low report, travel at rest throughout.
     const double bounce[]={.67,.04,.5,0,.22,0};
@@ -315,7 +334,7 @@ int wmain(int argc,wchar_t **argv){
         testPlungerSpeed(speedFrames[i]);
         stopMotion();
     }
-    puts("PASS plunger speed: none at 0.2, 1.3 and 3 strokes a second, VPX's launch speed when let go, at 144 to 45 fps");
+    puts("PASS plunger speed: none at 0.2, 1.3 and 3 strokes a second or for a short pull brought in by hand, VPX's launch speed when let go, at 144 to 45 fps");
     // The speed axis alone, with no plunger filter set, still connects.
     siblingPath(path,profilePath,L"input-filters.txt");
     f=_wfopen(path,L"w");assert(f);fputs("0 0 0 100",f);fclose(f);
@@ -409,7 +428,8 @@ int wmain(int argc,wchar_t **argv){
         }
         printf("Shake reaching the game: %.0f%% alone, %.0f%% with both flippers hammered, %.0f%% with one, %.0f%% with both at 3 a second. Nudge back %.0f ms after the last press.\n",
             100*shaken[0],100*shaken[1],100*shaken[2],100*shaken[3],quietAt);fflush(stdout);
-        assert(shaken[0]>.5 && shaken[2]>.5 && shaken[1]<.02 && shaken[3]<.02 && quietAt>300 && quietAt<1000);
+        // A passed shake arrives at 60% strength: 90% of travel is sent as about 61%.
+        assert(shaken[0]>.5 && shaken[0]<.7 && shaken[2]>.5 && shaken[2]<.7 && shaken[1]<.02 && shaken[3]<.02 && quietAt>300 && quietAt<1000);
         _wremove(path);
         // Flippers on the keyboard only: the guard stays off and the sensor mode is unchanged.
         siblingPath(path,profilePath,L"x-arcade-nudge.txt");

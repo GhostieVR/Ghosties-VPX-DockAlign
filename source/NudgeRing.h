@@ -13,8 +13,23 @@
 // cancel. Slow tilt passes unchanged.
 //
 // A deliberate shake drives the sensor at that same rate, so it would cancel
-// too. Swings that keep their height or grow are being driven by the player,
-// not ringing down, and while that holds the sensor value passes as it is.
+// too. Swings that keep their height are being driven by the player, not
+// ringing down, and while that holds the sensor value passes as it is.
+// Keeping height means a swing of at least 60% followed by one between 95%
+// and 115% of it, shakeNeed times running. A slap must never qualify: its first
+// swings each come out much higher than the one before, and a hard one pins
+// the sensor at full travel for up to five swings before it rings down. In
+// the recorded play of December 11 the old rule (three swings, growth and
+// pinned swings counted) took 36 bursts of slaps for a shake and every tilt
+// came from those. This rule passes the two real shakes in that recording.
+//
+// A passed shake is scaled by shakeGain. The sensor pins at full travel in
+// any firm shake, and full travel back and forth at the sensor's rate swings
+// VPX's plumb bob past 4 degrees within a second, so at full strength every
+// jiggle tilted whatever the tilt angle. Motion.h sets the gain.
+// The shake also comes in gradually, over shakeInMs. Switching from the
+// filtered push to the raw sensor in mid swing is a jolt, and the jolt swung
+// the plumb bob further than the shake itself. It goes out over 25 ms as before.
 //
 // After a strong hit the sensor rests a little off center for about a second.
 // Left alone, that drifts across the game's dead zone as a string of small
@@ -46,7 +61,8 @@
 // Runs in fixed 1 ms steps. Values are full axis travel, -1 to 1.
 typedef struct {
     double c[5],x1,x2,y1,y2,smooth,in,out,peak,previous,mix,carry;
-    double gain,smoothMs,reboundMs,hit,lockMs,leadPeak;
+    double gain,smoothMs,reboundMs,hit,lockMs,leadPeak,shakeGain,shakeInMs;
+    int shakeNeed;
     double ownDead,cabinetDamping,cabinetRate,cabinetSpeed,cabinetOffset,pulseHeight;
     int pulseMs,pulseSign,pulseWas;
     bool pulse;
@@ -68,6 +84,7 @@ static void nudgeRingSetup(NudgeRing *r,double hz,double damping,double gain,dou
     r->gain=gain;r->smoothMs=smoothMs;r->reboundMs=reboundMs;r->hit=hit;r->lockMs=lockMs;
     r->ownDead=ownDead;r->cabinetDamping=cabinetDamping;r->cabinetRate=2*pi*cabinetHz;
     r->sinceOutMs=r->sinceLeadMs=1000;
+    r->shakeGain=1;r->shakeInMs=25;r->shakeNeed=6;
 }
 
 static double nudgeRingDead(double v,double dead){
@@ -88,13 +105,13 @@ static void nudgeRingStep(NudgeRing *r,double dead){
     if(sign!=r->sign){
         if(r->sign){ // A sensor swing just ended. Was it held up, or fading?
             if(r->previous>0){
-                if(r->peak>=.95*r->previous || (r->peak>=.97 && r->previous>=.97)){r->score++;r->decays=0;}
+                if(r->previous>=.6 && r->peak>=.95*r->previous && r->peak<=1.15*r->previous){r->score++;r->decays=0;}
                 else{
                     if(r->peak<.9*r->previous)r->decays++;
                     if(r->score)r->score--;
                 }
                 if(r->decays>=2){r->driven=false;r->score=0;}
-                else if(r->lockMs<=0 && r->score>=3 && r->peak>=.6)r->driven=true;
+                else if(r->lockMs<=0 && r->score>=r->shakeNeed && r->peak>=.6)r->driven=true;
             }
             r->previous=r->peak;
         }
@@ -102,7 +119,7 @@ static void nudgeRingStep(NudgeRing *r,double dead){
     }
     if(sign){if(fabs(v)>r->peak)r->peak=fabs(v);r->quietMs=0;}
     else if(++r->quietMs>250){r->previous=0;r->score=r->decays=0;r->driven=false;}
-    r->mix+=((r->driven?1.0:0.0)-r->mix)/25;
+    r->mix+=((r->driven?1.0:0.0)-r->mix)/(r->driven?r->shakeInMs:25);
     double w=r->smooth*r->gain;
     int out=w>dead?1:w<-dead?-1:0;
     if(out){
@@ -150,7 +167,7 @@ static void nudgeRingStep(NudgeRing *r,double dead){
             w=a;
         }
     }
-    w+=r->mix*(v-w);
+    w+=r->mix*(v*r->shakeGain-w);
     r->out=w>1?1:w<-1?-1:w;
 }
 

@@ -4,6 +4,20 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.13
+
+Tuning for the X-Arcade Sensor nudge type and the X-Arcade plunger filter.
+
+**Shaking the cabinet.** A deliberate shake, the kind that jiggles a ball out of an outlane, used to reach the game at full strength all at once. That swung VPX's tilt bob past the limit at any tilt angle. A shake now comes in over half a second at 60% strength and starts after four steady swings, so the ball still moves and the game no longer tilts on every jiggle. A burst of slaps is no longer taken for a shake.
+
+**Plunger brought in by hand.** A short pull guided back in was read as a release and launched the ball from the full height of the pull. Guide the plunger in now and the ball gets a gentle push. Let go and it launches as before.
+
+**Medium tilt is the default.** Ghostie's nudge defaults set 3.40 degrees on VPX 10.9, where they set 2.85. The wizard's tilt page recommends Medium with X-Arcade Sensor. Tight is still there.
+
+**70% nudge strength.** Ghostie's nudge defaults load X-Arcade Sensor at 70%, where they loaded 60%.
+
+Updating keeps the strength and tilt angle you saved. To take the new defaults, apply Ghostie's nudge defaults again in the setup wizard or in **Tune nudge**. The plugin is unchanged since 1.13.11.
+
 ## 1.13.12
 
 **Fixed.** On the X-Arcade model in the VR games list, pressing R2, R5, R7 or R8 also lit a second button. Each press now lights only its own button.
