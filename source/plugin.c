@@ -217,17 +217,24 @@ static int showCabinetVal;
 static int showCabinetGet(void){return showCabinetVal;}
 static void syncCabinetFile(int on){
     if(!cabinetFile[0])return;
-    double tr=0,tf=0,tu=0,ty=0;
-    bool haveTrim=false;
+    // Only the first field is ours. Everything after it (trim, opacity,
+    // pedestal stand) belongs to the settings utility and is kept as written.
+    char old[512]={0};
     FILE *rf=_wfopen(cabinetFile,L"r");
     if(rf){
-        int oldEn=0;
-        haveTrim=fscanf(rf,"%d %lf %lf %lf %lf",&oldEn,&tr,&tf,&tu,&ty)>=5;
+        if(!fgets(old,sizeof old,rf))old[0]=0;
         fclose(rf);
     }
+    char *tail=old;
+    while(*tail==' ' || *tail=='\t')tail++;
+    bool same=tail[0]==(on?'1':'0') && (!tail[1] || tail[1]==' ' || tail[1]=='\t' || tail[1]=='\r' || tail[1]=='\n');
+    if(same)return;
+    while(*tail && *tail!=' ' && *tail!='\t' && *tail!='\r' && *tail!='\n')tail++;
+    while(*tail==' ' || *tail=='\t')tail++;
+    for(char *end=tail;;end++)if(!*end || *end=='\r' || *end=='\n'){*end=0;break;}
     FILE *wf=_wfopen(cabinetFile,L"w");
     if(wf){
-        if(haveTrim)fprintf(wf,"%d %.6f %.6f %.6f %.4f\n",on?1:0,tr,tf,tu,ty);
+        if(*tail)fprintf(wf,"%d %s\n",on?1:0,tail);
         else fprintf(wf,"%d\n",on?1:0);
         fclose(wf);
     }

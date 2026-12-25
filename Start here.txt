@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.10
+DockAlign 1.13.11
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -38,13 +38,15 @@ starts over when you return from a table.
 
 Use Cabinet trim to move or turn the model independently of games list size and table alignment. Save both dialogs. You can also toggle visibility in VPX under Settings → Plugins → DockAlign.
 
+The same dialog has two display settings. Cabinet opacity makes the model partly transparent, from 100% down to 15%, so more of your real cabinet shows through in passthrough. Show pedestal stand in VR draws the pedestal stand under the console, with its uprights, base, wheels and clear front panel. It is off when you start. Reset puts the trim back to 0, opacity to 100% and the stand off. Reopen the games list to see a change.
+
 The controller model sits half an inch (1.27 cm) closer to you than its original position. The same offset applies when the list opens, when you align it and when you return from a table. It never accumulates. The model is drawn 3 cm above that position, the same as three presses of your height button. Games list placement, height and saved settings stay unchanged.
 
 The preview uses a separate stereo layer. Check physical fit, readability, menu overlap and frame rate in your headset before relying on it.
 
 How closely the model fits
 
-The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones.
+The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones. From 1.13.11 the model is generated from a 3D CAD model of the cabinet, which adds the purple side trim, the speaker rings, the rear jack plate, two-piece buttons and ball-top joysticks at their real height.
 
 To check the fit on your own cabinet, put 1 in settings/cabinet-see-through.txt and restart VPX. The model drops its deck, body, bezels and speaker grilles and draws each button, stick, the trackball and the speakers as a green outline with a dot at the center. Look at it in passthrough: each real control should sit inside its outline. If they are all off by the same amount, use Cabinet trim. Put 0 in the file, or delete it, and restart VPX for the normal model.
 
@@ -344,7 +346,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.10
+Updating to 1.13.11
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -352,6 +354,32 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.13.11
+
+A detailed X-Arcade model. The Arcade2TV-XR in the VR games list is now
+generated from a 3D CAD model of the cabinet. It keeps the measured layout
+from 1.13.8 and adds the purple side trim, the speaker rings and screws,
+the rear jack plate, two-piece buttons and ball-top joysticks at their
+real height. Button caps sink as you press them, the joysticks tilt with
+your hand, and the plunger rod extends when you pull the knob. Glossy
+parts catch a little light.
+
+Cabinet opacity. Cabinet trim in the VR wheel dialog has a new setting,
+Cabinet opacity, from 100% down to 15%. A lower value lets more of your
+real cabinet show through in passthrough.
+
+Pedestal stand. Show pedestal stand in VR, in the same dialog, draws the
+stand under the console with its uprights, base, wheels and clear front
+panel. It is off when you start.
+
+A saved cabinet trim, and the setting that shows or hides the cabinet,
+carry over unchanged. Refresh the plugin after updating: the new plugin
+keeps the opacity and stand settings when VPX saves its own cabinet
+setting, and the 1.13.10 plugin does not.
+
+The CAD model and the script that turns it into the VR model are in
+source\cad\arcade2tv_xr.
 
 New in 1.13.10
 

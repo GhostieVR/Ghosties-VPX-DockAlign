@@ -4,6 +4,18 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.11
+
+**A detailed X-Arcade model.** The Arcade2TV-XR in the VR games list is now generated from a 3D CAD model of the cabinet. It keeps the measured layout from 1.13.8 and adds the purple side trim, the speaker rings, the rear jack plate, two-piece buttons and ball-top joysticks at their real height. Button caps sink as you press them, the joysticks tilt with your hand and the plunger rod extends when you pull the knob.
+
+**Cabinet opacity.** **VR wheel → Cabinet trim** has a new **Cabinet opacity** setting, from 100% down to 15%. A lower value lets more of your real cabinet show through in passthrough.
+
+**Pedestal stand.** **Show pedestal stand in VR**, in the same dialog, draws the stand under the console. It is off when you start.
+
+**Plugin.** Refresh the plugin after updating. The new plugin keeps the opacity and stand settings when VPX saves its own cabinet setting.
+
+**Source.** The CAD model and the script that turns it into the VR model are in [source/cad/arcade2tv_xr](source/cad/arcade2tv_xr).
+
 ## 1.13.10
 
 **Use default buttons.** On a new Arcade2TV-XR setup, step 3 of the setup wizard has a **Use default buttons** button. One click finds the cabinet's main port and saves the standard purple-mode buttons, the plunger and the nudge sensor, with a backup. If VPX had applied its own Xbox 360 layout to the cabinet, that is removed. The button shows only while no X-Arcade profile is saved, so it never replaces buttons you have changed.

@@ -20,11 +20,12 @@ Put both VR controllers in their holders and tap one button. DockAlign moves the
 
 ### A life-size cabinet in the VPX 10.9 games list
 
-On the X-Arcade Arcade2TV-XR, the VR games list shows a model of the cabinet under your hands, with every button labelled. The model is drawn from measurements of a real cabinet, so the buttons sit where your hands find them.
+On the X-Arcade Arcade2TV-XR, the VR games list shows a model of the cabinet under your hands, with every button labelled. The model is built from a 3D CAD model of a real cabinet, so the buttons sit where your hands find them.
 
 ![The Arcade2TV-XR model in the VR games list, with a label on each button](docs/images/vr-cabinet.png)
 
-- **Buttons light up as you press them**, and the plunger knob follows your hand.
+- **Buttons light up and sink as you press them**, the joysticks tilt, and the plunger knob follows your hand.
+- **Fits your passthrough.** Turn the model's opacity down to see more of the real cabinet, and add the pedestal stand if you want it.
 - **L2** switches the labels between games list actions and your in-game bindings. The labels follow your own VPX mappings.
 - **R7** jumps to a random table.
 - **R8** shows only your favorites. Hold it to add or remove the highlighted table. R8 turns rose with a heart on a favorite.

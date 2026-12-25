@@ -338,7 +338,7 @@ sealed partial class DockAlign : Form {
         Directory.CreateDirectory(Data);
         string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
         string[] cabTokens=File.Exists(cabFile)?File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries):new string[0];
-        string cabTail=cabTokens.Length>=5?" "+String.Join(" ",cabTokens.Skip(1).Take(4)):"";
+        string cabTail=cabTokens.Length>=2?" "+String.Join(" ",cabTokens.Skip(1)):"";
         bool effective=on && !GenericMode;
         Write(cabFile,(effective?"1":"0")+cabTail);
         if(effective && (Is109(Root) || !File.Exists(Path.Combine(Data,"wheel-labels.txt"))))ExportWheelLabels();
@@ -369,14 +369,33 @@ sealed partial class DockAlign : Form {
         }
         return trim;
     }
-    static void SaveCabinetTrim(bool enabled,decimal[] trim){
+    static int ReadCabinetOpacity(){
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        if(!File.Exists(cabFile))return 100;
+        string[] tokens=File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        decimal op;
+        if(tokens.Length>=6 && decimal.TryParse(tokens[5],NumberStyles.Float,Inv,out op)){
+            int pct=(int)Math.Round(op*100m);
+            return Math.Max(15,Math.Min(100,pct));
+        }
+        return 100;
+    }
+    static bool ReadCabinetStand(){
+        string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
+        if(!File.Exists(cabFile))return false;
+        string[] tokens=File.ReadAllText(cabFile).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        return tokens.Length>=7 && tokens[6]=="1";
+    }
+    static void SaveCabinetTrim(bool enabled,decimal[] trim,int opacityPct=100,bool showStand=false){
         Directory.CreateDirectory(Data);
         string cabFile=Path.Combine(Data,"wheel-cabinet.txt");
-        string tail=String.Format(Inv," {0:F4} {1:F4} {2:F4} {3:F2}",trim[0]/100m,trim[1]/100m,trim[2]/100m,trim[3]);
+        decimal op=Math.Max(15,Math.Min(100,opacityPct))/100m;
+        string tail=String.Format(Inv," {0:F4} {1:F4} {2:F4} {3:F2} {4:F2} {5}",
+            trim[0]/100m,trim[1]/100m,trim[2]/100m,trim[3],op,showStand?"1":"0");
         Write(cabFile,(enabled && !GenericMode?"1":"0")+tail);
     }
-    void EditCabinetTrim(IWin32Window owner,decimal[] trim){
-        using(var f=new Form{Text=Brand+"   /   Cabinet trim",Font=Font,ClientSize=new Size(460,310),
+    bool EditCabinetTrim(IWin32Window owner,decimal[] trim,ref int opacityPct,ref bool showStand){
+        using(var f=new Form{Text=Brand+"   /   Cabinet trim & display",Font=Font,ClientSize=new Size(460,410),
             StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
             MinimizeBox=false,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96)}){
             string[] labels={"Right (cm)","Forward (cm)","Height (cm)","Yaw (deg)"};
@@ -388,17 +407,26 @@ sealed partial class DockAlign : Form {
                 f.Controls.Add(n);
                 boxes[i]=n;
             }
-            f.Controls.Add(new Label{ForeColor=Muted,Text="Negative Forward moves the virtual cabinet closer to you.",Bounds=new Rectangle(22,194,414,32)});
-            var reset=new Button{Text="Reset",Bounds=new Rectangle(22,254,100,36)};
-            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(206,254,106,36)};
-            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(322,254,108,36)};
-            reset.Click+=(s,e)=>{foreach(var b in boxes)b.Value=0m;};
+            f.Controls.Add(new Label{Text="Cabinet opacity (%)",Bounds=new Rectangle(22,194,210,28)});
+            var opBox=new NumericUpDown{Name="CabinetOpacity",Minimum=15,Maximum=100,Increment=5,
+                Value=Math.Max(15,Math.Min(100,opacityPct)),TextAlign=HorizontalAlignment.Right,Bounds=new Rectangle(285,190,145,30)};
+            f.Controls.Add(opBox);
+            var standBox=new CheckBox{Name="CabinetShowStand",Text="Show pedestal stand in VR (console-only by default)",
+                Checked=showStand,Bounds=new Rectangle(22,236,412,32)};
+            f.Controls.Add(standBox);
+            f.Controls.Add(new Label{ForeColor=Muted,Text="Negative Forward moves the virtual cabinet closer to you. Lower opacity lets more passthrough show through.",Bounds=new Rectangle(22,278,414,48)});
+            var reset=new Button{Text="Reset",Bounds=new Rectangle(22,352,100,36)};
+            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(206,352,106,36)};
+            var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(322,352,108,36)};
+            reset.Click+=(s,e)=>{foreach(var b in boxes)b.Value=0m;opBox.Value=100m;standBox.Checked=false;};
             f.Controls.AddRange(new Control[]{reset,cancel,save});
             f.AcceptButton=save;f.CancelButton=cancel;
             Style(f,save);
-            if(f.ShowDialog(owner)!=DialogResult.OK)return;
+            if(f.ShowDialog(owner)!=DialogResult.OK)return false;
             for(int i=0;i<4;i++)trim[i]=boxes[i].Value;
-
+            opacityPct=(int)opBox.Value;
+            showStand=standBox.Checked;
+            return true;
         }
     }
     void WheelOptions(){
@@ -410,6 +438,9 @@ sealed partial class DockAlign : Form {
             (values.Length==1 || int.TryParse(values[1],out percent)) && percent>=50 && percent<=200;
         bool cabChecked=ReadWheelCabinet();
         decimal[] draftTrim=null;
+        int draftOpacity=ReadCabinetOpacity();
+        bool draftStand=ReadCabinetStand();
+        bool draftDisplayEdited=false;
         bool retChecked=ReadWheelReturn();
         using(var f=new Form{Text=Brand+"   /   VPX 10.9 VR wheel",Font=Font,ClientSize=new Size(510,450),
             StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
@@ -429,7 +460,7 @@ sealed partial class DockAlign : Form {
                 height.Enabled=size.Enabled=single.Checked;
             };
             cabinet.CheckedChanged+=(s,e)=>trimBtn.Enabled=!GenericMode && cabinet.Checked;
-            trimBtn.Click+=(s,e)=>Try(()=>{if(draftTrim==null)draftTrim=ReadCabinetTrim();EditCabinetTrim(f,draftTrim);});
+            trimBtn.Click+=(s,e)=>Try(()=>{if(draftTrim==null)draftTrim=ReadCabinetTrim();if(EditCabinetTrim(f,draftTrim,ref draftOpacity,ref draftStand))draftDisplayEdited=true;});
             var save=new Button{Text="Save",DialogResult=DialogResult.OK,Bounds=new Rectangle(362,396,120,36)};
             var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(230,396,120,36)};
             f.Controls.AddRange(new Control[]{single,height,size,cabinet,trimBtn,returnFrontend,save,cancel,
@@ -444,7 +475,7 @@ sealed partial class DockAlign : Form {
             Directory.CreateDirectory(Data);
             Write(file,single.Checked?height.Value.ToString("0",Inv)+" "+size.Value.ToString("0",Inv):"native");
             if(!GenericMode){
-                if(draftTrim!=null)SaveCabinetTrim(cabinet.Checked,draftTrim);
+                if(draftTrim!=null || draftDisplayEdited)SaveCabinetTrim(cabinet.Checked,draftTrim??ReadCabinetTrim(),draftOpacity,draftStand);
                 SetWheelCabinet(cabinet.Checked);
             }
             SetWheelReturn(returnFrontend.Checked);

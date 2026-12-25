@@ -36,6 +36,8 @@ typedef struct {
     double trimForward;
     double trimUp;
     double trimYawDeg;
+    double opacity;
+    bool showStand;
 } CabinetSettings;
 
 #define MAX_LAYERS_OUT 16

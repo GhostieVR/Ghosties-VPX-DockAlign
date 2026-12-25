@@ -213,13 +213,17 @@ starts over when you return from a table.
 
 Use Cabinet trim to move or turn the model independently of games list size and table alignment. Save both dialogs. You can also toggle visibility in VPX under Settings → Plugins → DockAlign.
 
+The same dialog has two display settings. **Cabinet opacity** makes the model partly transparent, from 100% down to 15%, so more of your real cabinet shows through in passthrough. **Show pedestal stand in VR** draws the pedestal stand under the console, with its uprights, base, wheels and clear front panel. It is off when you start. **Reset** puts the trim back to 0, opacity to 100% and the stand off. Reopen the games list to see a change.
+
+![The X-Arcade model with the pedestal stand shown](images/vr-cabinet-stand.png)
+
 The controller model sits half an inch (1.27 cm) closer to you than its original position. The same offset applies when the list opens, when you align it and when you return from a table. It never accumulates. The model is drawn 3 cm above that position, the same as three presses of your height button. Games list placement, height and saved settings stay unchanged.
 
 The preview uses a separate stereo layer. Check physical fit, readability, menu overlap and frame rate in your headset before relying on it.
 
 ### How closely the model fits
 
-The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones.
+The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones. From 1.13.11 the model is generated from a 3D CAD model of the cabinet, which adds the purple side trim, the speaker rings, the rear jack plate, two-piece buttons and ball-top joysticks at their real height.
 
 To check the fit on your own cabinet, put `1` in `settings/cabinet-see-through.txt` and restart VPX. The model drops its deck, body, bezels and speaker grilles and draws each button, stick, the trackball and the speakers as a green outline with a dot at the center. Look at it in passthrough: each real control should sit inside its outline. If they are all off by the same amount, use Cabinet trim. Put `0` in the file, or delete it, and restart VPX for the normal model.
 
@@ -725,5 +729,7 @@ To build on Windows x64, install LLVM-MinGW x64 UCRT and the .NET Framework 4 co
 ```powershell
 .\source\Build.ps1 -Compiler C:\llvm-mingw\bin\clang.exe -OpenXRInclude C:\vpinball-src\third-party\include
 ```
+
+The X-Arcade model in `source/cabinet_mesh.h` is generated from the CAD model in `source/cad/arcade2tv_xr`. The supplied header is all a build needs. To change the model, edit `build_arcade2tv_xr.py` and run `python source/cad/arcade2tv_xr/export_vr_mesh.py source/cabinet_mesh.h` with `build123d` installed.
 
 This creates `DockAlign.exe`, `layer/DockAlign.dll` and `plugin/DockAlignPlugin.dll`. Keep the supplied manifest, sounds and plugin configuration alongside them. See [verification notes](../source/Verification.txt) for the Windows integration tests and their local VPX dependencies.
