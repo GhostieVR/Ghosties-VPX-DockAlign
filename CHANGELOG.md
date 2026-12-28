@@ -4,6 +4,14 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.15
+
+For X-Arcade owners on VPX 10.9.
+
+**Quiet controllers.** VPX 10.9 plays its gamepad rumble on the Quest controllers as well: bumpers, slingshots, flipper hits, the plunger and nudges. In the holders that only buzzes against the cabinet, most of all on busy tables. DockAlign now mutes it when the X-Arcade is your cabinet type in the setup wizard. There is nothing to turn on. VPX's own rumble settings are not changed and a gamepad still rumbles. Other cabinet types keep the vibration.
+
+Only the OpenXR layer changed. The plugin is unchanged since 1.13.11.
+
 ## 1.13.14
 
 For the X-Arcade plunger filter and Ghostie's nudge defaults.

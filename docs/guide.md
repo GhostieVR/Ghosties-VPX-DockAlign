@@ -554,6 +554,7 @@ DockAlign started as table alignment, which works on any cabinet with two contro
 | [X-Arcade plunger filter](#a-plunger-you-can-guide-home) | Guiding the plunger home by hand no longer launches the ball | VPX 10.9 |
 | [Guided return strength](#tuning-a-physical-plunger) | Softens the push from a plunger you guide home | X-Arcade plunger filter |
 | [VR cabinet model](#vr-cabinet-preview) | Shows the controller and its button labels under the games list | VPX 10.9 standalone |
+| [Quiet controllers](#in-the-headset) | Stops VPX vibrating the Quest controllers in their holders | VPX 10.9 |
 | [Games list shortcuts](#games-list-buttons-on-the-purple-x-arcade) | Random table, favorites and a controls legend from the button banks | VPX 10.9 standalone |
 | [Undo VPX's pad defaults](#if-vpx-applied-its-own-controller-defaults) | Removes the Xbox 360 layout VPX can add on top of the cabinet's | VPX 10.9 |
 
@@ -616,6 +617,8 @@ On the VPX 10.9 standalone player, the games list shows a model of the controlle
 ![The X-Arcade model below the games list with menu bindings](images/vr-cabinet.png)
 
 Three buttons have games list shortcuts. **L2** switches the labels between menu and in-game controls. **R7** picks a random table. **R8** switches to your favorites, and holding it adds or removes the highlighted table. The favorites shortcut needs VPX 10.9 Beta 2 or later. In a table, R7 and R8 lower and raise ROM volume on supported ROMs while the coin door is open. See [Games list buttons on the purple X-Arcade](#games-list-buttons-on-the-purple-x-arcade).
+
+VPX 10.9 plays its gamepad rumble on the Quest controllers as well: bumpers, slingshots, flipper hits, the plunger and nudges. In the holders that only buzzes against the cabinet, so DockAlign mutes it when the X-Arcade is your cabinet type in the setup wizard. VPX's own rumble settings are not changed and a gamepad still rumbles. Other cabinet types keep the vibration, and you can lower its strength in VPX's in-game Input Settings. The mute works while DockAlign's alignment is running, so it stops if `settings/alignment.log` says alignment was skipped.
 
 ## Status and backups
 

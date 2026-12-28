@@ -114,4 +114,22 @@ if((Get-Content $local) -ne '0.55 0.01 0.02 -0.01'){throw 'Table-only exit faile
 if((Get-FileHash "$isolated\settings\cabinet.txt").Hash -ne $globalHash){throw 'Table-only exit changed cabinet defaults'}
 if([IO.File]::ReadAllText("$isolated\settings\$key.recent") -ne $tablePath){throw 'Missing private recent table'}
 'PASS private launch, table position reload, recent history and table-only three-axis exit with cabinet unchanged.'
+# VPX 10.9 rumbles the Quest controllers. Only the X-Arcade cabinet type mutes them.
+$modeFile="$isolated\settings\cabinet-mode.txt"
+$vibrationLog="$isolated\settings\alignment.log"
+foreach($case in @(@('muted',''),@('muted','xr'),@('kept','generic'),@('kept','pinone'))){
+    if($case[1]){$case[1]|Set-Content -Encoding ascii $modeFile}elseif(Test-Path $modeFile){Remove-Item -LiteralPath $modeFile}
+    if(Test-Path $vibrationLog){Remove-Item -LiteralPath $vibrationLog}
+    $start.EnvironmentVariables['TEST_VIBRATION']=$case[0]
+    $process=[Diagnostics.Process]::Start($start)
+    if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Vibration simulation timed out' }
+    if($process.ExitCode){throw "Vibration simulation failed ($($case[0]) '$($case[1])')"}
+    $told=@(Select-String -LiteralPath $vibrationLog -SimpleMatch 'vibration from VPX is muted on the X-Arcade').Count
+    $asked=@(Select-String -LiteralPath $vibrationLog -SimpleMatch 'VPX asked the Quest controllers to vibrate').Count
+    $want=[int]($case[0] -eq 'muted')
+    if($told -ne $want -or $asked -ne $want){throw "Vibration log wrong ($($case[0]) '$($case[1])'): $told $asked"}
+}
+$start.EnvironmentVariables.Remove('TEST_VIBRATION')
+if(Test-Path $modeFile){Remove-Item -LiteralPath $modeFile}
+'PASS Quest controller vibration muted for the X-Arcade (no file, xr) and kept for generic and pinone, logged once.'
 Write-Output "Simulation log in $test"

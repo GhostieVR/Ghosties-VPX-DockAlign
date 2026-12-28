@@ -1410,6 +1410,27 @@ static XrResult XRAPI_CALL onDestroy(XrInstance instance) {
     return rc;
 }
 
+// VPX 10.9 plays its gamepad rumble on the Quest controllers too. On an X-Arcade
+// they sit in the holders, so the pulses only buzz against the cabinet. Other
+// cabinet types keep VPX's vibration. A missing or empty cabinet-mode.txt means
+// X-Arcade, as in the app. xrStopHapticFeedback is left to the runtime.
+static bool muteVibration;
+static volatile LONG vibrationNoted;
+static bool xArcadeCabinet(void){
+    static wchar_t file[32768];
+    siblingPath(file,profilePath,L"cabinet-mode.txt");
+    FILE *f=_wfopen(file,L"r");
+    if(!f)return true;
+    char mode[64]="";
+    bool xr=fscanf(f,"%63s",mode)!=1 || !_stricmp(mode,"xr");
+    fclose(f);
+    return xr;
+}
+static XrResult XRAPI_CALL onVibration(XrSession session,const XrHapticActionInfo *info,const XrHapticBaseHeader *feedback){
+    if(!InterlockedExchange(&vibrationNoted,1))report("VPX asked the Quest controllers to vibrate. Muted for X-Arcade play.");
+    return XR_SUCCESS;
+}
+
 static XrResult XRAPI_CALL getProc(XrInstance instance, const char *name, PFN_xrVoidFunction *fn) {
     XrResult rc = nextProc(instance, name, fn);
     if (rc != XR_SUCCESS || passthrough)
@@ -1423,6 +1444,7 @@ static XrResult XRAPI_CALL getProc(XrInstance instance, const char *name, PFN_xr
     ROUTE(xrLocateSpace, onLocate);
     ROUTE(xrLocateViews, onViews);
     ROUTE(xrGetActionStateBoolean, onButton);
+    if(muteVibration) ROUTE(xrApplyHapticFeedback, onVibration);
     if (createSession) ROUTE(xrCreateSession, onCreateSession);
     if (destroySession) ROUTE(xrDestroySession, onDestroySession);
     if (waitFrame) ROUTE(xrWaitFrame, onWaitFrame);
@@ -1452,6 +1474,7 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
         family109;
     bool configured=!probe && n && n<32768 && readProfile();
     passthrough=true;announced=false;waitingFrames=0;
+    muteVibration=false;vibrationNoted=0;
     pendingCue=CUE_OFF;
     XrApiLayerCreateInfo next = *chain;
     next.nextInfo = chain->nextInfo->next;
@@ -1495,8 +1518,10 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     siblingPath(soundSettings,profilePath,L"alignment-sounds.txt");
     findSoundFiles();
     motionPending=true;
+    muteVibration=xArcadeCabinet();
     passthrough=false;
     report("OpenXR connected. Waiting for VPX grip actions.");
+    if(muteVibration)report("Quest controller vibration from VPX is muted on the X-Arcade.");
     return XR_SUCCESS;
 failed:
     report("Alignment skipped. Required OpenXR functions unavailable. Native tracking continues.");

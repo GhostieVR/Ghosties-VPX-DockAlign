@@ -1,3 +1,38 @@
+1.13.15, December 28, 2026
+
+Packaging. Built in DockAlign-1.13.15-rc from the 1.13.14 sources.
+layer\DockAlign.dll and DockAlign.exe are rebuilt; the exe reports
+1.13.15.0 and its source is unchanged but for the version.
+plugin\DockAlignPlugin.dll and plugin.cfg are byte for byte the 1.13.11
+files. On the release build: MotionTest (10.9.0 RC SDL and 10.8 SDL),
+Build-Test -TestOnly, Test-Preferences (67), Test-Tables (10.9.0 RC and
+10.8 folders), Test-Update, Test-Compatibility, Test-Return, Test-Scale
+and the eleven Test-Auto configurations pass. The release layer was not
+played in a headset: the author played a test build with the same
+align.c on VPX 10.9.0 RC.
+
+Quest controller vibration muted on the X-Arcade (align.c). VPX 10.9
+sends its gamepad rumble to the Quest controllers through
+xrApplyHapticFeedback (XRInputHandler.h, InputManager.cpp, read at the
+commit of 10.9.0.7447). It is on by default: RumbleMode 3 and every
+strength at 1. With the cabinet type Arcade2TV-XR the layer answers
+those calls itself and does not pass them on. The cabinet type is
+settings\cabinet-mode.txt: "xr", an empty file or no file is the
+X-Arcade, as in the app. Any other word keeps VPX's vibration.
+xrStopHapticFeedback is passed on. VPX's settings are not read or
+changed. There is no switch for it. The mute applies only while
+alignment is active for the instance: when alignment.log says
+"Alignment skipped", the calls pass. alignment.log says "Quest
+controller vibration from VPX is muted on the X-Arcade." at start and,
+once per instance, "VPX asked the Quest controllers to vibrate. Muted
+for X-Arcade play." Build-Test runs the real layer between a test
+client and a simulated runtime: three requests reach the runtime 0
+times with no cabinet-mode.txt and with "xr", and 3 times with
+"generic" and "pinone", and the log lines appear once when muted and
+not otherwise. The author on the X-Arcade with the controllers docked,
+after reporting the buzz on Circus Voltaire: "it worked". Not checked:
+a generic cabinet in a headset, and VPX 10.8.1.
+
 1.13.14, December 28, 2026
 
 Packaging. Built in DockAlign-1.13.14-rc from the 1.13.13 sources.

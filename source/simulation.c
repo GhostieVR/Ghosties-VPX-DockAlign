@@ -33,6 +33,7 @@ typedef struct {
     uint32_t lastLayerViewCount;
     // Where the headset sits in the room origin. Angle of the line between the eyes.
     float headX,headZ,headYaw;
+    int vibrations;
 } Input;
 #ifdef MOCK
 static Input input;
@@ -344,6 +345,10 @@ static XrResult XRAPI_CALL reference(XrSession s,const XrReferenceSpaceCreateInf
     *out=(XrSpace)(uintptr_t)(ci->referenceSpaceType==XR_REFERENCE_SPACE_TYPE_VIEW?6:5);
     return XR_SUCCESS;
 }
+static XrResult XRAPI_CALL vibration(XrSession s,const XrHapticActionInfo *info,const XrHapticBaseHeader *feedback){
+    input.vibrations++;
+    return XR_SUCCESS;
+}
 static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFunction *fn) {
 #define MAP(api, impl)                                                                                       \
     if (!strcmp(name, #api)) {                                                                               \
@@ -369,6 +374,7 @@ static XrResult XRAPI_CALL proc(XrInstance i, const char *name, PFN_xrVoidFuncti
     MAP(xrLocateSpace, locate)
     MAP(xrLocateViews, views)
     MAP(xrGetActionStateBoolean, button)
+    MAP(xrApplyHapticFeedback, vibration)
     MAP(xrGetSystemProperties, getSysProps)
     MAP(xrEnumerateViewConfigurationViews, enumViewConfigs)
     MAP(xrEnumerateSwapchainFormats, enumSwapFmts)
@@ -652,6 +658,18 @@ int main(int argc, char **argv) {
     XrActiveActionSet active = {set, XR_NULL_PATH};
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO, NULL, 1, &active};
     OK(syncActions(sess, &si));
+    if(getenv("TEST_VIBRATION")){
+        // VPX 10.9 sends its rumble to the Quest controllers. Only the X-Arcade mutes it.
+        PFN_xrApplyHapticFeedback vibrate;
+        GET(xrApplyHapticFeedback, vibrate);
+        XrHapticActionInfo hi={XR_TYPE_HAPTIC_ACTION_INFO};hi.action=(XrAction)9;
+        XrHapticVibration hv={XR_TYPE_HAPTIC_VIBRATION};hv.amplitude=1;hv.duration=150000000;
+        for(int j=0;j<3;j++)OK(vibrate(sess,&hi,(const XrHapticBaseHeader*)&hv));
+        bool muted=!strcmp(getenv("TEST_VIBRATION"),"muted");
+        assert(input->vibrations==(muted?0:3));
+        puts(muted?"PASS X-Arcade mutes VPX vibration on the Quest controllers":"PASS other cabinet types keep VPX vibration on the Quest controllers");
+        OK(destroy(instance));return 0;
+    }
     input->tracked = 3;
     if(getenv("TEST_FIRST_HEIGHT")){
         // Start directly on the games list, before any table, grip lock or SDL panel.
