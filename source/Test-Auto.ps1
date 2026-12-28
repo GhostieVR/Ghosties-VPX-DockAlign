@@ -135,7 +135,12 @@ if($BackToBack){
         if($saved -ne 2 -or $log -notmatch 'angle differs'){throw "Expected two receipts and rejected yaw in $dir"}
         if($BackToBack -eq 'table'){
             if($first -ne '0.55 -0.01 -0.02 0.05' -or (Get-Content $other).Trim() -ne '0.7 -0.16 0.11 0.08'){throw 'Wrong per-table positions'}
-        }elseif((Test-Path $other) -or $first -ne '0.55 0 0 0.02' -or $global -ne '0.7 0.03 -0.01 0.03'){throw "Wrong shared position $global"}
+        }else{
+            # Cabinet defaults move by the amount adjusted, from 0.70 -0.2 0.1 0.1: by -0.01 -0.02 +0.03 in the
+            # first game and +0.04 +0.01 -0.02 in the second. The first table has its own position, which moves
+            # with the first game's adjustment. The second table gets no file of its own.
+            if((Test-Path $other) -or $first -ne '0.55 -0.01 -0.02 0.05' -or $global -ne '0.7 -0.17 0.09 0.11'){throw "Wrong shared position $global, first table $first"}
+        }
     }
     if($BackToBack -ne 'global' -and $global -ne '0.70 -0.2 0.1 0.1'){throw 'Cabinet defaults changed'}
     "PASS back-to-back $BackToBack"

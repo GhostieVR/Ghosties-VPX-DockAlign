@@ -650,8 +650,8 @@ class ControlsTest {
             foreach(string key in new[]{"Mapping.Plunger0.Position","Mapping.Credit1"})
                 Check(Read(restored,key)==Read(text,key),"preset editor "+key);
             // Ghostie's preset now selects X-Arcade Sensor mode: VPX direct mode at the model cabinet weight.
-            Check(Read(restored,"Mapping.Nudge0.Type")=="2" && Read(restored,"Mapping.Nudge0.Strength")=="0.7" && Read(restored,"Mapping.Nudge0.CabWeight")=="113" &&
-                (int)tune.GetField("Settle").GetValue(result)==50,"preset selects X-Arcade Sensor at 70% strength and 50% settle");
+            Check(Read(restored,"Mapping.Nudge0.Type")=="2" && Read(restored,"Mapping.Nudge0.Strength")=="0.8" && Read(restored,"Mapping.Nudge0.CabWeight")=="113" &&
+                (int)tune.GetField("Settle").GetValue(result)==50,"preset selects X-Arcade Sensor at 80% strength and 50% settle");
             var sensorType=dialog.Controls.OfType<ComboBox>().Single(c=>c.Items.Contains("Intent Sensor"));
             Check(sensorType.Items.Count==3 && sensorType.SelectedIndex==2 && tips.GetToolTip(sensorType).Contains("X-Arcade tilt sensor"),"X-Arcade Sensor choice and help");
             var settleField=(NumericUpDown)editorType.GetField("settle",Private).GetValue(dialog);

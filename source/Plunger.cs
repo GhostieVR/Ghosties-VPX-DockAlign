@@ -12,6 +12,19 @@ sealed partial class DockAlign {
     // speed axis mapped by the plunger's own hardware is never taken over.
     static string PlungerSpeedFile {get{return Path.Combine(Data,"plunger-speed.txt");}}
     static bool SoftPlunger {get{return File.Exists(PlungerSpeedFile) && File.ReadAllText(PlungerSpeedFile).Trim()=="on";}}
+    // Guided return strength, 10 to 100%: how hard a plunger guided home by hand pushes the ball.
+    // 100, or no file, leaves the push as it is. See "Guided return strength" in Motion.h.
+    static string GuidedReturnFile {get{return Path.Combine(Data,"guided-return.txt");}}
+    static int GuidedReturn {get{
+        int value;
+        return File.Exists(GuidedReturnFile) && int.TryParse(File.ReadAllText(GuidedReturnFile).Trim(),NumberStyles.None,Inv,out value) &&
+            value>=10 && value<=100?value:100;
+    }}
+    const string GuidedReturnHelp=
+        "Softens the push the ball gets when you guide the plunger home by hand.\n"+
+        "At 60% the plunger meets the ball at about 60% of your hand's speed. Try 60% if a guided plunger knocks the ball too far.\n"+
+        "100% changes nothing. A plunger you let go launches as usual.\n"+
+        "Needs the X-Arcade plunger filter. The plunger in the game comes to rest a moment after your hand.";
     // Full input is 20 strokes a second. VPX's full launch is 7.7, so DockAlign
     // sends at most 38% and VPX reads at most 45%: clear of buttons at 50%.
     const string SpeedTail="V;0.000000;20.000000;0.450000";
@@ -151,7 +164,7 @@ sealed partial class DockAlign {
         }
     }
     sealed class PlungerEditor : Form {
-        readonly NumericUpDown dead,scale,limit,curve,release,legacy;
+        readonly NumericUpDown dead,scale,limit,curve,release,legacy,guided;
         readonly TravelMeter rawBar=new TravelMeter(Teal,"Raw pull"),mappedBar=new TravelMeter(WizardAccent,"Mapped travel");
         readonly Label rawReadout=new Label(),mappedReadout=new Label();
         readonly WrapTip tips=new WrapTip{InitialDelay=300,ReshowDelay=100,AutoPopDelay=24000,ShowAlways=true};
@@ -163,13 +176,14 @@ sealed partial class DockAlign {
         public readonly MotionSettings Motion;
         readonly CheckBox soft=new CheckBox{Name="SoftPlunger"};
         public bool Soft {get{return soft.Checked;}}
+        public int Guided {get{return (int)guided.Value;}}
 
-        public PlungerEditor(string axis,PlungerTune current,MotionSettings motion,Func<double?> readInput,bool softOn=false,bool softAvailable=false){
+        public PlungerEditor(string axis,PlungerTune current,MotionSettings motion,Func<double?> readInput,bool softOn=false,bool softAvailable=false,int guidedReturn=100){
             this.readInput=readInput;
             Motion=MotionSettings.Parse(motion.Encode());
             Text=Brand+"   /   Plunger tuning";Font=new Font("Segoe UI",10);
             AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-            ClientSize=new Size(820,510);StartPosition=FormStartPosition.CenterParent;
+            ClientSize=new Size(820,555);StartPosition=FormStartPosition.CenterParent;
             FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;AutoScroll=true;
             Banner(this,"Plunger tuning",axis+"    /    Cabinet preview excludes table overrides",64);
             Add(new Label{Font=new Font(Font,FontStyle.Bold)},"Physical plunger",22,87,330,26);
@@ -202,11 +216,14 @@ sealed partial class DockAlign {
             Add(soft,softAvailable?"X-Arcade plunger filter":"X-Arcade plunger filter (VPX 10.9)",22,Motion.LegacyPull<100?399:370,334,26);
             soft.Checked=softOn && softAvailable;soft.Enabled=softAvailable;
             tips.SetToolTip(soft,SoftPlungerHelp);soft.AccessibleDescription=SoftPlungerHelp;
-            Add(new Label{ForeColor=Muted},"Choose Use settings, then Save all in cabinet controls.",22,Motion.LegacyPull<100?427:415,334,34);
-            var reset=Add(new Button(),"Restore defaults",22,461,157,34);
-            reset.Click+=(s,e)=>{dead.Value=0;scale.Value=1;limit.Value=100;curve.Value=release.Value=0;if(legacy!=null)legacy.Value=100;soft.Checked=false;};
-            var cancel=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",548,461,108,34);
-            save=Add(new Button{DialogResult=DialogResult.OK},"Use settings",669,461,126,34);
+            guided=Number("Guided return strength (%)",Motion.LegacyPull<100?433:404,100,Math.Max(10,Math.Min(100,guidedReturn)),5,GuidedReturnHelp);
+            guided.Minimum=10;guided.Name="GuidedReturn";guided.Enabled=soft.Checked;
+            soft.CheckedChanged+=(s,e)=>guided.Enabled=soft.Checked;
+            Add(new Label{ForeColor=Muted},"Choose Use settings, then Save all in cabinet controls.",22,Motion.LegacyPull<100?468:446,334,34);
+            var reset=Add(new Button(),"Restore defaults",22,506,157,34);
+            reset.Click+=(s,e)=>{dead.Value=0;scale.Value=1;limit.Value=100;curve.Value=release.Value=0;if(legacy!=null)legacy.Value=100;soft.Checked=false;guided.Value=100;};
+            var cancel=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",548,506,108,34);
+            save=Add(new Button{DialogResult=DialogResult.OK},"Use settings",669,506,126,34);
             tips.SetToolTip(reset,"Reset this draft to straight, full travel with no dead zone or release delay. Choose Use settings and Save all to keep it.");
             tips.SetToolTip(graph,"Read physical pull along the bottom and virtual travel up the side. The dot follows release timing and can sit above the line during a fast release.");
             tips.SetToolTip(save,"Return to cabinet controls with this draft. Choose Save all there to apply it.");

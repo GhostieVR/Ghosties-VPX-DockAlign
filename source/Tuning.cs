@@ -25,11 +25,12 @@ sealed partial class DockAlign {
         "Try 50 ms longer if later swings get through. Shorten it if a\n"+
         "quick second tap feels weak. Zero here or in suppression disables both.";
     // One preset for the wizard and Tune nudge. Keep plunger fields intact.
-    // 70% strength: at 60% the ball moved too little, and at 70% with Medium tilt the worst shake in the
-    // December 11 recording reaches 95% of the limit.
+    // 80% strength, the author's choice on December 28: at 60% the ball moved too little. Replayed at 80%
+    // with Medium tilt, the worst shake in the December 11 recording reaches the limit and tilts once in
+    // 770 pushes. At 70% it reached 90 to 95% of the limit.
     // The tilt angle was measured on VPX 10.9, so on any other release the preset leaves tilt as saved.
     static NudgeTune GhostieAxes(){
-        return new NudgeTune{Settle=50,Mode=2,Strength=70,PlumbAngle=Is109(Root)?TiltLevels[PresetTilt]:(decimal?)null,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
+        return new NudgeTune{Settle=50,Mode=2,Strength=80,PlumbAngle=Is109(Root)?TiltLevels[PresetTilt]:(decimal?)null,Dead=new decimal[]{18,18},Limit=new decimal[]{1,1}};
     }
     static MotionSettings GhostieFilters(MotionSettings motion){
         motion.Smooth=60;motion.Suppression=60;motion.Recovery=200;

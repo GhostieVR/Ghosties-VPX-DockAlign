@@ -362,8 +362,8 @@ class TableUi {
                 WizardSave(current,current,false,true);
                 string saved=File.ReadAllText(ini);
                 Check(saved.Contains("PlumbThresholdAngle = 3.4") && saved.Contains("SimulatedPlumb = 1"),"wizard sets simulated tilt at 3.40 degrees");
-                Check(saved.Contains("Mapping.Nudge0.Type = 2") && saved.Contains("Mapping.Nudge0.Strength = 0.7") && saved.Contains("Mapping.Nudge0.CabWeight = 113") &&
-                      File.ReadAllText("settings/x-arcade-nudge.txt").Trim()=="50","wizard preset selects X-Arcade Sensor at 70% strength and 50% settle");
+                Check(saved.Contains("Mapping.Nudge0.Type = 2") && saved.Contains("Mapping.Nudge0.Strength = 0.8") && saved.Contains("Mapping.Nudge0.CabWeight = 113") &&
+                      File.ReadAllText("settings/x-arcade-nudge.txt").Trim()=="50","wizard preset selects X-Arcade Sensor at 80% strength and 50% settle");
                 Check(saved.Contains(id+";512;A;0.180000") && saved.Contains("Key;34") && saved.Contains("existing") &&
                       File.ReadAllText("settings/input-filters.txt").Trim()=="60 80 0 100 60 200","wizard preset preserves buttons and plunger");
                 File.WriteAllText(Path.Combine(input,"arcade2tv-xr-purple-v1-"+id.Replace("_1","_2")+".inputs"),"");

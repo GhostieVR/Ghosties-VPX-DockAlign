@@ -1,3 +1,55 @@
+1.13.14, December 28, 2026
+
+Packaging. Built in DockAlign-1.13.14-rc from the 1.13.13 sources.
+layer\DockAlign.dll and DockAlign.exe are rebuilt; the exe reports
+1.13.14.0. plugin\DockAlignPlugin.dll and plugin.cfg are byte for byte
+the 1.13.11 files. The changes were made and played in test builds that
+also held unfinished PinOne Mini work. They were merged from there onto
+the 1.13.13 sources file by file, and no PinOne code is in this release.
+On the release build: MotionTest (10.9.0 RC SDL and 10.8 SDL),
+Build-Test -TestOnly, Test-Preferences (67), Test-Tables (10.9.0 RC and
+10.8 folders), Test-Update, Test-Compatibility, Test-Return, Test-Scale
+and the eleven Test-Auto configurations pass. The release layer and exe
+were not played in a headset: the author played the same plunger code
+in two test builds on VPX 10.9.0 RC.
+
+Guided return strength (Motion.h, Plunger.cs, ControlSetup.cs).
+settings\guided-return.txt holds 10 to 100; 100 or no file changes
+nothing. With the plunger filter on, VPX pushes the ball at the speed
+its own plunger arrives with (hitplunger.cpp), counted in plunger
+travels. Below 100% the travel sent covers its last fifth at that share
+of the hand's smoothed speed. Ten recorded guided returns from half
+travel, replayed at 60%, arrive at about 45 to 60% of their speed at
+100%. Below 100%, and on a cabinet reporting every 20 ms or faster, the
+launch for a fall between a hand's and a spring's grows from the guided
+push to the full launch: in a model of VPX's plunger a return from half
+travel gives 7% of a launch at 160 ms, 10% at 140, 24% at 130, 29% at
+120 and 36% at 110, where it gave 13% at 140 and 36% at 120. All 30
+labelled releases and all 23 launches of a recorded play session replay
+to the same launch as in 1.13.13. The author on the cabinet at 60%:
+"feels much better", then after the gradual launch "I think it's
+better". The percentages are from a model at default table plunger
+settings, not measured in VPX. MotionTest has a check for the setting.
+Not checked: Save all with the new field on a real cabinet.
+
+Nudge preset at 80% (Tuning.cs), the author's choice. Replayed at 80%
+with Medium tilt, 3.40 degrees, the hardest shake of the December 11
+recording reaches the limit and tilts, once in 770 pushes. At 70% it
+reached 90%. At Loose, 4.00 degrees, it reaches 87%. ControlsTest and
+Test-Tables check the 80%.
+
+Nudge tuning (ControlSetup.cs). With X-Arcade Sensor chosen the three
+Anti-Jiggy fields are hidden behind labels reading Not used, like the
+cabinet weight in Intent mode. The values are kept and saved as before.
+Filter defaults is hidden in that mode and Ghostie's defaults moves
+into its place.
+The window was pictured off line in both modes.
+
+Test-Auto -Standalone109 -BackToBack global failed on 1.13.13 with
+"Wrong shared position 0.7 -0.17 0.09 0.11". The check still expected
+the values from before the 1.13.9 fix to Auto-save on Cabinet defaults.
+What is saved matches the guide. The check now expects it.
+
 1.13.13, December 25, 2026
 
 Packaging. Built in DockAlign-1.13.13-rc from the 1.13.12 sources.

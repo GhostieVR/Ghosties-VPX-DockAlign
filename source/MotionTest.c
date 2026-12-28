@@ -84,6 +84,34 @@ static int letGoFrom(int from,int frameMs){
     assert(last[3]==0 && last[4]==0);
     return speed;
 }
+// Guided return strength: a hand bringing the plunger in from half travel at
+// 3 strokes a second, reported every 10 ms. Returns the speed of the travel
+// sent between 15% and 3%, in axis counts a millisecond. No launch is sent, the
+// travel never backs up and reaches rest, and a let-go is not changed.
+static double testGuidedReturn(int frameMs,int *restMs){
+    int half=32767/2,high=(int)(.8*32767);
+    plungerAxis(plungerPad,4,(int16_t)half);drain();step(400);
+    assert(last[4]==half);
+    int ms=(int)(.5/3*1000),tHigh=-1,tLow=-1,vHigh=0,vLow=0,prev=half;
+    *restMs=-1;
+    for(int t=1;t<=ms+800;t++){
+        simulated+=1000000ULL;
+        if(t<=ms && (t%10==0 || t==ms))plungerAxis(plungerPad,4,(int16_t)(half-half*(double)t/ms));
+        if(t%frameMs==0){
+            drain();tickMotion();drain();
+            assert(last[3]==0 && last[4]<=prev);prev=last[4];
+            if(tHigh<0 && last[4]<=.15*32767){tHigh=t;vHigh=last[4];}
+            if(tLow<0 && last[4]<=.03*32767){tLow=t;vLow=last[4];}
+            if(*restMs<0 && !last[4])*restMs=t;
+        }
+    }
+    assert(last[4]==0 && tLow>tHigh);
+    plungerAxis(plungerPad,4,(int16_t)high);drain();step(400);
+    assert(last[4]==high);
+    int sent=letGoFrom(high,frameMs);
+    assert(abs(-sent-(int)lround(100/13.0*.8/20*32768))<=4);
+    return (vHigh-vLow)/(double)(tLow-tHigh);
+}
 static void testPlungerSpeed(int frameMs){
     int full=32767,high=(int)(.8*32767),half=32767/2;
     const double speeds[]={.2,1.3,3};
@@ -344,6 +372,28 @@ int wmain(int argc,wchar_t **argv){
     ticksNS=testClock;
     testPlungerSpeed(11);
     stopMotion();
+    {
+        wchar_t guidedPath[32768];
+        siblingPath(guidedPath,profilePath,L"guided-return.txt");
+        double speed[2];
+        int rest[2];
+        for(int pass=0;pass<2;pass++){
+            if(pass){f=_wfopen(guidedPath,L"w");assert(f);fputs("60",f);fclose(f);}
+            startMotion();
+            assert(filtering && speedDevice && guidedPercent==(pass?60:100));
+            simulated=motionAxes[2].last;
+            ticksNS=testClock;
+            speed[pass]=testGuidedReturn(11,&rest[pass]);
+            stopMotion();
+        }
+        _wremove(guidedPath);
+        printf("Guided return from 50%% at 3 strokes a second: travel sent arrives at %.1f strokes a second and rests after %d ms, at 60%% strength %.1f and %d ms\n",
+            speed[0]*1000/32767,rest[0],speed[1]*1000/32767,rest[1]);fflush(stdout);
+        assert(speed[0]*1000/32767>2.7 && speed[0]*1000/32767<3.3);
+        // The hand's speed is taken from its last 40 ms or so, where this hand's final report is a short one.
+        assert(speed[1]/speed[0]>.45 && speed[1]/speed[0]<.68);
+        puts("PASS guided return strength: 60% brings the last fifth of the travel in at about half to two thirds of the hand's speed, no launch, let-go unchanged, off without settings/guided-return.txt");
+    }
     _wremove(path);
     siblingPath(path,profilePath,L"plunger-speed.txt");
     _wremove(path);

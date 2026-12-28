@@ -477,6 +477,7 @@ The line shows how far the virtual plunger travels for each physical pull. The d
 - Raise **Sensitivity curve** for finer skill shots. At 100%, half a pull gives 25% travel while full pull still reaches 100% with other settings at defaults.
 - Increase **Full release time** to slow a fast return. Try 80 ms. A slow physical release may already take longer.
 - Check **X-Arcade plunger filter** if you bring the plunger home by hand (VPX 10.9). VPX treats any return faster than about one stroke a second as a release: the plunger on screen jitters and the ball is launched. With this on, a guided plunger pushes the ball only as fast as it arrives, and a plunger you let go launches as usual. DockAlign sends the plunger's speed to VPX on the other axis of the same stick, so the plunger must be on a stick axis and that axis must not be a nudge sensor. Buttons on it keep working. It applies in VR, where DockAlign runs. In desktop play with this on, a released plunger pushes the ball more softly. Leave it off for a plunger that reports its own speed, such as a Pinscape.
+- Lower **Guided return strength** if a plunger you guide home knocks the ball too far. It needs the X-Arcade plunger filter. VPX pushes the ball as fast as the plunger arrives, counted in plunger travels, and the X-Arcade's travel is short, so the same hand pushes harder than on a longer plunger. At 60% the last fifth of the travel comes in at about 60% of your hand's speed, and the plunger in the game comes to rest about a tenth of a second after your hand. A return between a hand's speed and a spring's gets a launch that grows with its speed. 100% changes nothing, and a plunger you let go launches as usual. Try 60%, then 50% or 70%.
 - Older profiles with reduced **Maximum virtual pull** retain it as **Previous maximum pull**. It applies before the dead zone and limit. Set it to 100% and save to retire it.
 
 Choose **Use settings**, then **Save all** in cabinet controls. **Save buttons only** leaves plunger changes unsaved.
@@ -509,7 +510,7 @@ Connect the cabinet before launching. The DockAlign OpenXR layer reads the first
   Front taps closer than half a second count as one. VPX runs in direct mode
   at 113 kg and shows this type as Cabinet Sensor. Anti-Jiggy is not used.
 
-**Filter defaults** is available on every profile. It sets Anti-Jiggy smoothing,
+**Filter defaults** is available on every profile while Intent Sensor or Cabinet Sensor is chosen. X-Arcade Sensor does not use these filters, so the button is hidden and the three fields read Not used. It sets Anti-Jiggy smoothing,
 rebound suppression and recovery time to zero. These are the starting
 values for a fresh setup. Generic profiles show only this preset. Existing
 saved values stay in place until you choose **Save nudge**. Sensor calibration,
@@ -518,7 +519,7 @@ still take priority. To use rebound suppression, set both its percentage and
 recovery time above zero.
 
 **Ghostie’s defaults** appears in Nudge tuning for the X-Arcade XR profile only. It loads
-X-Arcade Sensor at 70% with 50% cabinet settle, 18% dead zones, 9.80665 m/s²
+X-Arcade Sensor at 80% with 50% cabinet settle, 18% dead zones, 9.80665 m/s²
 scale, 1.00 limits, normal X and reversed Y. Smoothing of 60 ms, rebound
 suppression of 60% and recovery of 200 ms are kept for the other sensor types. Choose **Save nudge** to apply or **Cancel** to
 discard. Updating DockAlign leaves existing tuning intact.
@@ -551,6 +552,7 @@ DockAlign started as table alignment, which works on any cabinet with two contro
 | [Ghostie's nudge defaults](#ghosties-defaults-and-tilt) | Loads the nudge settings I play with in one click | VPX 10.8.1 or 10.9 |
 | [Tilt levels](#ghosties-defaults-and-tilt) | Tight, medium or loose tilt in the setup wizard | VPX 10.9 |
 | [X-Arcade plunger filter](#a-plunger-you-can-guide-home) | Guiding the plunger home by hand no longer launches the ball | VPX 10.9 |
+| [Guided return strength](#tuning-a-physical-plunger) | Softens the push from a plunger you guide home | X-Arcade plunger filter |
 | [VR cabinet model](#vr-cabinet-preview) | Shows the controller and its button labels under the games list | VPX 10.9 standalone |
 | [Games list shortcuts](#games-list-buttons-on-the-purple-x-arcade) | Random table, favorites and a controls legend from the button banks | VPX 10.9 standalone |
 | [Undo VPX's pad defaults](#if-vpx-applied-its-own-controller-defaults) | Removes the Xbox 360 layout VPX can add on top of the cabinet's | VPX 10.9 |
@@ -577,7 +579,7 @@ To turn it on, open **Controls and nudge → Tune nudge** and choose **X-Arcade 
 
 ### Ghostie's defaults and tilt
 
-**Apply Ghostie's nudge defaults** on the wizard's X-Arcade page, or **Ghostie's defaults** in Tune nudge, loads X-Arcade Sensor at 70% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
+**Apply Ghostie's nudge defaults** on the wizard's X-Arcade page, or **Ghostie's defaults** in Tune nudge, loads X-Arcade Sensor at 80% strength with 50% cabinet settle and 18% dead zones. Buttons, plunger and table overrides stay as they are.
 
 The next wizard page sets how easily the game tilts. It offers levels on VPX 10.9 only, because the angles were measured there.
 
@@ -597,7 +599,7 @@ The X-Arcade plunger reports its position only. VPX 10.9 has to guess whether yo
 
 VPX stops guessing when a plunger reports its speed as well. With **X-Arcade plunger filter** on, DockAlign works out the speed and sends it on the other axis of the plunger's stick. On the X-Arcade that axis carries Exit game and the coin door. Both keep working, because the speed signal stays below the level that triggers a button.
 
-A plunger you let go does not simply stop at rest. It bounces, and the cabinet only reports about every 30 ms. DockAlign judges the release at the first low reading and does not wait for the bouncing to end.
+A plunger you let go does not simply stop at rest. It bounces, and the cabinet only reports every 10 to 30 ms. DockAlign judges the release at the first low reading and does not wait for the bouncing to end.
 
 ![A released plunger reporting 100, 82, 0, 47, 0, 17 and 0 as it bounces](images/xarcade-plunger-bounce.png)
 

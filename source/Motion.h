@@ -103,7 +103,8 @@ static void xArcadeRing(NudgeRing *r,int axis,int settle){
         // quarter strength switched in over 25 ms the worst shake in the
         // December 11 recording reached 87% of a 3.40 degree limit, and at 60%
         // eased in over 500 ms it reaches 82% (97% of 2.85). Those are at 60%
-        // nudge strength. At the preset's 70% it reaches 95% of 3.40.
+        // nudge strength. At 70% it reaches 95% of 3.40, and at the preset's 80%
+        // it reaches the limit: that one shake tilts at Medium.
         r->shakeGain=.6;r->shakeInMs=500;r->shakeNeed=4;
     }
 }
@@ -179,6 +180,18 @@ static double plungerFeed(const MotionAxis *m,uint64_t now){
 #define SPEED_STEP_ALL .5
 #define SPEED_PAIR_NONE .72
 #define SPEED_PAIR_ALL .82
+// With guided return strength below 100% (see advanceMotion), the launch for a
+// fall between a hand's and a spring's grows gradually. Without this a guided
+// plunger pushes the ball at a few percent of a launch, and one brought in a
+// few hundredths of a second quicker launches it at a third or more.
+// On a cabinet that reports every 10 ms, 30 recorded releases fall at least
+// .65 of their height within a report gap and guided hands .30 to .38, so
+// there the whole launch is reached at .60, not .50. The launch starts at the
+// push VPX gives a guided plunger of that speed, about a quarter of the height
+// it came from at 100% strength, and not at nothing.
+#define SPEED_STEP_WIDE .60
+#define GUIDED_JOIN .25
+static int guidedPercent=100;
 typedef struct { uint64_t at; double pull; } PullReport;
 static PullReport pullReports[SPEED_REPORTS];
 static int pullHead,pullCount;
@@ -234,8 +247,14 @@ static bool plungerLetGo(MotionAxis *m,int raw,uint64_t now){
         step=fmax(step,pullAt(m,r->at>one?r->at-one:0)-r->pull);
     }
     double pair=pullAt(m,now>two?now-two:0)-low;
-    double share=fmax(speedShare(step/from,SPEED_STEP_NONE,SPEED_STEP_ALL),speedShare(pair/from,SPEED_PAIR_NONE,SPEED_PAIR_ALL));
+    bool gradual=guidedPercent<100;
+    double stepAll=gradual && m->reportMs>0 && m->reportMs<=20?SPEED_STEP_WIDE:SPEED_STEP_ALL;
+    double share=fmax(speedShare(step/from,SPEED_STEP_NONE,stepAll),speedShare(pair/from,SPEED_PAIR_NONE,SPEED_PAIR_ALL));
     if(share<=0)return false;
+    if(gradual){
+        double join=GUIDED_JOIN*guidedPercent*.01;
+        share=join+(1-join)*share;
+    }
     fell=top;
     // VPX's launch speed for a pull, in strokes a second, as the axis value
     // its dead zone, limit and scale turn back into that speed.
@@ -354,6 +373,22 @@ static NudgeRing *ringAxis(const MotionAxis *m){
     int i=(int)(m-motionAxes);
     return i>=0 && i<2 && ringOn[i]?&rings[i]:NULL;
 }
+// Guided return strength.
+// With the plunger filter on, a plunger guided home sends no launch and VPX
+// pushes the ball at the speed its own plunger arrives with. VPX counts that
+// speed in plunger travels, so a short plunger turns the same hand into a
+// harder push. Below 100%, the travel sent covers its last fifth, where it
+// meets the ball, at that share of the hand's speed. Further out it follows
+// the hand as before, so it arrives only a little after the hand does. VPX's
+// plunger chases the travel sent like a weight on a spring and needs some tens
+// of milliseconds to settle to a new speed: a fifth of the travel gives it that.
+// Pulling out and a plunger that is let go are not changed.
+// settings/guided-return.txt holds the percentage, 10 to 100.
+#define GUIDED_SMOOTH_MS 25
+#define GUIDED_LEAST (32768.0/1500)
+#define GUIDED_ZONE (.2*32768)
+static double guidedSpeed;
+static bool guidedOn(uint64_t now){return guidedPercent<100 && speedDevice && now>=speedUntil;}
 static void advanceMotion(MotionAxis *m,uint64_t now){
     double elapsed=now>m->last?(now-m->last)/1e6:0;
     m->last=now;
@@ -366,7 +401,17 @@ static void advanceMotion(MotionAxis *m,uint64_t now){
     }
     if(m->sign){
         double drop=releaseMs?32768.0*elapsed/releaseMs:65536;
-        m->output=fmax(m->target,m->output-drop);
+        if(guidedOn(now) && m->output>m->target){
+            // Down to the last fifth at the usual rate, the rest at the hand's share.
+            // Two samples at the same moment change nothing.
+            double rate=elapsed>0?drop/elapsed:0,left=elapsed,open=fmax(GUIDED_ZONE,m->target);
+            if(elapsed>0 && m->output>open){
+                double fall=fmin(m->output-open,drop);
+                m->output-=fall;left-=fall/rate;
+            }
+            if(m->output>m->target && left>0)
+                m->output=fmax(m->target,m->output-fmin(rate,fmax(guidedSpeed*guidedPercent*.01,GUIDED_LEAST))*left);
+        }else m->output=fmax(m->target,m->output-drop);
     }else{
         double range=32768-m->dead;
         m->output=range*DockAlignNudge(&m->nudge,m->target/range,elapsed,smoothMs,suppression,recoveryMs);
@@ -389,12 +434,20 @@ static int motionValue(MotionAxis *m){
 }
 static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
     if(m->sign){
+        double elapsed=now>m->last?(now-m->last)/1e6:0,before=m->target;
         advanceMotion(m,now);
         double pull=raw*m->sign;
         double full=m->sign>0?32767:32768;
         m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
         if(m->target>0)m->target=fmin(full,m->target*maxPull*0.01);
-        if(!releaseMs || m->target>m->output)m->output=m->target;
+        bool guided=guidedOn(now);
+        if((!releaseMs && !guided) || m->target>=m->output){m->output=m->target;guidedSpeed=0;}
+        else if(guided){
+            if(!releaseMs && m->output>GUIDED_ZONE)m->output=fmax(m->target,GUIDED_ZONE);
+            // The hand's speed inward, held while it stands still or has arrived.
+            if(elapsed>0 && before>m->target)
+                guidedSpeed+=((before-m->target)/elapsed-guidedSpeed)*(1-exp(-elapsed/GUIDED_SMOOTH_MS));
+        }
     }else if(ringAxis(m)){
         advanceMotion(m,now);
         ringAxis(m)->in=raw/32768.0;
@@ -580,6 +633,12 @@ static void startMotion(void){
         softPlunger=fscanf(settings,"%3s",word)==1 && !strcmp(word,"on");
         fclose(settings);
     }
+    guidedPercent=100;guidedSpeed=0;
+    siblingPath(file,profilePath,L"guided-return.txt");
+    if((settings=_wfopen(file,L"r"))){
+        if(fscanf(settings,"%d",&guidedPercent)!=1 || guidedPercent<10 || guidedPercent>100)guidedPercent=100;
+        fclose(settings);
+    }
     int settle=-1;
     siblingPath(file,profilePath,L"x-arcade-nudge.txt");
     if((settings=_wfopen(file,L"r"))){
@@ -617,6 +676,11 @@ static void startMotion(void){
     if(plungerFilter || softPlunger)bindMotion(ini,L"Mapping.Plunger0.Position",2);
     speedDevice=0;
     if(softPlunger)bindSpeed(ini);
+    if(speedDevice && guidedPercent<100){
+        char line[96];
+        snprintf(line,sizeof line,"Guided return strength %d%%.",guidedPercent);
+        report(line);
+    }
     if(!plungerFilter && !speedDevice)motionAxes[2].device=0;
     if(settle<0 && (smoothMs || suppression || nudgeGain!=100))report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");

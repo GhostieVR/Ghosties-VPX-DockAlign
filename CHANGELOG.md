@@ -4,6 +4,18 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.13.14
+
+For the X-Arcade plunger filter and Ghostie's nudge defaults.
+
+**Guided return strength.** **Tune plunger** has a new setting under the X-Arcade plunger filter checkbox. A plunger you guide home by hand pushes the ball as fast as it arrives, and the X-Arcade's short travel makes that push harder than on a longer plunger. Lower the setting to soften it: at 60% the plunger meets the ball at about 60% of your hand's speed. A return between a hand's speed and a spring's now gets a launch that grows with its speed, where it used to switch on at once. The setting starts at 100%, which changes nothing. Try 60%. A plunger you let go launches as before.
+
+**80% nudge strength.** Ghostie's nudge defaults load X-Arcade Sensor at 80%, where they loaded 70%. With Medium tilt a very hard shake can now reach the tilt limit.
+
+**Nudge tuning with X-Arcade Sensor.** The three Anti-Jiggy filter fields now read **Not used**, where greyed numbers looked like locked settings, and **Filter defaults** is hidden because it only clears those filters. **Ghostie's defaults** still loads the whole X-Arcade nudge preset.
+
+Updating keeps the strength you saved. To take the new default, apply Ghostie's nudge defaults again in the setup wizard or in **Tune nudge**. The plugin is unchanged since 1.13.11.
+
 ## 1.13.13
 
 Tuning for the X-Arcade Sensor nudge type and the X-Arcade plunger filter.

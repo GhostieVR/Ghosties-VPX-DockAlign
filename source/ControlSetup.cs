@@ -651,6 +651,7 @@ sealed partial class DockAlign {
         readonly MotionSettings plungerMotion=MotionSettings.Load();
         bool motionEdited;
         bool softPlunger=SoftPlunger && Is109(Root);
+        int guidedReturn=GuidedReturn;
         void UpdateInputs() {
             var pressed = SDL.Pressed(handle, rest,Selected.Number,preview);
             for(int axis=0;axis<2;axis++){
@@ -742,11 +743,12 @@ sealed partial class DockAlign {
                 return;
             }
             using(var editor=new PlungerEditor(input.ToString(),input.Tune,plungerMotion,
-                ()=>SDL.SDL_JoystickConnected(input.Handle)==0?(double?)null:RawPull(input),softPlunger,Is109(Root))){
+                ()=>SDL.SDL_JoystickConnected(input.Handle)==0?(double?)null:RawPull(input),softPlunger,Is109(Root),guidedReturn)){
                 if(editor.ShowDialog(this)!=DialogResult.OK || SDL.SDL_JoystickConnected(input.Handle)==0)return;
                 plungerMotion.CopyPlunger(editor.Motion);
                 motionEdited=true;
                 softPlunger=editor.Soft;
+                guidedReturn=editor.Guided;
                 input.Tune=editor.Result();
                 input.TuningEdited=true;
             }
@@ -824,6 +826,8 @@ sealed partial class DockAlign {
             const string deadHelp="Ignores small movements around center. At 15%, readings from −15% to +15% give zero.\nVPX stretches the remaining range to full travel. Raise this just above idle noise.\nLower it if gentle taps disappear.";
             const string reverseHelp="Flips direction on this axis without changing sensitivity.\nIf side nudges go the wrong way, reverse X. If front taps fail, try reversing Y.\nIn Intent mode front taps register in one direction only, so try Reverse if they do nothing.";
             readonly NumericUpDown smoothing,suppression,recovery;
+            // Shown in place of the three filter fields while X-Arcade Sensor is chosen. A greyed number reads as a locked setting.
+            readonly System.Collections.Generic.List<Label> unusedFilters=new System.Collections.Generic.List<Label>();
             readonly TraceGraph[] graphs={new TraceGraph(),new TraceGraph()};
             readonly Label[] output={new Label(),new Label()};
             readonly NudgeState[] states=new NudgeState[2];
@@ -869,6 +873,10 @@ sealed partial class DockAlign {
                 field.Minimum=min;
                 field.AccessibleName=name;
                 Help(message,label,field);
+                var unused=Add(new Label{BackColor=Field,ForeColor=Muted,TextAlign=ContentAlignment.MiddleLeft,BorderStyle=BorderStyle.FixedSingle,Visible=false},
+                    "Not used",286,y,151,25);
+                Help("X-Arcade Sensor does not use this filter. Your value is kept for the other sensor types.",unused);
+                unusedFilters.Add(unused);
                 return field;
             }
             public NudgeEditor(NudgeTune current,bool xArcade){
@@ -894,7 +902,7 @@ sealed partial class DockAlign {
                     "Cabinet Sensor (direct): the ball follows the sensor exactly. For a calibrated sensor.\n"+
                     (xArcade?"X-Arcade Sensor: built for the X-Arcade. One slap gives one push and one return.\n":"")+
                     "\nPick a type and hover over the list for detail.",modeLabel);
-                Help("Adjusts both directions together. Start at 60%, or 70% with X-Arcade Sensor. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
+                Help("Adjusts both directions together. Start at 60%, or 80% with X-Arcade Sensor. Try changes of 5 or 10 percentage points.\nIn Intent mode a lower value can also make gentle taps harder to trigger.",strengthLabel,strength);
                 Help("Only direct Cabinet Sensor mode uses this weight to calculate force.\nChanging it has no effect in Intent mode.",weightLabel,weight,inactiveWeight);
                 mode.SelectedIndexChanged+=(s,e)=>{
                     weight.Enabled=weight.Visible=mode.SelectedIndex==1;inactiveWeight.Visible=mode.SelectedIndex==0;
@@ -903,7 +911,8 @@ sealed partial class DockAlign {
                         :weight.Enabled?"Direct mode uses measured motion and cabinet weight. Use it with a calibrated sensor."
                         :"Intent mode looks for a push and lets VPX's simulated cabinet rock from it. Adjust strength in small steps. Cabinet weight is unused.";
                     Help(XArcadeMode?XArcadeHelp:weight.Enabled?DirectHelp:IntentHelp,mode,hint);
-                    if(smoothing!=null)foreach(var field in new[]{smoothing,suppression,recovery})field.Enabled=!XArcadeMode;
+                    if(smoothing!=null)foreach(var field in new[]{smoothing,suppression,recovery})field.Enabled=field.Visible=!XArcadeMode;
+                    foreach(var unused in unusedFilters)unused.Visible=XArcadeMode;
                     // With no saved angle, suggest the tight one only alongside the X-Arcade Sensor it was tuned with.
                     if(plumb!=null && !current.PlumbAngle.HasValue && !setPlumb.Checked)plumb.Value=TiltLevels[XArcadeMode && Is109(Root)?PresetTilt:2];
                     for(int j=0;j<2;j++){states[j]=new NudgeState();}
@@ -970,8 +979,9 @@ sealed partial class DockAlign {
                 var neutral=Add(new Button(),"Filter defaults",20,617,145,34);
                 neutral.Click+=(s,e)=>SetMotion(new MotionSettings());
                 Help("Sets smoothing, rebound suppression and recovery to zero. Keeps sensor calibration, strength and plunger settings. Choose Save nudge to apply.",neutral);
+                Button start=null;
                 if(xArcade){
-                    var start=Add(new Button(),"Ghostie's defaults",175,617,175,34);
+                    start=Add(new Button(),"Ghostie's defaults",175,617,175,34);
                     start.Click+=(s,e)=>{
                         var preset=GhostieAxes();
                         ShowTune(preset);
@@ -981,7 +991,13 @@ sealed partial class DockAlign {
                     Help(GhostieSummary()+"\n\nSave nudge applies the full preset, including linked VPX settings.\n"+
                         "To change tilt alone, skip this button and check Change tilt threshold instead.",start);
                 }
-                Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
+                var closeNote=Add(new Label(),"Close VPX before saving.",xArcade?372:187,623,270,27);
+                // Filter defaults zeroes the three filters X-Arcade Sensor does not use, so it is offered with the other sensor types only.
+                mode.SelectedIndexChanged+=(s,e)=>{
+                    neutral.Visible=!XArcadeMode;
+                    if(start!=null)start.Left=XArcadeMode?20:175;
+                    closeNote.Left=XArcadeMode?217:xArcade?372:187;
+                };
                 CancelButton=Add(new Button{DialogResult=DialogResult.Cancel},"Cancel",695,617,100,34);
                 AcceptButton=Add(new Button{DialogResult=DialogResult.OK},"Save nudge",808,617,129,34);
                 Help("Discard all changes in this window, including any preset you selected.",(Control)CancelButton);
@@ -1152,6 +1168,7 @@ sealed partial class DockAlign {
                 changes[FilterFile]=motion.Encode();
             }
             if(all && softPlunger!=SoftPlunger)changes[PlungerSpeedFile]=softPlunger?"on":"off";
+            if(all && guidedReturn!=GuidedReturn)changes[GuidedReturnFile]=guidedReturn.ToString(Inv);
             changes[ini]=next;
             changes[model.SignalFile(id)]=SignalText(rows);
             changes[marker]=all?Pull.Device.Id:previous;
