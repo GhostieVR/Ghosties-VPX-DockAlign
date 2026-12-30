@@ -84,28 +84,35 @@ sealed partial class DockAlign {
     }
     static RadioButton[] PositionSaveStep(Form f,WrapTip tips){
         PlaceSetup(f,new Label(),"After you align a table and adjust its position, should DockAlign save those changes automatically?",22,90,496,48);
-        var choices=new[]{"Off","Current table only","All tables (cabinet defaults)"};
+        var choices=new[]{"Off","Current table only","All tables (cabinet defaults)","Automatic"};
         var details=new[]{"Review changes and decide whether to keep them yourself.",
-            "Recommended. Tables sit at different heights, so each one you adjust keeps its own position.",
-            "Move every table together, for when you move your chair or cabinet. Switch back afterwards."};
+            "Each table you adjust keeps its own position. Other tables do not move.",
+            "Every adjustment moves all tables, such as after moving your chair.",
+            "Recommended. Your first adjustment sets every table. After that, an adjustment is saved only for the table you are playing."};
         var examples=new[]{
             "Good for experimenting. Review the adjustment before starting another game.\nTurning auto-save off keeps positions you already saved.",
             "Choose this if one table sits too high or too far away. Align, adjust it and exit without aligning again.\nThe next time you align that table, DockAlign uses its saved position.",
-            "Choose this if you moved your chair or cabinet. Adjust one table to update the shared position.\nTables with individual positions keep them. To include one, reset its position in Table profile."};
-        var buttons=new RadioButton[3];
-        int current=AutoUnset()?1:AutoMode();
-        for(int i=0;i<3;i++){
-            int y=147+67*i;
+            "Choose this if you moved your chair or cabinet. Adjust one table to update the shared position.\nTables with individual positions keep them. To include one, reset its position in Table profile.",
+            "Align your first table, adjust it until it feels right and quit the table. Every table then lands there.\nIf one table still sits wrong, adjust it. Only that table changes."};
+        var buttons=new RadioButton[4];
+        int current=AutoUnset()?3:AutoMode();
+        // Shown with the recommended choice first. The array stays in mode order.
+        int[] order={3,1,2,0};
+        for(int i=0;i<4;i++){
+            int row=Array.IndexOf(order,i);
+            // The recommended choice has two lines of text, the others one. A label drops
+            // a line that does not fit whole, so leave more height than the text needs.
+            int y=row==0?139:163+54*row;
             buttons[i]=PlaceSetup(f,new RadioButton{Checked=current==i,ForeColor=WizardAccent,
-                AccessibleDescription=details[i],Font=new Font(f.Font,FontStyle.Bold)},choices[i],22,y,496,26);
-            var detail=PlaceSetup(f,new Label{Cursor=Cursors.Hand},details[i],43,y+27,466,40);
+                AccessibleDescription=details[i],Font=new Font(f.Font,FontStyle.Bold),TabIndex=10+row},choices[i],22,y,496,26);
+            var detail=PlaceSetup(f,new Label{Cursor=Cursors.Hand},details[i],43,y+25,466,row==0?46:26);
             var button=buttons[i];
             tips.SetToolTip(button,examples[i]);tips.SetToolTip(detail,examples[i]);
             button.AccessibleDescription=details[i]+" "+examples[i];
             detail.Click+=(s,e)=>{button.Checked=true;button.Focus();};
         }
-        PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 10.9 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,361,496,64);
-        PlaceSetup(f,new Label{ForeColor=Teal},"Next saves your choice. Change it later under Auto-save position.",22,432,496,44);
+        PlaceSetup(f,new Label{ForeColor=Muted},"Standalone 10.9 saves when you quit the table. Other supported builds save when you exit VPX. This leaves games list height unchanged.",22,388,496,44);
+        PlaceSetup(f,new Label{ForeColor=Teal},"Next saves your choice. Change it later under Auto-save position. If your first adjustment was off, click Recalibrate there and adjust again.",22,436,496,40);
         return buttons;
     }
     void ApplyPositionSaveStep(RadioButton[] buttons){

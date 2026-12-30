@@ -96,6 +96,27 @@ sealed partial class DockAlign {
         ReviewPosition();
         Say("Reset "+count+". Align again in VPX.\r\nBackup in settings\\position-backups\\"+Path.GetFileName(backup)+".");
     }
+    // The layer evens out the glass height each author chose, so one Raise player fits
+    // every table: a table lands as if its glass were VPX's default 210 units.
+    // settings\standard-height.txt is a support override holding "off" or another
+    // distance in cm. Must agree with standardHeight in align.c.
+    const decimal DefaultGlassCm=210m*2.54m*1.0625m/50m;
+    static string StandardPath {get{return Path.Combine(Data,"standard-height.txt");}}
+    static bool StandardWanted(decimal scale,out decimal cm){
+        cm=DefaultGlassCm*scale;
+        try{
+            if(!File.Exists(StandardPath))return true;
+            string word=File.ReadAllText(StandardPath).Split((char[])null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            return word!=null && decimal.TryParse(word,System.Globalization.NumberStyles.Float,Inv,out cm) && cm>=0 && cm<=40;
+        }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+    }
+    // Raise player (cm) the layer adds for a table that has no position of its own.
+    static decimal StandardRaise(string table){
+        decimal want,glass,scale;
+        try{scale=Math.Max(.1m,Math.Min(2m,ScalePercent(Data)/100m));}catch(InvalidDataException){return 0;}
+        if(!TablePath(table) || !File.Exists(table) || !StandardWanted(scale,out want) || !TableGlass(table,out glass))return 0;
+        return Math.Round(want-glass*scale,1);
+    }
     readonly Button resetTablePositions=new Button();
     readonly Label positionCount=new Label{ForeColor=Muted,TextAlign=ContentAlignment.MiddleLeft};
     void RefreshPositionCount(){
@@ -147,6 +168,10 @@ sealed partial class DockAlign {
         if(PositionFile(selected)!=Profile){
             var v=Values(PositionFile(selected));
             profileSummary.Text+="\nRight "+Cm(v[1])+"     Away "+Cm(v[2])+"     Raise player "+Cm(v[3]);
+        }else{
+            // Only worth a line when this author's glass differs from the usual one.
+            decimal raise=StandardRaise(selected);
+            if(raise!=0)profileSummary.Text+="\nHeight evened out with other tables: Raise player "+Cm(SavedOrDefaultPosition()[3]+raise);
         }
     }
     void Library(){
@@ -232,6 +257,8 @@ sealed partial class DockAlign {
         var files=new[]{".position",".pull",".nudge"}.Select(ext=>TableFile(path,ext)).ToArray();
         var before=files.Select(file=>File.Exists(file)?File.ReadAllText(file):null).ToArray();
         var defaults=Fields();
+        // A table whose height the layer evened out starts its own position from where it sits now.
+        defaults[3]=Math.Max(-100,Math.Min(100,defaults[3]+StandardRaise(path)));
         var position=before[0]==null?defaults:Values(files[0]);
         var motion=MotionSettings.Load();
         int[] pull=TuningValues(files[1],new[]{motion.LegacyPull,motion.Curve,motion.Release},new[]{1,0,0},new[]{200,100,500});
@@ -284,7 +311,7 @@ sealed partial class DockAlign {
                 foreach(Control child in field.Controls)tips.SetToolTip(child,tip);
             };
             for(int i=1;i<4;i++)number(0,PositionNames[i]+" (cm)",position[i],-100,100,
-                new[]{"","Increase to move right.","Increase to move away.","Increase to raise your viewpoint (the table sits lower)."}[i]+" Cabinet default is "+Cm(defaults[i])+".");
+                new[]{"","Increase to move right.","Increase to move away.","Increase to raise your viewpoint (the table sits lower)."}[i]+(i==3 && StandardRaise(path)!=0?" Evened out with other tables, this one sits at ":" Cabinet default is ")+Cm(defaults[i])+".");
             number(1,"Pull strength (%)",pull[0],1,200,"Lower for weaker launches across the stroke. At 80%, a straight half pull sends 40%. Above 100%, deep pulls can reach full travel early.");
             number(1,"Sensitivity curve (%)",pull[1],0,100,"Raise for finer partial pulls. At 100%, half a pull gives quarter travel.");
             number(1,"Full release time (ms)",pull[2],0,500,"Increase to slow fast releases. Try 80 ms. Zero removes the speed limit.");

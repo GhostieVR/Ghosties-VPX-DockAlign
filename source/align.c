@@ -17,6 +17,7 @@ typedef struct {
 typedef struct {
     double width, right, forward, up; // width is retained only for old cabinet.txt readers
     double nativeWidth, span, scale;
+    double standard; // metres added to the delivered height by standard-height.txt, else 0
 } Profile;
 typedef struct {
     int count;
@@ -58,6 +59,10 @@ static PFN_xrWaitFrame waitFrame;
 static PFN_xrEndFrame endFrame;
 static PFN_xrPollEvent pollEvent;
 static XrAction left, right, stick;
+// VPX's own actions for the Quest controls, read (never changed) to animate the models.
+enum { Q_TRIGGER, Q_SQUEEZE, Q_STICK_X, Q_STICK_Y, Q_STICK_CLICK, Q_PRIMARY, Q_SECONDARY, Q_MENU, Q_COUNT };
+static XrAction questAction[2][Q_COUNT];
+static PFN_xrGetActionStateFloat axis;
 static XrSpace leftSpace, rightSpace;
 static bool active, queried, finished, pendingStop, releaseButton, ready;
 static bool lastShouldRender;
@@ -250,6 +255,8 @@ static void recordLock(void) {
         }
         fprintf(out,"%ls=%ls\n",keys[i],value);
     }
+    // Lets a table-only save keep the height the standard gave this table.
+    fprintf(out,"StandardHeight=%.8f\n",profile.standard);
     if(!fclose(out)){
         lastToken=token.QuadPart;
         if(GetEnvironmentVariableW(L"DOCKALIGN_VPX109",NULL,0)){
@@ -260,10 +267,12 @@ static void recordLock(void) {
     }
 }
 
+static bool profileLocal;
 static bool readProfile(void) {
     char values[200];
     static wchar_t local[32768];
     bool useLocal=tableFile(local,L".position") && GetFileAttributesW(local)!=INVALID_FILE_ATTRIBUTES;
+    profileLocal=useLocal;
     FILE *file = _wfopen(useLocal?local:profilePath, L"r");
     if (!file)
         return false;
@@ -289,6 +298,56 @@ static bool readProfile(void) {
     }else if(GetFileAttributesW(scaleFile)!=INVALID_FILE_ATTRIBUTES)return false;
     profile = p;
     return true;
+}
+
+// VPX puts the front of the playfield one glass height below the docked controllers,
+// and authors choose that height freely, so tables land at different heights.
+// Cancel the author's value and use VPX's default 210 units for every table, so one
+// Raise player fits them all. A table with its own saved position keeps it untouched.
+// standard-height.txt is a support override: "off", or another distance in cm.
+static void standardHeight(void) {
+    static wchar_t file[32768],table[32768];
+    profile.standard=0;
+    siblingPath(file,profilePath,L"standard-height.txt");
+    double want=-1;
+    FILE *f=_wfopen(file,L"r");
+    if(f){
+        char word[32]="",*end=word;
+        int parsed=fscanf(f,"%31s",word);
+        fclose(f);
+        if(parsed==1 && !strcmp(word,"off")){
+            report("Standard height off. Tables sit where their authors put them (standard-height.txt).");
+            return;
+        }
+        if(parsed==1)want=strtod(word,&end);
+        if(parsed!=1 || end==word || *end || !(want>=0 && want<=40)){
+            report("Standard height ignored. standard-height.txt must hold off or one number from 0 to 40 (cm).");
+            return;
+        }
+    }
+    if(profileLocal){
+        report("Standard height not used. This table has its own saved position.");
+        return;
+    }
+    double glass;
+    DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_TABLE",table,32768);
+    if(!n || n>=32768 || !nativeGlassBottom(table,&glass)){
+        report("Standard height not used. Could not read this table's glass height.");
+        return;
+    }
+    double scale=fmax(.1,fmin(2.,profile.scale));
+    glass*=scale;
+    if(want<0)want=210*(2.54*1.0625/50.)*scale; // no file
+    double move=glass-want/100;
+    if(fabs(profile.up+move)>1){
+        report("Standard height not used. The result would leave the 100 cm range.");
+        return;
+    }
+    profile.standard=move;
+    char message[200];
+    snprintf(message,sizeof message,"Standard height. Table glass %.1f cm, wanted %.1f cm, table moved %+.1f cm.",
+             glass*100,want,move*100);
+    report(message);
 }
 
 static double distance(Point a, Point b) { return hypot(hypot(a.x - b.x, a.z - b.z), a.y - b.y); }
@@ -772,7 +831,7 @@ static bool sample(XrTime time, Pair p, Pair *out, Pair *rawOut) {
     double x = dx / length, z = dz / length, divisor = 2.0 * samples.count;
     // OpenXR is right handed. Facing down the table is local -Z.
     double cx = (a[0] + b[0]) / divisor + profile.right * x + profile.forward * z;
-    double cy = (a[1] + b[1]) / divisor + profile.up;
+    double cy = (a[1] + b[1]) / divisor + profile.up + profile.standard;
     double cz = (a[2] + b[2]) / divisor + profile.right * z - profile.forward * x;
     double half = profile.span * profile.scale / 2;
     out->left = (Point){cx - half * x, cy, cz - half * z};
@@ -789,6 +848,19 @@ static XrResult XRAPI_CALL onAction(XrActionSet set, const XrActionCreateInfo *i
             right = *action;
         if (info->actionType==XR_ACTION_TYPE_BOOLEAN_INPUT && !strcmp(info->actionName, "user_hand_left_input_thumbstick_click"))
             stick = *action;
+        static const char *const hands[2] = {"user_hand_left_input_", "user_hand_right_input_"};
+        static const char *const controls[2][Q_COUNT] = {
+            {"trigger_value", "squeeze_value", "thumbstick_x", "thumbstick_y", "thumbstick_click", "x_click", "y_click", "menu_click"},
+            {"trigger_value", "squeeze_value", "thumbstick_x", "thumbstick_y", "thumbstick_click", "a_click", "b_click", ""},
+        };
+        for (int h = 0; h < 2; h++) {
+            size_t len = strlen(hands[h]);
+            if (strncmp(info->actionName, hands[h], len)) continue;
+            for (int k = 0; k < Q_COUNT; k++)
+                if (controls[h][k][0] && !strcmp(info->actionName + len, controls[h][k]) &&
+                    info->actionType == (k <= Q_STICK_Y ? XR_ACTION_TYPE_FLOAT_INPUT : XR_ACTION_TYPE_BOOLEAN_INPUT))
+                    questAction[h][k] = *action;
+        }
     }
     return rc;
 }
@@ -901,6 +973,33 @@ static XrResult XRAPI_CALL onViews(XrSession session, const XrViewLocateInfo *in
             (state->viewStateFlags & (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT)) ==
             (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT);
         cabinetXrUpdateViews(info->space, info->displayTime, viewCount ? *viewCount : 0, output, viewsValid);
+        // Quest controller models follow the live grips. Read only: nothing VPX
+        // asks for or receives changes.
+        if (wheel && wheelSupported && viewsValid && cabinetXrIsEnabled()) {
+            const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            XrSpaceLocation gl = {XR_TYPE_SPACE_LOCATION}, gr = {XR_TYPE_SPACE_LOCATION};
+            bool lv = leftSpace && locate(leftSpace, info->space, info->displayTime, &gl) == XR_SUCCESS && (gl.locationFlags & need) == need;
+            bool rv = rightSpace && locate(rightSpace, info->space, info->displayTime, &gr) == XR_SUCCESS && (gr.locationFlags & need) == need;
+            cabinetXrSetControllers(info->space, lv ? &gl.pose : NULL, rv ? &gr.pose : NULL);
+            CabinetHandInput in[2] = {{0}, {0}};
+            for (int h = 0; h < 2; h++) {
+                float f[4] = {0};
+                bool b[Q_COUNT] = {0};
+                for (int k = 0; k < Q_COUNT; k++) {
+                    if (!questAction[h][k]) continue;
+                    XrActionStateGetInfo get = {XR_TYPE_ACTION_STATE_GET_INFO, NULL, questAction[h][k], XR_NULL_PATH};
+                    if (k <= Q_STICK_Y) {
+                        XrActionStateFloat st = {XR_TYPE_ACTION_STATE_FLOAT};
+                        if (axis && axis(session, &get, &st) == XR_SUCCESS && st.isActive && isfinite(st.currentState)) f[k] = st.currentState;
+                    } else {
+                        XrActionStateBoolean st = {XR_TYPE_ACTION_STATE_BOOLEAN};
+                        if (button(session, &get, &st) == XR_SUCCESS && st.isActive) b[k] = st.currentState != 0;
+                    }
+                }
+                in[h] = (CabinetHandInput){f[Q_TRIGGER], f[Q_SQUEEZE], f[Q_STICK_X], f[Q_STICK_Y], b[Q_STICK_CLICK], b[Q_PRIMARY], b[Q_SECONDARY], b[Q_MENU]};
+            }
+            cabinetXrSetControllerInputs(&in[0], &in[1]);
+        } else cabinetXrSetControllers(XR_NULL_HANDLE, NULL, NULL);
         // A pose the runtime only predicts through a tracking loss is no anchor.
         if(viewsValid && capacity>=2 && (state->viewStateFlags & (XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT)) ==
             (XR_VIEW_STATE_POSITION_TRACKED_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT))
@@ -1077,8 +1176,10 @@ static XrResult XRAPI_CALL onLocate(XrSpace space, XrSpace base, XrTime time, Xr
             finish("Invalid profile. Save the measurements again and retry.");
         else if (!alignmentWidth(&profile.nativeWidth,&profile.span))
             finish("Cannot determine native width. Check the active table, its INI and the DockAlign plugin. Position retained.");
-        else
+        else{
+            standardHeight();
             playStartCue();
+        }
     }
     if(!finished && lostTracking){
         ready=false;
@@ -1402,6 +1503,7 @@ static XrResult XRAPI_CALL onDestroy(XrInstance instance) {
     XrResult rc = destroy(instance);
     startSaver();
     left = right = stick = XR_NULL_HANDLE;
+    memset(questAction, 0, sizeof questAction);
     leftSpace = rightSpace = XR_NULL_HANDLE;
     active = queried = finished = pendingStop = releaseButton = ready = false;
     count=head=0; historyBase=lastBase=XR_NULL_HANDLE; lastFrame=0;
@@ -1502,6 +1604,8 @@ static XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info, cons
     LOAD(xrGetActionStateBoolean, button);
     createReference=NULL;
     nextProc(*instance,"xrCreateReferenceSpace",(PFN_xrVoidFunction *)&createReference);
+    axis=NULL;
+    nextProc(*instance,"xrGetActionStateFloat",(PFN_xrVoidFunction *)&axis);
     createSession = NULL; destroySession = NULL; waitFrame = NULL; endFrame = NULL; pollEvent = NULL;
     nextProc(*instance, "xrCreateSession", (PFN_xrVoidFunction *)&createSession);
     nextProc(*instance, "xrDestroySession", (PFN_xrVoidFunction *)&destroySession);

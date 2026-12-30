@@ -115,9 +115,11 @@ class TableUi {
                     }
                     if(page==5){
                         var options=d.Controls.OfType<RadioButton>().ToArray();
-                        Check(options.Length==3 && options[expected].Checked,"wizard remembers position scope");
+                        Check(options.Length==4 && options[expected].Checked,"wizard remembers position scope");
                         options[choice].Checked=true;
                         Check(options.All(o=>o.AccessibleDescription.Length>100),"position choice guidance");
+                        // Measure the way the app draws. A label drops a line that does not fit whole.
+                        Check(d.Controls.OfType<Label>().Where(l=>l.Text.Length>0).All(l=>TextRenderer.MeasureText(l.Text,l.Font,new Size(l.Width,0),TextFormatFlags.WordBreak).Height<=l.Height),"position page text fits");
                         if(choice==2)Snap(d,"wizard-position");
                     }
                     if(page==6){
@@ -189,9 +191,9 @@ class TableUi {
                 }
             }
             if(players.Length==2){
-                // A fresh install opens on Current table only. Closing saves nothing, and a chosen Off is remembered.
-                WizardSave(1,2,true,modeKept:0);
-                WizardSave(1,0,false);
+                // A fresh install opens on Automatic. Closing saves nothing, and a chosen Off is remembered.
+                WizardSave(3,2,true,modeKept:0);
+                WizardSave(3,0,false);
                 Check(!File.Exists("settings/auto-save.txt") && File.Exists("settings/auto-save-chosen.txt"),"Off chosen in the wizard is recorded");
                 WizardSave(0,1,false);
                 string stamp=File.ReadAllText("settings/auto-save.txt");
@@ -199,6 +201,17 @@ class TableUi {
                 Check(File.ReadAllText("settings/auto-save.txt")==stamp,"unchanged scope preserves activation time");
                 WizardSave(1,2,false);
                 WizardSave(2,0,false);
+                // Automatic from Off waits for its first adjustment. From a saving mode the cabinet is already set.
+                WizardSave(0,3,false);
+                Check(File.ReadAllText("settings/auto-save.txt").EndsWith(" auto") && !File.Exists("settings/auto-calibrated.txt"),"Automatic from Off is not calibrated yet");
+                WizardSave(3,1,false);
+                WizardSave(1,3,false);
+                Check(File.Exists("settings/auto-calibrated.txt"),"Automatic after a saving mode keeps the cabinet as calibrated");
+                var again=Button(home,"Recalibrate...");
+                Check(again.Visible,"Recalibrate shows once Automatic is calibrated");
+                Dialog("Recalibrate...",d=>Button(d,"Recalibrate").PerformClick());
+                Check(!File.Exists("settings/auto-calibrated.txt") && !again.Visible,"Recalibrate forgets the first adjustment and hides");
+                WizardSave(3,0,false);
             }
             var wheelName=app.GetMethod("WheelActionName",BindingFlags.Static|BindingFlags.NonPublic);
             Check((string)wheelName.Invoke(null,new object[]{"VRUp"})=="Height +" &&
@@ -260,7 +273,7 @@ class TableUi {
             var mode=(ComboBox)app.GetField("autoSave",Private).GetValue(home);
             var caption=home.Controls.OfType<Label>().Single(l=>l.Text=="Auto-save position");
             Check(mode.AccessibleName=="Auto-save position" &&
-                mode.Items.Cast<string>().SequenceEqual(new[]{"Off","Current table only","Cabinet defaults"}),"position auto-save label and choices");
+                mode.Items.Cast<string>().SequenceEqual(new[]{"Off","Current table only","Cabinet defaults","Automatic"}),"position auto-save label and choices");
             Check(caption.AccessibleDescription==mode.AccessibleDescription &&
                 mode.Items.Cast<string>().All(choice=>caption.AccessibleDescription.Contains(choice)) &&
                 caption.AccessibleDescription.Contains("quit the table") && caption.AccessibleDescription.Contains("exit VPX"),

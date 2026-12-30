@@ -15,6 +15,8 @@
 #include "cabinet_xr.h"
 #include "cabinet_shaders.h"
 #include "cabinet_mesh.h"
+#include "quest_mesh.h"
+#include "quest_shaders.h"
 
 static const GUID kIID_ID3D11Device1 = {0xa04bfb29, 0x08ef, 0x43d6, {0xa4, 0x9c, 0xa9, 0xbd, 0xbd, 0xcb, 0xe6, 0x86}};
 static const GUID kIID_ID3D11DeviceContext1 = {0xbb2c6faa, 0xb5fb, 0x4082, {0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1}};
@@ -331,6 +333,28 @@ static uint32_t g_cachedTrans = 0;
 static uint32_t g_cachedAtlasOff = 0;
 static uint32_t g_cachedAtlasCount = 0;
 
+// Quest controller models at the live grip poses (test build).
+// settings\quest-controllers.txt holding 0 switches them off.
+// settings\quest-fit.txt moves the model against the grip pose, read again
+// within a second of being saved:  right up back  pitch yaw roll  [opacity] [swap]
+// in mm and degrees for the RIGHT controller (the left mirrors it), opacity in
+// percent (0 = follow the cabinet), swap 1 to exchange the two hands' models.
+static bool g_questOn = true;
+static bool g_questSwap = false;
+static float g_questFitT[3];
+static float g_questFitR[3][3] = {{1,0,0},{0,1,0},{0,0,1}};
+static float g_questOpacity = 0.f;
+static FILETIME g_questFitStamp;
+static ULONGLONG g_questFitCheck;
+static XrSpace g_questSpace = XR_NULL_HANDLE;
+static XrPosef g_questPose[2];
+static bool g_questValid[2], g_questWant[2];
+static int g_questLogged = -1;
+// Control travel per hand, 0..1 (stick -1..1): what the hand reports, what is shown
+// (buttons ease toward it).
+enum { QI_TRIGGER, QI_SQUEEZE, QI_STICK_X, QI_STICK_Y, QI_STICK_CLICK, QI_PRIMARY, QI_SECONDARY, QI_SYSTEM, QI_COUNT };
+static float g_questIn[2][QI_COUNT], g_questShown[2][QI_COUNT];
+
 // OpenXR view state captured in onViews().
 static XrSpace g_viewSpace = XR_NULL_HANDLE;
 static XrTime g_viewTime = 0;
@@ -374,6 +398,9 @@ static ID3D11PixelShader *g_psColor = NULL;
 static ID3D11PixelShader *g_psTex = NULL;
 static ID3D11InputLayout *g_layout = NULL;
 static ID3D11Buffer *g_vb = NULL;
+static ID3D11Buffer *g_questVb = NULL, *g_questCb = NULL;
+static ID3D11VertexShader *g_questVs = NULL;
+static ID3D11InputLayout *g_questLayout = NULL;
 static ID3D11Buffer *g_cb = NULL;
 static ID3D11RasterizerState *g_rs = NULL;
 static ID3D11DepthStencilState *g_dssWrite = NULL;
@@ -394,6 +421,7 @@ static PFN_xrWaitSwapchainImage g_waitImage = NULL;
 static PFN_xrReleaseSwapchainImage g_releaseImage = NULL;
 static PFN_xrDestroySwapchain g_destroySwapchain = NULL;
 
+static void questLoadFit(bool force);
 static void cabLog(const char *msg) {
     if (!g_logPath[0]) return;
     FILE *f = _wfopen(g_logPath, L"a");
@@ -885,6 +913,7 @@ void cabinetXrReloadConfig(void) {
         next.showStand = (envVal[0] == L'1');
     }
     g_settings = next;
+    questLoadFit(true);
 
     reloadLabelsOnly();
     g_labelVersion++;
@@ -985,6 +1014,313 @@ __declspec(dllexport) int cabinetXrQueryLabel(const char *id, wchar_t *out, int 
     return 0;
 }
 
+static double g_questFitV[8];
+
+// Turns g_questFitV into the offset and rotation the renderer uses.
+static void questApplyFit(const char *why) {
+    const double *v = g_questFitV;
+    g_questFitT[0] = (float)(v[0] * 0.001);
+    g_questFitT[1] = (float)(v[1] * 0.001);
+    g_questFitT[2] = (float)(v[2] * 0.001);
+    const double d2r = 3.14159265358979323846 / 180.0;
+    double cp = cos(v[3] * d2r), sp = sin(v[3] * d2r); // pitch, about grip X
+    double cy = cos(v[4] * d2r), sy = sin(v[4] * d2r); // yaw, about grip Y
+    double cr = cos(v[5] * d2r), sr = sin(v[5] * d2r); // roll, about grip Z
+    // R = Ry * Rx * Rz
+    double rz[3][3] = {{cr, -sr, 0}, {sr, cr, 0}, {0, 0, 1}};
+    double rx[3][3] = {{1, 0, 0}, {0, cp, -sp}, {0, sp, cp}};
+    double ry[3][3] = {{cy, 0, sy}, {0, 1, 0}, {-sy, 0, cy}};
+    double t[3][3];
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++)
+        t[i][j] = rx[i][0] * rz[0][j] + rx[i][1] * rz[1][j] + rx[i][2] * rz[2][j];
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++)
+        g_questFitR[i][j] = (float)(ry[i][0] * t[0][j] + ry[i][1] * t[1][j] + ry[i][2] * t[2][j]);
+    g_questOpacity = v[6] >= 15.0 ? (float)(v[6] * 0.01) : 0.f;
+    g_questSwap = v[7] == 1.0;
+    if (!why) return;
+    char msg[256];
+    snprintf(msg, sizeof msg, "Quest controller models %s. Fit %.1f %.1f %.1f mm, %.1f %.1f %.1f deg (%s), opacity %s%s.",
+             g_questOn ? "on" : "off", v[0], v[1], v[2], v[3], v[4], v[5], why,
+             g_questOpacity > 0.f ? "set" : "follows cabinet", g_questSwap ? ", hands swapped" : "");
+    cabLog(msg);
+}
+
+static void questLoadFit(bool force) {
+    if (!g_profilePath[0]) return;
+    ULONGLONG now = GetTickCount64();
+    if (!force && now - g_questFitCheck < 1000) return;
+    g_questFitCheck = now;
+    wchar_t file[32768];
+    if (force) {
+        siblingFile(file, g_profilePath, L"quest-controllers.txt");
+        g_questOn = true;
+        FILE *of = _wfopen(file, L"r");
+        if (of) {
+            int on = 1;
+            if (fscanf(of, "%d", &on) == 1) g_questOn = (on != 0);
+            fclose(of);
+        }
+    }
+    siblingFile(file, g_profilePath, L"quest-fit.txt");
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    FILETIME stamp = {0};
+    if (GetFileAttributesExW(file, GetFileExInfoStandard, &info)) stamp = info.ftLastWriteTime;
+    if (!force && !CompareFileTime(&stamp, &g_questFitStamp)) return;
+    g_questFitStamp = stamp;
+    double v[8] = {0};
+    int n = 0;
+    FILE *f = _wfopen(file, L"r");
+    if (f) {
+        n = fscanf(f, "%lf %lf %lf %lf %lf %lf %lf %lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        fclose(f);
+    }
+    bool ok = n >= 6;
+    for (int i = 0; ok && i < 6; i++) ok = isfinite(v[i]) && fabs(v[i]) <= (i < 3 ? 150.0 : 180.0);
+    if (!ok) { for (int i = 0; i < 6; i++) v[i] = 0; }
+    v[6] = (ok && n >= 7 && v[6] >= 15.0 && v[6] <= 100.0) ? v[6] : 0.0;
+    v[7] = (ok && n >= 8 && v[7] == 1.0) ? 1.0 : 0.0;
+    memcpy(g_questFitV, v, sizeof v);
+    questApplyFit("read");
+}
+
+// Live fit from the keyboard, for use with the headset on. Hold Ctrl+Alt:
+//   numpad 4/6 yaw, 8/2 pitch, 7/9 roll (1 degree a step)
+//   numpad 1/3 left/right, -/+ toward the head/strap end, / * down/up (1 mm a step)
+//   numpad 0 back to zero
+// Main keyboard: [ ] yaw, ; ' pitch, , . roll, 9 0 left/right, - = head/strap end,
+// 7 8 down/up, Backspace back to zero.
+// Saved to quest-fit.txt a moment after the last step.
+static void questAdjustKeys(void) {
+    static ULONGLONG lastStep, saveAt;
+    ULONGLONG now = GetTickCount64();
+    if (saveAt && now >= saveAt && g_profilePath[0]) {
+        saveAt = 0;
+        wchar_t file[32768];
+        siblingFile(file, g_profilePath, L"quest-fit.txt");
+        FILE *f = _wfopen(file, L"w");
+        if (f) {
+            fprintf(f, "%.1f %.1f %.1f %.1f %.1f %.1f %.0f %.0f\n", g_questFitV[0], g_questFitV[1], g_questFitV[2],
+                    g_questFitV[3], g_questFitV[4], g_questFitV[5], g_questFitV[6], g_questFitV[7]);
+            fclose(f);
+            WIN32_FILE_ATTRIBUTE_DATA info;
+            if (GetFileAttributesExW(file, GetFileExInfoStandard, &info)) g_questFitStamp = info.ftLastWriteTime;
+            questApplyFit("saved from keys");
+        }
+    }
+    if (!g_questOn || now - lastStep < 90) return;
+    if (!(GetAsyncKeyState(VK_CONTROL) & 0x8000) || !(GetAsyncKeyState(VK_MENU) & 0x8000)) return;
+    static const struct { int vk, idx; double step; } keys[] = {
+        {VK_NUMPAD4, 4, -1}, {VK_NUMPAD6, 4, 1}, {VK_NUMPAD8, 3, -1}, {VK_NUMPAD2, 3, 1},
+        {VK_NUMPAD7, 5, -1}, {VK_NUMPAD9, 5, 1}, {VK_NUMPAD1, 0, -1}, {VK_NUMPAD3, 0, 1},
+        {VK_SUBTRACT, 2, -1}, {VK_ADD, 2, 1}, {VK_DIVIDE, 1, -1}, {VK_MULTIPLY, 1, 1},
+        // The same on a keyboard with no numpad.
+        {VK_OEM_4, 4, -1}, {VK_OEM_6, 4, 1}, {VK_OEM_1, 3, -1}, {VK_OEM_7, 3, 1},
+        {VK_OEM_COMMA, 5, -1}, {VK_OEM_PERIOD, 5, 1}, {'9', 0, -1}, {'0', 0, 1},
+        {VK_OEM_MINUS, 2, -1}, {VK_OEM_PLUS, 2, 1}, {'7', 1, -1}, {'8', 1, 1},
+    };
+    bool stepped = false;
+    if ((GetAsyncKeyState(VK_NUMPAD0) | GetAsyncKeyState(VK_BACK)) & 0x8000) {
+        for (int i = 0; i < 6; i++) { if (g_questFitV[i] != 0) stepped = true; g_questFitV[i] = 0; }
+    }
+    for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++) {
+        if (!(GetAsyncKeyState(keys[k].vk) & 0x8000)) continue;
+        double next = g_questFitV[keys[k].idx] + keys[k].step, limit = keys[k].idx < 3 ? 150.0 : 180.0;
+        if (fabs(next) > limit) continue;
+        g_questFitV[keys[k].idx] = next;
+        stepped = true;
+    }
+    if (!stepped) return;
+    lastStep = now;
+    saveAt = now + 1500;
+    questApplyFit(NULL);
+}
+
+void cabinetXrSetControllers(XrSpace space, const XrPosef *left, const XrPosef *right) {
+    g_questSpace = space;
+    g_questValid[0] = left != NULL;
+    g_questValid[1] = right != NULL;
+    if (left) g_questPose[0] = *left;
+    if (right) g_questPose[1] = *right;
+}
+
+void cabinetXrSetControllerInputs(const CabinetHandInput *left, const CabinetHandInput *right) {
+    const CabinetHandInput *in[2] = {left, right};
+    for (int h = 0; h < 2; h++) {
+        float *t = g_questIn[h];
+        memset(t, 0, sizeof g_questIn[h]);
+        if (!in[h]) continue;
+        t[QI_TRIGGER] = fminf(1.f, fmaxf(0.f, in[h]->trigger));
+        t[QI_SQUEEZE] = fminf(1.f, fmaxf(0.f, in[h]->squeeze));
+        t[QI_STICK_X] = fminf(1.f, fmaxf(-1.f, in[h]->stickX));
+        t[QI_STICK_Y] = fminf(1.f, fmaxf(-1.f, in[h]->stickY));
+        t[QI_STICK_CLICK] = in[h]->stickClick ? 1.f : 0.f;
+        t[QI_PRIMARY] = in[h]->primary ? 1.f : 0.f;
+        t[QI_SECONDARY] = in[h]->secondary ? 1.f : 0.f;
+        t[QI_SYSTEM] = in[h]->menu ? 1.f : 0.f;
+    }
+}
+
+// p' = M p + c for one part of the controller, in the mesh's own frame.
+typedef struct { float m[3][3], c[3]; } QuestMove;
+
+static QuestMove questSlide(const float dir[3], float dist) {
+    QuestMove q = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {dir[0] * dist, dir[1] * dist, dir[2] * dist}};
+    return q;
+}
+
+static QuestMove questTurn(const float pivot[3], float ax, float ay, float az, float angle) {
+    float len = sqrtf(ax * ax + ay * ay + az * az);
+    QuestMove q = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0, 0, 0}};
+    if (len < 1e-6f || fabsf(angle) < 1e-6f) return q;
+    ax /= len; ay /= len; az /= len;
+    float co = cosf(angle), si = sinf(angle), t = 1.f - co;
+    float m[3][3] = {
+        {co + ax * ax * t, ax * ay * t - az * si, ax * az * t + ay * si},
+        {ay * ax * t + az * si, co + ay * ay * t, ay * az * t - ax * si},
+        {az * ax * t - ay * si, az * ay * t + ax * si, co + az * az * t},
+    };
+    memcpy(q.m, m, sizeof m);
+    for (int i = 0; i < 3; i++)
+        q.c[i] = pivot[i] - (m[i][0] * pivot[0] + m[i][1] * pivot[1] + m[i][2] * pivot[2]);
+    return q;
+}
+
+// What quest.hlsl reads for one draw.
+typedef struct { Mat4 mvp, toLight; float light1[4], light2[4], color[4]; } QuestConstants;
+static Mat4 g_questWorld[2][QUEST_J_COUNT];
+static float g_questLight[2][4];
+
+// Part to view space for one joint of one hand's model, as row vectors like buildEyeMVP.
+static Mat4 questJointWorld(int hand, int pose, int joint) {
+    const QuestJoint *j = &g_questJoints[hand][joint];
+    const QuestRig *rig = &g_questRig[hand];
+    const float *in = g_questShown[pose];
+    QuestMove mv = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0, 0, 0}};
+    switch (joint) {
+    case QUEST_J_PRIMARY:   mv = questSlide(j->axis, j->travel * in[QI_PRIMARY]); break;
+    case QUEST_J_SECONDARY: mv = questSlide(j->axis, j->travel * in[QI_SECONDARY]); break;
+    case QUEST_J_SYSTEM:    mv = questSlide(j->axis, j->travel * in[QI_SYSTEM]); break;
+    case QUEST_J_TRIGGER:   mv = questTurn(j->pivot, j->axis[0], j->axis[1], j->axis[2], j->travel * in[QI_TRIGGER]); break;
+    case QUEST_J_SQUEEZE:   mv = questSlide(j->axis, j->travel * in[QI_SQUEEZE]); break;
+    case QUEST_J_STICK: {
+        // Tilt the cap toward where the thumb pushes: turn about up x push.
+        float sx = in[QI_STICK_X], sy = in[QI_STICK_Y], d[3];
+        for (int i = 0; i < 3; i++) d[i] = rig->right[i] * sx + rig->fwd[i] * sy;
+        float mag = fminf(1.f, sqrtf(sx * sx + sy * sy));
+        const float *u = rig->up;
+        mv = questTurn(j->pivot, u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0], QUEST_STICK_TILT_RAD * mag);
+        for (int i = 0; i < 3; i++) mv.c[i] += j->axis[i] * j->travel * in[QI_STICK_CLICK];
+        break;
+    }
+    default: break;
+    }
+    // Then the settings fit. Its numbers are for the right controller; the left mirrors in X.
+    float sgn = hand == 0 ? -1.f : 1.f, R[3][3], T[3] = {g_questFitT[0] * sgn, g_questFitT[1], g_questFitT[2]};
+    for (int i = 0; i < 3; i++)
+        for (int k = 0; k < 3; k++) R[i][k] = g_questFitR[i][k] * (i == 0 ? sgn : 1.f) * (k == 0 ? sgn : 1.f);
+    float M[3][3], C[3];
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) M[i][k] = R[i][0] * mv.m[0][k] + R[i][1] * mv.m[1][k] + R[i][2] * mv.m[2][k];
+        C[i] = R[i][0] * mv.c[0] + R[i][1] * mv.c[1] + R[i][2] * mv.c[2] + T[i];
+    }
+    XrQuaternionf q = g_questPose[pose].orientation;
+    const float P[3][3] = {
+        {1.f - 2.f * (q.y * q.y + q.z * q.z), 2.f * (q.x * q.y - q.z * q.w), 2.f * (q.x * q.z + q.y * q.w)},
+        {2.f * (q.x * q.y + q.z * q.w), 1.f - 2.f * (q.x * q.x + q.z * q.z), 2.f * (q.y * q.z - q.x * q.w)},
+        {2.f * (q.x * q.z - q.y * q.w), 2.f * (q.y * q.z + q.x * q.w), 1.f - 2.f * (q.x * q.x + q.y * q.y)},
+    };
+    // The model moves with the games list height through the eye offset.
+    // A real controller does not, so take that offset back out.
+    const float o[3] = {g_questPose[pose].position.x, g_questPose[pose].position.y - panelHeightOffset, g_questPose[pose].position.z};
+    Mat4 W = {0};
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) W.m[k][i] = P[i][0] * M[0][k] + P[i][1] * M[1][k] + P[i][2] * M[2][k];
+        W.m[3][i] = P[i][0] * C[0] + P[i][1] * C[1] + P[i][2] * C[2] + o[i];
+    }
+    W.m[3][3] = 1.f;
+    return W;
+}
+
+// Works out which controllers to draw and where their parts are this frame.
+static bool questUpdate(void) {
+    bool want[2] = {false, false};
+    if (g_questOn && g_questVb && g_questSpace != XR_NULL_HANDLE && g_questSpace == g_viewSpace) {
+        want[0] = g_questValid[0];
+        want[1] = g_questValid[1];
+    }
+    int state = (want[0] ? 1 : 0) | (want[1] ? 2 : 0);
+    if (state != g_questLogged) {
+        static ULONGLONG lastLog;
+        ULONGLONG now = GetTickCount64();
+        if (g_questLogged < 0 || now - lastLog > 3000) {
+            char msg[160];
+            snprintf(msg, sizeof msg, "Quest controller models: left %s, right %s.",
+                     want[0] ? "drawn" : "no pose", want[1] ? "drawn" : "no pose");
+            cabLog(msg);
+            g_questLogged = state;
+            lastLog = now;
+        }
+    }
+    // Buttons ease in and out over a few frames. Analog controls follow the hand.
+    for (int h = 0; h < 2; h++)
+        for (int k = 0; k < QI_COUNT; k++) {
+            float target = want[h] ? g_questIn[h][k] : 0.f, *shown = &g_questShown[h][k];
+            if (k >= QI_STICK_CLICK) {
+                *shown += (target - *shown) * 0.45f;
+                if (fabsf(target - *shown) < 0.01f) *shown = target;
+            } else *shown = target;
+        }
+    g_questWant[0] = want[0];
+    g_questWant[1] = want[1];
+    if (!state) return false;
+    // Light the models in the cabinet's frame so both are lit from the same side.
+    XrVector3f ax = {1.f, 0.f, 0.f}, au = {0.f, 1.f, 0.f}, af = {0.f, 0.f, -1.f};
+    if (g_anchor.valid) { ax = g_anchor.axisX; au = g_anchor.axisU; af = g_anchor.axisF; }
+    // The cabinet's two lights (see emitCadMeshVert).
+    const float l[2][3] = {{0.376f, 0.812f, -0.447f}, {-0.577f, 0.641f, 0.506f}};
+    for (int k = 0; k < 2; k++) {
+        g_questLight[k][0] = ax.x * l[k][0] + au.x * l[k][1] + af.x * l[k][2];
+        g_questLight[k][1] = ax.y * l[k][0] + au.y * l[k][1] + af.y * l[k][2];
+        g_questLight[k][2] = ax.z * l[k][0] + au.z * l[k][1] + af.z * l[k][2];
+        g_questLight[k][3] = 0.f;
+    }
+    // Model for a hand, drawn at that hand's grip (or the other one when swapped).
+    for (int hand = 0; hand < 2; hand++) {
+        int pose = g_questSwap ? 1 - hand : hand;
+        for (int j = 0; want[pose] && j < QUEST_J_COUNT; j++) g_questWorld[hand][j] = questJointWorld(hand, pose, j);
+    }
+    return true;
+}
+
+// Draws every part of the tracked controllers for one eye.
+static void questDrawParts(const Mat4 *eye, float alpha) {
+    static const int glowInput[QUEST_J_COUNT] = {-1, QI_STICK_CLICK, QI_PRIMARY, QI_SECONDARY, QI_SYSTEM, QI_TRIGGER, QI_SQUEEZE};
+    for (int k = 0; k < QUEST_DRAW_COUNT; k++) {
+        const QuestDraw *d = &g_questDraws[k];
+        int pose = g_questSwap ? 1 - d->hand : d->hand;
+        if (!g_questWant[pose] || !d->count) continue;
+        QuestConstants c;
+        const Mat4 *W = &g_questWorld[d->hand][d->joint];
+        for (int r = 0; r < 4; r++)
+            for (int col = 0; col < 4; col++)
+                c.mvp.m[r][col] = W->m[r][0] * eye->m[0][col] + W->m[r][1] * eye->m[1][col] + W->m[r][2] * eye->m[2][col] + W->m[r][3] * eye->m[3][col];
+        c.toLight = *W;
+        memcpy(c.light1, g_questLight[0], sizeof c.light1);
+        memcpy(c.light2, g_questLight[1], sizeof c.light2);
+        // Pressed controls warm toward the same amber as the cabinet's buttons.
+        float glow = d->glows && glowInput[d->joint] >= 0 ? g_questShown[pose][glowInput[d->joint]] : 0.f;
+        c.color[0] = d->r + glow * (1.00f - d->r);
+        c.color[1] = d->g + glow * (0.48f - d->g);
+        c.color[2] = d->b + glow * (0.04f - d->b);
+        c.color[3] = alpha;
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        if (FAILED(ID3D11DeviceContext_Map(g_context, (ID3D11Resource *)g_questCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+        memcpy(mapped.pData, &c, sizeof c);
+        ID3D11DeviceContext_Unmap(g_context, (ID3D11Resource *)g_questCb, 0);
+        ID3D11DeviceContext_Draw(g_context, d->count, d->start);
+    }
+}
+
 void cabinetXrUpdateViews(XrSpace space, XrTime displayTime, uint32_t viewCount,
                           const XrView *views, bool viewsValid) {
     g_viewSpace = space;
@@ -1037,6 +1373,10 @@ static void releaseSessionResources(void) {
     safeRelease(&g_rs);
     safeRelease(&g_cb);
     safeRelease(&g_vb);
+    safeRelease(&g_questVb);
+    safeRelease(&g_questCb);
+    safeRelease(&g_questLayout);
+    safeRelease(&g_questVs);
     safeRelease(&g_layout);
     safeRelease(&g_psTex);
     safeRelease(&g_psColor);
@@ -1313,6 +1653,32 @@ static bool initD3D11Resources(ID3D11Device *device, uint32_t width, uint32_t he
     vbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(ID3D11Device_CreateBuffer(g_device, &vbd, NULL, &g_vb)))
         return false;
+    // Optional: without these the cabinet still draws and the controllers do not.
+    {
+        D3D11_BUFFER_DESC qvd = {0}, qcd = {0};
+        qvd.ByteWidth = (UINT)sizeof g_questVerts;
+        qvd.Usage = D3D11_USAGE_IMMUTABLE;
+        qvd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA qinit = {g_questVerts, 0, 0};
+        qcd.ByteWidth = (UINT)sizeof(QuestConstants);
+        qcd.Usage = D3D11_USAGE_DYNAMIC;
+        qcd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        qcd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        D3D11_INPUT_ELEMENT_DESC qel[2] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        };
+        if (FAILED(ID3D11Device_CreateVertexShader(g_device, g_quest_vs, sizeof g_quest_vs, NULL, &g_questVs)) ||
+            FAILED(ID3D11Device_CreateInputLayout(g_device, qel, 2, g_quest_vs, sizeof g_quest_vs, &g_questLayout)) ||
+            FAILED(ID3D11Device_CreateBuffer(g_device, &qcd, NULL, &g_questCb)) ||
+            FAILED(ID3D11Device_CreateBuffer(g_device, &qvd, &qinit, &g_questVb))) {
+            safeRelease(&g_questVb);
+            safeRelease(&g_questCb);
+            safeRelease(&g_questLayout);
+            safeRelease(&g_questVs);
+            cabLog("Quest controller models: could not create their drawing resources, so they are not drawn.");
+        }
+    }
 
     D3D11_BUFFER_DESC cbd = {0};
     cbd.ByteWidth = sizeof(Mat4);
@@ -1901,11 +2267,8 @@ static void rebuildGeometryCache(void) {
             }
         }
 
-        // 2. Subtle left & right sensor lock LED pips at raw captured grip poses.
-        if (g_anchor.fromControllers) {
-            pushBoxWorld(&mb, g_anchor.left,  g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.14f, 0.88f, 0.62f, 0.95f);
-            pushBoxWorld(&mb, g_anchor.right, g_anchor.axisX, g_anchor.axisU, g_anchor.axisF, 0.0045f, 0.0045f, 0.0045f, 0.98f, 0.50f, 0.24f, 0.95f);
-        }
+        // The marker cubes at the captured grip poses are drawn only in the see-through
+        // fit check below. In the solid model they sat inside the dock pockets as stray cubes.
     } else {
         // See-through passthrough fit-check wireframe outlines (preserved from v1.13.x).
         const float edge = 0.0022f;
@@ -2098,6 +2461,16 @@ static bool renderEyeImage(uint32_t imageIndex) {
         }
     }
 
+    // Quest controller models: fixed vertices, moved per part by the vertex shader.
+    float questAlpha = g_questOpacity > 0.f ? g_questOpacity : (float)g_settings.opacity;
+    if (g_questOpacity <= 0.f && questAlpha < 0.98f) questAlpha = fminf(1.0f, questAlpha + 0.18f);
+    if (g_questOpacity <= 0.f && g_seeThrough) questAlpha = 0.40f;
+    if (questAlpha < 0.15f) questAlpha = 0.15f;
+    if (questAlpha > 1.0f) questAlpha = 1.0f;
+    questLoadFit(false);
+    questAdjustKeys();
+    bool questDraw = questUpdate();
+
     D3D11_VIEWPORT vp = {0.f, 0.f, (float)g_eyeWidth, (float)g_eyeHeight, 0.f, 1.f};
     UINT stride = (UINT)sizeof(OverlayVertex), offset = 0;
     float blendFactor[4] = {0.f, 0.f, 0.f, 0.f};
@@ -2142,6 +2515,24 @@ static bool renderEyeImage(uint32_t imageIndex) {
                 ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssWrite, 0);
                 ID3D11DeviceContext_Draw(g_context, g_cachedOpaque, 0);
             }
+        }
+        if (questDraw) {
+            UINT questStride = (UINT)sizeof(QuestMeshVert);
+            ID3D11DeviceContext_IASetInputLayout(g_context, g_questLayout);
+            ID3D11DeviceContext_IASetVertexBuffers(g_context, 0, 1, &g_questVb, &questStride, &offset);
+            ID3D11DeviceContext_VSSetShader(g_context, g_questVs, NULL, 0);
+            ID3D11DeviceContext_VSSetConstantBuffers(g_context, 0, 1, &g_questCb);
+            ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssWrite, 0);
+            if (questAlpha < 0.98f && g_blendDepthOnly) {
+                ID3D11DeviceContext_OMSetBlendState(g_context, g_blendDepthOnly, blendFactor, 0xFFFFFFFFu);
+                questDrawParts(&mvp, questAlpha);
+                ID3D11DeviceContext_OMSetBlendState(g_context, g_blend, blendFactor, 0xFFFFFFFFu);
+            }
+            questDrawParts(&mvp, questAlpha);
+            ID3D11DeviceContext_IASetInputLayout(g_context, g_layout);
+            ID3D11DeviceContext_IASetVertexBuffers(g_context, 0, 1, &g_vb, &stride, &offset);
+            ID3D11DeviceContext_VSSetShader(g_context, g_vs, NULL, 0);
+            ID3D11DeviceContext_VSSetConstantBuffers(g_context, 0, 1, &g_cb);
         }
         if (g_cachedTrans) {
             ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssNoWrite, 0);

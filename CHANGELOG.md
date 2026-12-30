@@ -4,6 +4,48 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.14.0
+
+For everyone.
+
+**One height for every table.** Tables used to land at different heights on the same cabinet. VPX puts the front of the playfield a set distance below the docked controllers, and each table's author chooses that distance. DockAlign now reads it from the table and evens it out, so every table lands as if its author had left VPX's usual value. There is nothing to turn on.
+
+**Raise player** now means the same thing on every table. Set it once, on any table, and the rest follow.
+
+**Automatic position saving.** **Auto-save position** has a new choice, **Automatic**, and a new setup starts on it. Your first adjustment sets the position for every table. Each adjustment after that is saved only for the table you are playing. So you align your first table, adjust it until it feels right and quit, and every table you open after that lands in the same place. If your first adjustment was off, click **Recalibrate** beside Auto-save position and adjust again. Updating keeps the mode you already use.
+
+**What moves after updating.** A table with no saved position whose author changed that distance lands at a new height, level with the others. Tables with a saved position stay exactly where you saved them, and so do tables whose authors left VPX's usual value. If you set **Raise player** on a table that moved, set it once more.
+
+Optional: if you saved table positions mainly to fix their heights, **Reset all table positions** lets the shared height take over, and it backs them up first. There is no need to. Most tables then land within a couple of centimetres of where you had them and a few miss by more, so expect to set **Raise player** once afterwards. The [guide](docs/guide.md#one-height-for-every-table) has more.
+
+To keep the old behaviour, put `off` in `settings\standard-height.txt`.
+
+A new installation starts **Table away** at -30 cm and **Raise player** at -2 cm, where they were -32 cm and 0 cm. Updating keeps the values you saved.
+
+This release also carries the 1.13.16 and 1.13.17 changes below, which were not published on their own: Quest 3 controllers on the X-Arcade model and the extra ball key for VPX 10.9.0 RC2 and newer.
+
+`DockAlign.exe` and the OpenXR layer changed. The plugin is unchanged since 1.13.11.
+
+## 1.13.17
+
+For the X-Arcade model in the VPX 10.9 games list.
+
+**Quest 3 controllers on the model.** With the X-Arcade model showing, a Quest 3 controller is drawn at each real controller, so you can see where they are and watch them dock. The A, B, X, Y and menu buttons, the thumbsticks, the triggers and the grips move with the real ones and turn amber while pressed. The Meta button is drawn but does not move: the headset keeps that button to itself. A controller that is asleep or not tracked is not drawn. There is nothing to turn on.
+
+The models are fitted to Quest 3 controllers through Virtual Desktop. If they sit off on your setup, hold Ctrl+Alt with the games list showing and use the keys listed in the [guide](docs/guide.md#quest-3-controllers-on-the-model). To switch the models off, put `0` in `settings\quest-controllers.txt`.
+
+**No more marker cubes.** The solid X-Arcade model no longer draws the two small cubes in the controller holders.
+
+Only the OpenXR layer changed. `DockAlign.exe` is rebuilt for the version number and the plugin is unchanged since 1.13.11.
+
+## 1.13.16
+
+For VPX 10.9.0 RC2 and newer.
+
+**Extra ball key.** VPX 10.9.0 RC2 renamed the Extra Ball action to Extra Ball / Buy-In and moved its keyboard key from B to 2. B is VPinMAME's add ball debug key again. When you give a cabinet button that action and VPX has no mapping for it yet, DockAlign keeps VPX's keyboard key beside your button. It now keeps 2, where it kept B. A mapping you already saved is not changed.
+
+Nothing else changed for VPX 10.9.0 RC2, RC3 and RC4. Only `DockAlign.exe` changed. The OpenXR layer is the 1.13.15 file and the plugin is unchanged since 1.13.11.
+
 ## 1.13.15
 
 For X-Arcade owners on VPX 10.9.

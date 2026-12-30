@@ -35,6 +35,57 @@ done:
     return ok;
 }
 
+// Height of the glass above the playfield at the lockbar end, as VPX loads it.
+// VPX sets the playfield this far below the aligned controllers (times scale),
+// so tables whose authors chose different values land at different heights.
+// Stops before the script. Files older than 10.8 have a level glass.
+static bool nativeGlassBottom(const wchar_t *path, double *metres) {
+    IStorage *root=NULL,*game=NULL;
+    IStream *stream=NULL;
+    bool ok=false;
+    float top=210.f,bottom=210.f;
+    bool haveBottom=false;
+    int version=0;
+    ULONG got=0;
+    HRESULT init=CoInitializeEx(NULL,COINIT_MULTITHREADED);
+    if(FAILED(init) && init!=RPC_E_CHANGED_MODE)return false;
+    if(FAILED(StgOpenStorage(path,NULL,STGM_READ|STGM_SHARE_DENY_WRITE,NULL,0,&root)))goto done;
+    if(FAILED(root->lpVtbl->OpenStorage(root,L"GameStg",NULL,STGM_READ|STGM_SHARE_EXCLUSIVE,NULL,0,&game)))goto done;
+    if(FAILED(game->lpVtbl->OpenStream(game,L"Version",NULL,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&stream)))goto done;
+    if(FAILED(stream->lpVtbl->Read(stream,&version,4,&got)) || got!=4)goto done;
+    stream->lpVtbl->Release(stream);stream=NULL;
+    if(FAILED(game->lpVtbl->OpenStream(game,L"GameData",NULL,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&stream)))goto done;
+    for(int i=0;i<100000;i++){
+        unsigned char h[8];
+        int size;
+        if(FAILED(stream->lpVtbl->Read(stream,h,8,&got)) || got!=8)goto done;
+        memcpy(&size,h,4);
+        if(size<4)goto done;
+        if(!memcmp(h+4,"CODE",4) || !memcmp(h+4,"ENDB",4))break;
+        bool isTop=!memcmp(h+4,"GLAS",4),isBottom=!memcmp(h+4,"GLAB",4);
+        if((isTop || isBottom) && size==8){
+            float v;
+            if(FAILED(stream->lpVtbl->Read(stream,&v,4,&got)) || got!=4)goto done;
+            if(isTop)top=v;else{bottom=v;haveBottom=true;}
+            continue;
+        }
+        LARGE_INTEGER skip;
+        skip.QuadPart=size-4;
+        if(FAILED(stream->lpVtbl->Seek(stream,skip,STREAM_SEEK_CUR,NULL)))goto done;
+    }
+    if(version<1080 || !haveBottom)bottom=top;
+    double cm=bottom*(2.54*1.0625/50.);
+    if(!(cm>0 && cm<=100))goto done;
+    *metres=cm/100.;
+    ok=true;
+done:
+    if(stream)stream->lpVtbl->Release(stream);
+    if(game)game->lpVtbl->Release(game);
+    if(root)root->lpVtbl->Release(root);
+    if(SUCCEEDED(init))CoUninitialize();
+    return ok;
+}
+
 static bool readMultiplier(const wchar_t *file,double *scale) {
     wchar_t value[96],*end;
     DWORD n=GetPrivateProfileStringW(L"PlayerVR",L"ControllerLockbarScale",L"",value,96,file);

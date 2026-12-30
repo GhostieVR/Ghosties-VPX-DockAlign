@@ -18,6 +18,8 @@ sealed partial class DockAlign {
         [DataMember(IsRequired=true)] public decimal Scale;
         [DataMember(IsRequired=true)] public bool AutoSave;
         [DataMember(EmitDefaultValue=false)] public bool TableSave;
+        // Automatic. Written together with TableSave, which is what older versions restore.
+        [DataMember(EmitDefaultValue=false)] public bool AutoFirst;
         [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> Tables;
         [DataMember(IsRequired=true)] public string[] Sounds;
         [DataMember(IsRequired=true)] public Dictionary<string,string> Inputs;
@@ -67,7 +69,7 @@ sealed partial class DockAlign {
     static CabinetBackup Snapshot(string directPath){
         var b=new CabinetBackup{
             Position=SavedOrDefaultPosition(),
-            Scale=ScalePercent(Data),AutoSave=AutoMode()==2,TableSave=AutoMode()==1,Tables=new Dictionary<string,string>(),
+            Scale=ScalePercent(Data),AutoSave=AutoMode()==2,TableSave=AutoMode()==1 || AutoMode()==3,AutoFirst=AutoMode()==3,Tables=new Dictionary<string,string>(),
             Sounds=ReadCues(SoundSettings).Select(i=>CueKeys[i]).ToArray(),
             Filters=FilterValues(),CabinetMode=GenericMode?"generic":"xr",
             Inputs=ControlValues(InitialSettings(PrivateIni)),
@@ -176,7 +178,9 @@ sealed partial class DockAlign {
             pending[Profile]=Utf8.GetBytes(String.Join(" ",b.Position.Select((v,i)=>(v/DisplayCentimetresPerMetre(i)).ToString(Inv))));
             pending[Path.Combine(Data,"scale-percent.txt")]=Utf8.GetBytes(b.Scale.ToString(Inv));
             pending[SoundSettings]=Utf8.GetBytes(String.Join(" ",b.Sounds));
-            pending[AutoPath]=(b.AutoSave || b.TableSave)?Utf8.GetBytes(AutoText(b.TableSave?1:2)):null;
+            pending[AutoPath]=(b.AutoSave || b.TableSave)?Utf8.GetBytes(AutoText(b.AutoFirst && b.TableSave?3:b.TableSave?1:2)):null;
+            // The restored cabinet position is the calibration.
+            if(b.AutoFirst && b.TableSave)pending[CalibratedPath]=Utf8.GetBytes("1\r\n");
             if(tables && b.Tables!=null)foreach(var item in b.Tables)
                 pending[Path.Combine(Data,item.Key)]=Utf8.GetBytes(item.Value);
             // A previous table's pending offsets belong to the old calibration.
@@ -297,7 +301,7 @@ sealed partial class DockAlign {
                 StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,323),
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
                 var summary=new Label{Bounds=new Rectangle(20,20,460,82),Text=
-                    "Restore "+b.Scale+"% scale, cabinet offsets, sounds and auto-save ("+Modes[b.TableSave?1:b.AutoSave?2:0]+")? DockAlign backs up the current settings first. Import clears pending position changes and replaces unsaved edits."};
+                    "Restore "+b.Scale+"% scale, cabinet offsets, sounds and auto-save ("+Modes[b.AutoFirst && b.TableSave?3:b.TableSave?1:b.AutoSave?2:0]+")? DockAlign backs up the current settings first. Import clears pending position changes and replaces unsaved edits."};
                 var include=new CheckBox{Bounds=new Rectangle(20,109,460,29),Text="Include controller mappings, nudge and plunger settings"};
                 var detail=new Label{Bounds=new Rectangle(20,141,460,65),ForeColor=Muted,Text=
                     "Matching input entries for all devices will be replaced in "+(direct?"DockAlign and direct VPX launches.":"DockAlign.")+" For another cabinet, leave this unchecked unless device IDs match."};

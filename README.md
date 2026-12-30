@@ -17,6 +17,7 @@ Put both VR controllers in their holders and tap one button. DockAlign moves the
 - **Automatic.** A small VPX plugin does the work, so DockAlign does not need to be running while you play.
 - **Per table.** Adjust a table in VR and the position can be saved when you close it. [Table profiles](docs/guide.md#table-profiles)
 - **Fits your cabinet.** Set scale, distance and height once as cabinet defaults. [Fine-tune the fit](docs/guide.md#fine-tune-the-fit)
+- **One height for every table.** Table authors each choose their own playfield height. DockAlign evens that out, so every table lands at the same height on your cabinet. [One height for every table](docs/guide.md#one-height-for-every-table)
 
 ### A life-size cabinet in the VPX 10.9 games list
 
@@ -25,6 +26,7 @@ On the X-Arcade Arcade2TV-XR, the VR games list shows a model of the cabinet und
 ![The Arcade2TV-XR model in the VR games list, with a label on each button](docs/images/vr-cabinet.png)
 
 - **Buttons light up and sink as you press them**, the joysticks tilt, and the plunger knob follows your hand.
+- **Your Quest 3 controllers are there too.** Each one is drawn where it really is, with buttons, thumbstick, trigger and grip that move and light as you press them.
 - **Fits your passthrough.** Turn the model's opacity down to see more of the real cabinet, and add the pedestal stand if you want it.
 - **L2** switches the labels between games list actions and your in-game bindings. The labels follow your own VPX mappings.
 - **R7** jumps to a random table.

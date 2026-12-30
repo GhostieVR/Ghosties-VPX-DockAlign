@@ -1,3 +1,119 @@
+1.14.0, December 29, 2026
+
+Packaging. Built in DockAlign-1.14.0-rc from the 1.13.17 sources.
+layer\DockAlign.dll and DockAlign.exe are rebuilt; the exe reports
+1.14.0.0. plugin\DockAlignPlugin.dll and plugin.cfg are byte for byte
+the 1.13.11 files. On the release build: Build-Test -TestOnly,
+Test-Preferences, Test-Update, Test-Tables (both players),
+Test-Compatibility, Test-Return, the eleven Test-Auto configurations
+and the new Test-Standard (on a default-glass table and on a 21.59 cm
+table, including the two Automatic cases) pass. Test-Scale and MotionTest were not rerun: nothing they
+cover changed.
+
+One height for every table (align.c standardHeight, NativeScale.h
+nativeGlassBottom, Capture.cs TableGlass and Commit, Tables.cs
+StandardRaise). VPX places the playfield one glass bottom height below
+the aligned controllers, and that height is the table author's (5 to
+38 cm across the author's library). On each alignment the layer reads
+it from the table file (GameData GLAB; GLAS for files older than 10.8
+or without GLAB, as VPX does) and adds scale x (glass - 210 units) to
+the delivered height, so a table lands as if it had VPX's default
+glass. A table with its own position is not touched. height-lock.txt
+gains StandardHeight=<metres>, and the first Current-table-only save
+adds it so the table does not jump afterwards. settings\
+standard-height.txt holding off restores the old behaviour; a number
+from 0 to 40 replaces the 11.3 cm default. Across 130 of the author's
+saved heights the glass height explained the differences (R2 0.88).
+The glass term is confirmed in older VPX source, by that fit and by
+play; it was not read from the 10.9 source. With OverrideLockbarWidth
+off or a ControllerCabWidthOffset the layer still uses DockAlign's
+scale percent as the table scale. Played in a headset by the author on
+about 21 tables in an earlier form of this code that took the distance
+from the file (9.4 cm); the default form in this release differs only
+in where the number comes from and was not itself played.
+
+Automatic position saving (Capture.cs AutoLocal, Commit, SetMode and
+Recalibrate, Setup.cs PositionSaveStep, Status.cs AutoFirst). A fourth
+Auto-save mode, written to auto-save.txt as "<time> auto". The first
+adjustment saved in this mode goes to cabinet defaults and creates
+settings\auto-calibrated.txt; every later one is saved for the table.
+Choosing Automatic after Current table only or Cabinet defaults counts
+as calibrated, and from Off it does not. Recalibrate deletes the marker.
+The setup wizard preselects Automatic on a new setup; closing the
+wizard still saves nothing. Versions before 1.14.0 read the new mode
+as Off, and a settings export also carries TableSave so they restore
+Current table only. The layer and plugin only test that auto-save.txt
+exists and were not changed for this. A new installation's
+defaults are Table away -30 cm (was -32) and Raise player -2 cm
+(was 0); saved values are untouched. Covered by Test-Tables (wizard,
+dropdown, Recalibrate) and Test-Standard (first save to cabinet
+defaults, later save to the table). Not played in a headset.
+
+1.13.17, December 29, 2026
+
+Quest 3 controller models (cabinet_xr.c, align.c, quest.hlsl,
+quest_mesh.h). In the VPX 10.9 games list, with the X-Arcade model
+showing, the layer locates VPX's own grip spaces and draws a controller
+model at each valid pose. It reads VPX's own actions for trigger,
+squeeze, thumbstick, A/B/X/Y and menu, adds none, and changes nothing
+VPX asks for or receives. The Meta button cannot be read and stays
+still. settings\quest-controllers.txt holding 0 switches the models
+off; settings\quest-fit.txt moves them against the grip pose and is
+written by the Ctrl+Alt keys.
+
+The mesh. The body is a scan of a right Quest 3 controller by
+paul_delta, free to use. A rigged model made from it (separate
+faceplate, buttons, stick, trigger and grip, both hands) is converted
+by a tool outside this package into quest_mesh.h: about 111000
+triangles for the pair, each hand in its own OpenXR grip frame as
+Virtual Desktop reports it, with the fit the author tuned in the
+headset built in. The handle and faceplate of the last model version
+match the version the author fitted to 0.000 mm (median). Other
+runtimes and other controllers were not tried.
+
+Drawing. The mesh sits in a fixed vertex buffer with its own vertex
+shader (quest.hlsl, compiled to quest_shaders.h with fxc), one draw per
+part with that part's matrix. If the resources cannot be made the
+models are skipped and the cabinet draws as before. The stock mock
+runtime gives grips no orientation, so Test-Auto draws no controllers
+and its cabinet images are unchanged; a scratch mock with orientations
+showed both controllers in the holders, and with every control forced
+on, amber caps and leaning sticks (that run was on an earlier mesh).
+Frame time with the models was not measured.
+
+Marker cubes. The solid X-Arcade model drew a 4.5 mm cube at each
+captured grip pose (green left, orange right). They are now drawn only
+by the see-through fit check.
+
+1.13.16, December 29, 2026
+
+Packaging. Built in DockAlign-1.13.16-rc from the 1.13.15 sources.
+DockAlign.exe is rebuilt and reports 1.13.16.0. layer\DockAlign.dll is
+byte for byte the 1.13.15 file, and plugin\DockAlignPlugin.dll and
+plugin.cfg are byte for byte the 1.13.11 files. On the release build:
+Build-Test -TestOnly, Test-Preferences, Test-Update and
+Test-Compatibility (10.9.0 RC4 folder) pass. The other suites were not
+rerun: nothing they cover changed. Not played in a headset.
+
+Extra ball default key (Purple.cs). When a cabinet button is added to
+an action with no Mapping line, the save writes VPX's default keyboard
+key beside it so the key keeps working. VPX 10.9.0 RC2 (commit of
+10.9.0.7468, InputManager.cpp and VPMKeys.vbs) made the ExtraBall
+action "Extra Ball / Buy-In" with default key 2, SDL scancode 31, and
+returned B to VPinMAME's fixed keyAddBall. The table said 5 (B); it now
+says 31. 10.9.0 RC1 and the betas default to B and get 2 from a save as
+well; no per-build switch was added. An existing Mapping.ExtraBall line
+is not rewritten. ControlsTest checks that a first save of the action
+starts with Key;31.
+
+VPX 10.9.0 RC4, build 7482 (v10.9.0-7482-60138bc76). The source was
+compared with RC1 (7447): VRDevice and MsgPlugin.h are unchanged and
+VPXPlugin.h gains one texture format at the end of an enum. LayoutTest
+reads all 35 items from the RC4 PDB. The Player members and
+LiveUI.m_frontendUI moved, the rest are at the RC1 offsets. The 1-based
+input numbering of RC2 changes only the names VPX shows, not the ids in
+the ini. RC4 was not run with DockAlign.
+
 1.13.15, December 28, 2026
 
 Packaging. Built in DockAlign-1.13.15-rc from the 1.13.14 sources.

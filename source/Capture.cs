@@ -20,7 +20,7 @@ sealed partial class DockAlign {
             .Select((s,i)=>Num(s)*DisplayCentimetresPerMetre(i)).ToArray();
     }
     static decimal[] SavedOrDefaultPosition(){
-        return File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-32,0};
+        return File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-30,-2};
     }
     static string Summary(decimal[] from,decimal[] to){
         return String.Join("\n",Enumerable.Range(1,3).Where(i=>from[i]!=to[i])
@@ -55,6 +55,48 @@ sealed partial class DockAlign {
             if(width<=0)throw new InvalidDataException("Invalid playfield width.");
             return width*2.54m*1.0625m/50m+2.25m*2.54m;
         }finally{
+            if(stream!=null)Marshal.ReleaseComObject(stream);
+            if(game!=null)Marshal.ReleaseComObject(game);
+            if(root!=null)Marshal.ReleaseComObject(root);
+        }
+    }
+    // Glass height above the playfield at the lockbar end, in cm, as VPX loads it.
+    // Must agree with nativeGlassBottom in NativeScale.h.
+    static bool TableGlass(string file,out decimal cm){
+        cm=0;
+        Storage root=null,game=null;System.Runtime.InteropServices.ComTypes.IStream stream=null;
+        try{
+            StgOpenStorage(file,IntPtr.Zero,32,IntPtr.Zero,0,out root);
+            root.OpenStorage("GameStg",IntPtr.Zero,16,IntPtr.Zero,0,out game);
+            game.OpenStream("Version",IntPtr.Zero,16,0,out stream);
+            byte[] header=new byte[8],value=new byte[4];
+            stream.Read(header,4,IntPtr.Zero);
+            int version=BitConverter.ToInt32(header,0);
+            Marshal.ReleaseComObject(stream);stream=null;
+            game.OpenStream("GameData",IntPtr.Zero,16,0,out stream);
+            float top=210,bottom=210;
+            bool haveBottom=false;
+            for(int i=0;i<100000;i++){
+                Array.Clear(header,0,8);
+                stream.Read(header,8,IntPtr.Zero);
+                int size=BitConverter.ToInt32(header,0);
+                string tag=System.Text.Encoding.ASCII.GetString(header,4,4);
+                if(size<4)return false;
+                if(tag=="CODE" || tag=="ENDB")break;
+                if((tag=="GLAS" || tag=="GLAB") && size==8){
+                    Array.Clear(value,0,4);
+                    stream.Read(value,4,IntPtr.Zero);
+                    if(tag=="GLAS")top=BitConverter.ToSingle(value,0);
+                    else{bottom=BitConverter.ToSingle(value,0);haveBottom=true;}
+                    continue;
+                }
+                stream.Seek(size-4,1,IntPtr.Zero);
+            }
+            if(version<1080 || !haveBottom)bottom=top;
+            cm=(decimal)bottom*2.54m*1.0625m/50m;
+            return cm>0 && cm<=100;
+        }catch(Exception){cm=0;return false;}
+        finally{
             if(stream!=null)Marshal.ReleaseComObject(stream);
             if(game!=null)Marshal.ReleaseComObject(game);
             if(root!=null)Marshal.ReleaseComObject(root);
@@ -133,6 +175,11 @@ sealed partial class DockAlign {
             // v2 captures used the saved cabinet width. v3 records the exact scale at alignment, even if the user changes it later.
             decimal scale=CapturedScale>0?CapturedScale:Start[0]*setting("ControllerLockbarScale",1)/TableWidth(Table);
             return Y+setting("ControllerCabYOffset",0)+5*Math.Max(.1m,Math.Min(2m,scale));
+        }
+        // Raise player (cm) the layer added for this table from standard-height.txt.
+        // Zero for a table with its own position and for locks from older layers.
+        public decimal StandardRaise{
+            get{return roomSettings==null?0m:Round(-100m*Setting("StandardHeight",0));}
         }
         public bool UsesRoom(string global){
             if(newer)return true;
@@ -237,7 +284,7 @@ sealed partial class DockAlign {
             if(automatic && (!h.Complete || !h.AutoAllowed()))return;
             h.Validate();
             if(h.Start.SequenceEqual(h.Next))return;
-            if(automatic)local=AutoMode()==1;
+            if(automatic)local=AutoLocal();
             if(local && (!TablePath(h.Table) || !File.Exists(h.Table)))
                 throw new IOException("Table-only save skipped. The running table could not be identified. Cabinet defaults are unchanged.");
             string target=local?TableFile(h.Table,".position"):Profile;
@@ -249,6 +296,9 @@ sealed partial class DockAlign {
             string own=local?null:PositionFile(h.Table);
             if(own==Profile)own=null;
             for(int i=1;i<4;i++)values[i]+=h.Next[i]-h.Start[i];
+            // A table given its height by the standard had no position of its own.
+            // Its first table-only save must hold that height too, or it would be lost.
+            if(local && !File.Exists(target))values[3]+=h.StandardRaise;
             if(values.Skip(1).Any(n=>Math.Abs(n)>100))
                 throw new InvalidOperationException("The shared position would leave the 100 cm range. Save this adjustment for the current table only.");
             string tmp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -273,6 +323,8 @@ sealed partial class DockAlign {
                 string note=own!=null?" and "+Path.GetFileName(h.Table):"";
                 Write(Receipt,(automatic?"Automatically saved":"Saved")+" for "+destination+note+"\n"+Summary(previous,values));
                 Write(h.Backup+".receipt",File.ReadAllText(Receipt));
+                // In Automatic the first save to cabinet defaults is the calibration.
+                if(!local && AutoMode()==3 && !File.Exists(CalibratedPath))Write(CalibratedPath,"1\r\n");
             }finally{
                 if(File.Exists(tmp))File.Delete(tmp);
                 if(ownTmp!=null && File.Exists(ownTmp))File.Delete(ownTmp);
@@ -324,14 +376,22 @@ sealed partial class DockAlign {
     readonly ComboBox keepScope=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
     long offeredToken;
     int offeredMode=-1;
-    static readonly string[] Modes={"Off","Current table only","Cabinet defaults"};
+    // Automatic: the first adjustment sets cabinet defaults for every table, and each one
+    // after it is saved for the table being played. auto-calibrated.txt marks the switch.
+    static readonly string[] Modes={"Off","Current table only","Cabinet defaults","Automatic"};
+    static string CalibratedPath {get{return Path.Combine(Data,"auto-calibrated.txt");}}
+    static bool AutoLocal(){
+        int mode=AutoMode();
+        return mode==1 || (mode==3 && File.Exists(CalibratedPath));
+    }
     static int AutoMode(out long enabled){
         enabled=0;
         if(!File.Exists(AutoPath))return 0;
         var parts=File.ReadAllText(AutoPath).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
         if(parts.Length<1 || !long.TryParse(parts[0],out enabled))return 0;
         if(parts.Length==1)return 2; // Existing enabled profiles saved globally.
-        return parts.Length==2 && parts[1]=="table"?1:0;
+        // Older versions read anything but "table" here as Off.
+        return parts.Length!=2?0:parts[1]=="table"?1:parts[1]=="auto"?3:0;
     }
     static int AutoMode(){long stamp;return AutoMode(out stamp);}
     // Off deletes auto-save.txt, so a chosen Off needs its own record. An alignment log means
@@ -339,9 +399,9 @@ sealed partial class DockAlign {
     static string AutoChosenPath {get{return Path.Combine(Data,"auto-save-chosen.txt");}}
     static bool AutoUnset(){return !File.Exists(AutoPath) && !File.Exists(AutoChosenPath) && !File.Exists(Log);}
     static string AutoText(int mode){
-        return DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)+(mode==1?" table":"");
+        return DateTime.UtcNow.ToFileTimeUtc().ToString(Inv)+(mode==1?" table":mode==3?" auto":"");
     }
-    static bool PreferLocal(Alignment h){return AutoMode()==1 || (AutoMode()==0 && PositionFile(h.Table)!=Profile);}
+    static bool PreferLocal(Alignment h){return AutoLocal() || (AutoMode()==0 && PositionFile(h.Table)!=Profile);}
     readonly Timer waitForExit=new Timer{Interval=900};
     Alignment offered;
     decimal[] displayed;
@@ -365,6 +425,13 @@ sealed partial class DockAlign {
     }
     void SetMode(int mode){
         using(Guard()){
+            if(mode==3){
+                // Coming from a saving mode the cabinet is already set up. Otherwise the
+                // next adjustment is the calibration.
+                int before=AutoMode();
+                if(before==1 || before==2)Write(CalibratedPath,"1\r\n");
+                else if(before!=3)File.Delete(CalibratedPath);
+            }
             if(mode!=0)Write(AutoPath,AutoText(mode));
             else if(File.Exists(AutoPath))File.Delete(AutoPath);
             Write(AutoChosenPath,"1\r\n");
@@ -376,12 +443,19 @@ sealed partial class DockAlign {
         const string autoSaveHelp="Choose a mode before aligning. Make your final adjustments in VPX after the last DockAlign lock.\n\n"+
             "Off lets you review and save the changes yourself.\n"+
             "Current table only saves a position for the table you are playing.\n"+
-            "Cabinet defaults updates the shared position. Saved table positions still take priority.\n\n"+
+            "Cabinet defaults updates the shared position. Saved table positions still take priority.\n"+
+            "Automatic uses your first adjustment for every table, then saves each later one for the table you are playing.\n\n"+
             "VPX 10.9 standalone saves when you quit the table.\n"+
             "Other supported builds save when you exit VPX.";
         var autoSaveLabel=new Label{AccessibleDescription=autoSaveHelp};
-        Add(autoSaveLabel,"Auto-save position",24,459,273,26);
-        autoSave.SetBounds(302,455,262,30);
+        Add(autoSaveLabel,"Auto-save position",24,459,178,26);
+        autoSave.SetBounds(207,455,174,30);
+        // Automatic only: forget the first adjustment so the next one sets every table again.
+        const string recalibrateHelp="Start over if your first adjustment was off. Your next adjustment then sets the position for every table again.\nTables with their own saved position keep it.";
+        Add(recalibrate,"Recalibrate...",390,453,174,34);
+        recalibrate.Name="Recalibrate";recalibrate.AccessibleDescription=recalibrateHelp;
+        tips.SetToolTip(recalibrate,recalibrateHelp);
+        recalibrate.Click+=(s,e)=>Try(Recalibrate);
         autoSave.AccessibleName="Auto-save position";
         autoSave.AccessibleDescription=autoSaveHelp;
         autoSave.Items.AddRange(Modes);autoSave.SelectedIndex=AutoMode();Controls.Add(autoSave);
@@ -389,7 +463,8 @@ sealed partial class DockAlign {
         tips.SetToolTip(autoSave,autoSaveHelp);
         autoSave.SelectionChangeCommitted+=(s,e)=>{
             Try(()=>{SetMode(autoSave.SelectedIndex);
-                Say(new[]{"Review changes here after closing the table. Other builds require exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority."}[autoSave.SelectedIndex]);});
+                Say(new[]{"Review changes here after closing the table. Other builds require exiting VPX.","After your next alignment, changes save only for the table running in VPX.","Changes update cabinet defaults. Existing table overrides still take priority.",
+                    File.Exists(CalibratedPath)?"After your next alignment, changes save only for the table running in VPX.":"Your next adjustment sets the position for every table. After that, changes save only for the table you are playing."}[autoSave.SelectedIndex]);});
             autoSave.SelectedIndex=AutoMode();
             ReviewPosition();
         };
@@ -411,9 +486,29 @@ sealed partial class DockAlign {
         waitForExit.Start();
         Disposed+=(s,e)=>waitForExit.Dispose();
     }
+    readonly Button recalibrate=new Button();
+    void Recalibrate(){
+        using(var confirm=SetupDialog("Recalibrate","Set the position for every table again.",262)){
+            PlaceSetup(confirm,new Label(),
+                "Your next adjustment will set the position for every table, the way your first one did. Align a table, adjust it until it feels right and quit the table.",
+                22,91,496,48);
+            PlaceSetup(confirm,new Label{ForeColor=Muted},
+                "Tables with their own saved position keep it. To include them, use Reset all table positions.",
+                22,146,496,44);
+            var cancel=PlaceSetup(confirm,new Button{DialogResult=DialogResult.Cancel},"Cancel",260,206,106,36);
+            var go=PlaceSetup(confirm,new Button{DialogResult=DialogResult.OK},"Recalibrate",378,206,140,36);
+            Style(confirm,go);
+            confirm.CancelButton=cancel;confirm.AcceptButton=go;
+            if(confirm.ShowDialog(this)!=DialogResult.OK)return;
+        }
+        using(Guard())File.Delete(CalibratedPath);
+        ReviewPosition();
+        Say("Your next adjustment sets the position for every table.");
+    }
     bool waiting;
     void ReviewPosition(){
         waiting=false;offered=null;keepPosition.Visible=keepScope.Visible=false;
+        recalibrate.Visible=AutoMode()==3 && File.Exists(CalibratedPath);
         positionNote.Width=keepPosition.Right-positionNote.Left;
         string guide="Align once and adjust X, Y or Z. Close the table without recentering. Standalone 10.9 can save between games. Otherwise exit VPX.";
         try{
@@ -428,7 +523,7 @@ sealed partial class DockAlign {
             if(h.Running && h.FinalRoom()==null){
                 waiting=true;
                 positionNote.Text=Path.GetFileName(h.Table)+"   /   "+(PositionFile(h.Table)==Profile?"Cabinet position":"Table position")+"\n"+
-                    (h.AutoAllowed()?"Auto-save   /   "+Modes[AutoMode()]:"Review here before starting another game.")+
+                    (h.AutoAllowed()?"Auto-save   /   "+(AutoMode()!=3?Modes[AutoMode()]:AutoLocal()?"Automatic, this table":"Automatic, sets every table"):"Review here before starting another game.")+
                     "\nAdjust without aligning again. Close the table or exit VPX.";
                 return;
             }

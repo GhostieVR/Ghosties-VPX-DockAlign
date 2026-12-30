@@ -50,7 +50,7 @@ sealed partial class DockAlign {
                                       { "Start", 30 },
                                       { "Credit1", 34 },
                                       { "Credit2", 33 }, { "Credit4", 35 },
-                                      { "ExtraBall", 5 }, { "Lockbar", 226 }, { "Pause", 19 },
+                                      { "ExtraBall", 31 }, { "Lockbar", 226 }, { "Pause", 19 },
                                       { "PerfOverlay", 68 }, { "ToggleStereo", 67 },
                                       { "LeftNudge", 29 }, { "RightNudge", 56 }, { "CenterNudge", 44 },
                                       { "Tilt", 23 }, { "SlamTilt", 74 }, { "Reset", 60 },

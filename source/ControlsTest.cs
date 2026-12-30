@@ -365,14 +365,14 @@ class ControlsTest {
         Check(soft("",true).StartsWith("error: Save a plunger axis"),"plunger filter needs a saved plunger");
         using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
             var defaults=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
-            var startingPosition=new decimal[]{65,0,-32,0};
+            var startingPosition=new decimal[]{65,0,-30,-2};
             Check(defaults.Select(f=>f.Value).SequenceEqual(startingPosition),"fresh cabinet defaults");
             var snapshot=app.GetMethod("Snapshot",Static).Invoke(null,new object[]{null});
             Check(((decimal[])snapshot.GetType().GetField("Position").GetValue(snapshot)).SequenceEqual(startingPosition),
                 "first-run settings export uses the same cabinet defaults");
             app.GetMethod("SaveProfile",Private).Invoke(home,null);
             var initial=File.ReadAllText((string)app.GetField("Profile",Static).GetValue(null)).Trim().Split(' ');
-            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.32m,0}),"fresh native offsets");
+            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.30m,.02m}),"fresh native offsets");
             Check(home.Text=="Ghostie's DockAlign","branded main window");
             Render(home,Path.Combine(dir,"home.png"));
             CheckBanner(home);
@@ -854,6 +854,8 @@ class ControlsTest {
         edit.Invoke(setup,new object[]{5,new[]{"ExtraBall"}});
         Call("SaveButtons");Call("Connect");
         Check(grid.Items[5].SubItems[1].Text=="Extra ball" && grid.Items[5].SubItems[2].Text=="Button 4","extra position learned and retained");
+        // VPX 10.9.0 RC2 moved this action's default key from B (5) to 2 (31).
+        Check(Read(File.ReadAllText(ini),"Mapping.ExtraBall").StartsWith("Key;31 | "),"extra ball keeps the VPX default key 2");
         // Simulate an unidentified position to exercise the fallback learning shortcut.
         var spare=grid.Items[6].Tag;
         spare.GetType().GetField("Shared").SetValue(spare,"");

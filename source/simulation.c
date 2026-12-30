@@ -795,6 +795,8 @@ int main(int argc, char **argv) {
     }
     assert(getenv("TEST_NATIVE_M"));
     double native=strtod(getenv("TEST_NATIVE_M"),NULL);
+    // standard-height.txt raises every delivery for a table with no position of its own.
+    double standard=getenv("TEST_STANDARD")?strtod(getenv("TEST_STANDARD"),NULL):0;
     for (int j = 0; j < 72; j++) {
         double angle = j * 3.141592653589793 / 36, x = cos(angle), z = sin(angle), span = .24 + j * .012;
         for (int k = 0; k <= 30; k++) {
@@ -808,7 +810,7 @@ int main(int argc, char **argv) {
             double d = (h - .5) * native + .03;
             assert(fabs(output[h].x - (1 + x * d + .05 * z)) < .0001);
             assert(fabs(output[h].z - (-2 + z * d - .05 * x)) < .00001);
-            assert(fabs(output[h].y - .88) < .00001);
+            assert(fabs(output[h].y - .88 - standard) < .00001);
         }
         input->p[0].x += 1;
         for (int k = 0; k < 10; k++)
@@ -873,7 +875,7 @@ int main(int argc, char **argv) {
     OK(button(sess,&bi,&bo));assert(!bo.currentState);
     input->p[0].y=input->p[1].y=1.05f;
     for(int k=0;k<40;k++)frame(0);
-    assert(frame(1) && fabs(output[0].y-1.03f)<.00001);
+    assert(frame(1) && fabs(output[0].y-1.03f-standard)<.00001);
     checkPulse();
     puts("PASS asleep at request, pickup blocked, interrupted loss disarmed, fresh dock request accepted.");
     // Ordinary skipped queries still recover when tracking never dropped.
@@ -885,7 +887,7 @@ int main(int argc, char **argv) {
     for(int k=0;k<40;k++)frame(0);
     OK(button(sess,&bi,&bo));assert(bo.currentState && bo.changedSinceLastSync);
     OK(button(sess,&bi,&bo));assert(!bo.currentState);
-    assert(frame(1) && fabs(output[0].y-1.03f)<.00001);
+    assert(frame(1) && fabs(output[0].y-1.03f-standard)<.00001);
     checkPulse();
     puts("PASS immediate stable lock, drift suppression, held cabinet retry, interrupted toggle recovery.");
     puts("PASS tracking dropout, motion reset, invalid and coincident grips, timeout, recovery "
@@ -901,7 +903,7 @@ int main(int argc, char **argv) {
     input->p[0].y=input->p[1].y=1.f;
     for(int k=0;k<40;k++)frame(0);
     assert(frame(1));
-    assert(fabs(output[1].x - output[0].x - native) < .00001 && fabs(output[0].y - 1.02) < .00001);
+    assert(fabs(output[1].x - output[0].x - native) < .00001 && fabs(output[0].y - 1.02 - standard) < .00001);
     checkPulse();
     puts("PASS live profile reload and legacy width ignored and height adjustment retained.");
     if(getenv("TEST_BACK_TO_BACK")){
@@ -1377,7 +1379,8 @@ int main(int argc, char **argv) {
         // A migrated 6935 profile retains stale legacy keys. The delivered
         // height is 102 cm. Room Z starts at 102 - 87 - 1 + 3 = 17 cm.
         fprintf(ini,"[PlayerVR]\nOrientation = 17\nTableX = 0\nTableY = 0\nTableZ = 0\n"
-            "RoomYaw = 0\nRoomOffsetX = -32\nRoomOffsetY = %s\nRoomOffsetZ = 14\n",getenv("TEST_FINAL_Y"));
+            "RoomYaw = 0\nRoomOffsetX = -32\nRoomOffsetY = %s\nRoomOffsetZ = %.6f\n",getenv("TEST_FINAL_Y"),
+            14+100*(getenv("TEST_STANDARD")?strtod(getenv("TEST_STANDARD"),NULL):0));
         fclose(ini);
     }
     return 0;

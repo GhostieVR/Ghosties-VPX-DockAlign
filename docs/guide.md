@@ -117,7 +117,13 @@ This page asks how easily the game should tilt. It offers three levels on VPX 10
 
 ### Step 5: position saving
 
-This page asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults, so a correction you make on one table carries to every table without its own position. A new setup starts on Current table only. Tables do not all sit at the same height, and with one shared position each table you adjust moves the others. Use All tables for a change that applies to every table, such as moving your chair, then switch back. Next saves your choice. Reopening the wizard keeps your existing selection, including Off.
+This page asks whether to save position adjustments automatically. A new setup starts on **Automatic**, and most people can click Next.
+
+With **Automatic**, your first adjustment sets the position for every table. Align your first table, adjust it until it feels right and quit the table. Every table you open after that lands in the same place. If one table still sits wrong, adjust it: from then on an adjustment is saved only for the table you are playing.
+
+If your first adjustment was off, open DockAlign and click **Recalibrate** beside Auto-save position. Your next adjustment then sets every table again.
+
+The other choices: **Current table only** saves a separate position for each table you adjust. **All tables** updates the cabinet defaults every time, for a change that applies everywhere, such as moving your chair. **Off** keeps manual review. Next saves your choice. Reopening the wizard keeps your existing selection, including Off.
 
 ![Position saving choices](images/wizard-position.png)
 
@@ -221,6 +227,24 @@ The controller model sits half an inch (1.27 cm) closer to you than its original
 
 The preview uses a separate stereo layer. Check physical fit, readability, menu overlap and frame rate in your headset before relying on it.
 
+### Quest 3 controllers on the model
+
+From 1.13.17, with the X-Arcade model showing, a Quest 3 controller is drawn at each real controller. You can see where they are and watch them dock. The A, B, X, Y and menu buttons, the thumbsticks, the triggers and the grips move with the real ones and turn amber while pressed. The Meta button is drawn but does not move, because the headset keeps that button to itself. A controller that is asleep or not tracked is not drawn.
+
+The models are fitted to Quest 3 controllers through Virtual Desktop. If they sit off on your setup, hold **Ctrl+Alt** with the games list showing and tap a key. Each tap is 1 degree or 1 mm.
+
+| Keys | Moves the models |
+| --- | --- |
+| `[` and `]` | turn |
+| `;` and `'` | tip |
+| `,` and `.` | roll |
+| `9` and `0` | left and right |
+| `7` and `8` | down and up |
+| `-` and `=` | along the handle |
+| Backspace | clear the adjustment |
+
+The adjustment is saved in `settings\quest-fit.txt` and applies to both controllers, mirrored. To switch the models off, put `0` in `settings\quest-controllers.txt` and reopen the games list.
+
 ### How closely the model fits
 
 The X-Arcade model follows measurements of a real Arcade2TV-XR: a 24 inch wide top with a 225 mm deep shelf and a sloped deck 215 mm long at the center and button rows 40 mm apart. In passthrough recordings the bank buttons land within about 5 mm of the real ones. From 1.13.11 the model is generated from a 3D CAD model of the cabinet, which adds the purple side trim, the speaker rings, the rear jack plate, two-piece buttons and ball-top joysticks at their real height.
@@ -301,7 +325,7 @@ Choose **Cabinet defaults** or **Current table only**, then click **Keep positio
 
 ![Example showing changes to Table right, Table away and Raise player](images/position.png)
 
-**Auto-save position** is off on a fresh installation. Choose a save destination before aligning to skip the review. A windowless helper saves at table close on VPX 10.9 standalone sessions and on VPX exit otherwise. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
+**Auto-save position** is set by the setup wizard, which starts a new setup on **Automatic**. Until a mode is chosen it is off. Choose a save destination before aligning to skip the review. A windowless helper saves at table close on VPX 10.9 standalone sessions and on VPX exit otherwise. DockAlign's main window can stay closed. The helper skips automatic saving if it cannot calculate all three directions.
 
 DockAlign accounts for the table's starting position. The raw VPX offsets can differ from the numbers shown here. Your chosen percentage stays fixed. Leave rotation and scale alone while adjusting. For manual entry while playing, choose **Enter VPX offsets** and copy only the axes you changed.
 
@@ -312,14 +336,14 @@ To undo a change, restore the previous measurements in **Table profile** or use 
 
 ## Fine-tune the fit
 
-Cabinet defaults apply wherever a table has no position override. The defaults fit my setup. Start with a familiar table, then check a few others before settling on your measurements. Table authors sometimes model cabinets and playfields at slightly different heights.
+Cabinet defaults apply wherever a table has no position override. The defaults fit my setup. Start with a familiar table, then check a few others before settling on your measurements.
 
 | Setting | Default | What increasing it does |
 | --- | ---: | --- |
 | Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
-| Table away | −32 cm | Moves the table farther from you |
-| Raise player | 0 cm | Makes you feel taller by lowering the table |
+| Table away | −30 cm | Moves the table farther from you |
+| Raise player | −2 cm | Makes you feel taller by lowering the table |
 
 At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
 
@@ -329,6 +353,20 @@ With a direct VPX launch, the previous VPX size may appear until you align. **Sa
 
 If the virtual buttons are 4 cm too far away, subtract 4 from **Table away**. If the playfield feels too high, increase **Raise player**. Choose **Save cabinet defaults**, return to the table, and tap alignment again. You can make these adjustments while a table is running. For a table with its own saved position, use **Table profile** to edit that position.
 
+### One height for every table
+
+VPX puts the front of the playfield a set distance below the docked controllers, and each table's author chooses that distance. Left alone, tables land at different heights on the same cabinet. From 1.14.0 DockAlign reads the distance from the table and evens it out, so every table lands as if its author had left VPX's usual value. There is nothing to turn on.
+
+- **Raise player** means the same thing on every table. Set it once, on any table, and the rest follow.
+- With **Auto-save position → Automatic**, your first adjustment sets it for all of them. **Cabinet defaults** does that for every adjustment.
+- **Current table only** still saves an exception for one table. A table with a saved position stays exactly where you saved it.
+
+After updating from an older version, a table with no saved position whose author changed that distance lands at a new height, level with the others. If you set **Raise player** on a table that moved, set it once more.
+
+Optional: if you saved table positions mainly to fix their heights, you can let the shared height take over with **Reset all table positions**. It backs them up first. Your saved positions were set by hand and still work as before, so there is no need to. After a reset most tables land within a couple of centimetres of where you had them and a few miss by more. Expect to set **Raise player** once, then save a position for any table that still sits wrong.
+
+To keep the old behaviour, put `off` in `settings\standard-height.txt`. Each alignment records what it did in `settings\alignment.log`.
+
 ## Table profiles
 
 Set up your cabinet once. If Corvette needs a different height or a softer plunger, save just those changes for Corvette.
@@ -337,9 +375,12 @@ Set up your cabinet once. If Corvette needs a different height or a softer plung
 
 Choose **Auto-save position** before aligning.
 
+- **Automatic** is the choice for a new setup. Your first adjustment sets the position for every table. Each adjustment after that is saved only for the table running in VPX.
 - **Off** lets you review the change before opening another table. Choose a destination and click **Keep position** if you want it.
 - **Current table only** saves right, away and player height for the table running in VPX. Other tables keep their positions.
 - **Cabinet defaults** updates the shared position by the amount you moved. Tables with saved positions keep their own values. If the table you adjusted has its own position, it moves by the same amount.
+
+**Recalibrate** appears beside Auto-save position once Automatic has taken your first adjustment. Click it if that adjustment was off, or after you move your chair or cabinet. Your next adjustment then sets the position for every table again. Tables with their own saved position keep it; **Reset all table positions** includes them. To go back to a known state by hand, type the numbers you want under Cabinet defaults and click **Save cabinet defaults**.
 
 Upgrading keeps your previous choice. **Cabinet defaults** was named **All tables** in older versions, and the setup wizard lists it as All tables (cabinet defaults). To keep adjustments separate, select **Current table only** before your next alignment.
 

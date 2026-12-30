@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.13.15
+DockAlign 1.14.0
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -173,9 +173,12 @@ Save a position after playing
 
 Choose Auto-save position before aligning.
 
+- Automatic is the choice for a new setup. Your first adjustment sets the position for every table. Each adjustment after that is saved only for the table running in VPX.
 - Off lets you review the change before opening another table. Choose a destination and click Keep position if you want it.
 - Current table only saves right, away and player height for the table running in VPX. Other tables keep their positions.
 - Cabinet defaults updates the shared position by the amount you moved. Tables with saved positions keep their own values. If the table you adjusted has its own position, it moves by the same amount.
+
+Recalibrate appears beside Auto-save position once Automatic has taken your first adjustment. Click it if that adjustment was off, or after you move your chair or cabinet. Your next adjustment then sets the position for every table again. Tables with their own saved position keep it; Reset all table positions includes them. To go back to a known state by hand, type the numbers you want under Cabinet defaults and click Save cabinet defaults.
 
 Upgrading keeps your previous choice. Cabinet defaults was named All tables in older versions, and the setup wizard lists it as All tables (cabinet defaults). To keep adjustments separate, select Current table only before your next alignment.
 
@@ -339,7 +342,13 @@ This page asks how easily the game should tilt. It offers three levels on VPX 10
 
 Step 5: position saving
 
-This page asks whether to save position adjustments automatically. Off keeps manual review. Current table only saves a separate position for each table. All tables updates the cabinet defaults, so a correction you make on one table carries to every table without its own position. A new setup starts on Current table only. Tables do not all sit at the same height, and with one shared position each table you adjust moves the others. Use All tables for a change that applies to every table, such as moving your chair, then switch back. Next saves your choice. Reopening the wizard keeps your existing selection, including Off.
+This page asks whether to save position adjustments automatically. A new setup starts on Automatic, and most people can click Next.
+
+With Automatic, your first adjustment sets the position for every table. Align your first table, adjust it until it feels right and quit the table. Every table you open after that lands in the same place. If one table still sits wrong, adjust it: from then on an adjustment is saved only for the table you are playing.
+
+If your first adjustment was off, open DockAlign and click Recalibrate beside Auto-save position. Your next adjustment then sets every table again.
+
+The other choices: Current table only saves a separate position for each table you adjust. All tables updates the cabinet defaults every time, for a change that applies everywhere, such as moving your chair. Off keeps manual review. Next saves your choice. Reopening the wizard keeps your existing selection, including Off.
 
 Finishing and plugin updates
 
@@ -351,7 +360,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.13.15
+Updating to 1.14.0
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -359,6 +368,92 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.14.0
+
+One height for every table.
+
+Tables used to land at different heights on the same cabinet. VPX puts
+the front of the playfield a set distance below the docked controllers,
+and each table's author chooses that distance. DockAlign now reads it
+from the table and evens it out, so every table lands as if its author
+had left VPX's usual value. There is nothing to turn on.
+
+Raise player now means the same thing on every table. Set it once, on
+any table, and the rest follow.
+
+Automatic position saving. Auto-save position has a new choice,
+Automatic, and a new setup starts on it. Your first adjustment sets the
+position for every table. Each adjustment after that is saved only for
+the table you are playing. So: align your first table, adjust it until
+it feels right and quit. Every table you open after that lands in the
+same place. If your first adjustment was off, click Recalibrate beside
+Auto-save position and adjust again. Updating keeps the mode you
+already use. To switch, choose Automatic under Auto-save position.
+
+After updating, a table with no saved position whose author changed
+that distance lands at a new height, level with the others. Tables with
+a saved position stay exactly where you saved them, and so do tables
+whose authors left VPX's usual value. If you set Raise player on a
+table that moved, set it once more.
+
+Optional. If you saved table positions mainly to fix their heights, you
+can let the shared height take over: choose Reset all table positions.
+It backs them up first. Your saved positions were set by hand and still
+work as before, so there is no need to. After a reset most tables land
+within a couple of centimetres of where you had them and a few miss by
+more. Expect to set Raise player once, then save a position for any
+table that still sits wrong.
+
+To keep the old behaviour, put off in settings\standard-height.txt.
+
+A new installation starts Table away at -30 cm and Raise player at
+-2 cm, where they were -32 cm and 0 cm. Updating keeps the values you
+saved.
+
+DockAlign.exe and the OpenXR layer changed. The plugin is unchanged
+since 1.13.11.
+
+New in 1.13.17
+
+For the X-Arcade model in the VPX 10.9 games list.
+
+Quest 3 controllers on the model. With the X-Arcade model showing, a
+Quest 3 controller is drawn at each real controller, so you can see
+where they are and watch them dock. The A, B, X, Y and menu buttons,
+the thumbsticks, the triggers and the grips move with the real ones and
+turn amber while pressed. The Meta button is drawn but does not move:
+the headset keeps that button to itself. A controller that is asleep or
+not tracked is not drawn. There is nothing to turn on.
+
+The models are fitted to Quest 3 controllers through Virtual Desktop.
+If they sit off on your setup, hold Ctrl+Alt with the games list
+showing and tap [ and ] to turn, ; and ' to tip, , and . to roll,
+9 and 0 for left and right, 7 and 8 for down and up, - and = along
+the handle. Backspace clears the adjustment. It is saved in
+settings\quest-fit.txt. To switch the models off, put 0 in
+settings\quest-controllers.txt.
+
+The solid X-Arcade model no longer draws the two small marker cubes in
+the controller holders.
+
+Only the OpenXR layer changed. DockAlign.exe is rebuilt for the version
+number, and the plugin is unchanged since 1.13.11.
+
+New in 1.13.16
+
+For VPX 10.9.0 RC2 and newer.
+
+Extra ball key. VPX 10.9.0 RC2 renamed the Extra Ball action to Extra
+Ball / Buy-In and moved its keyboard key from B to 2. B is VPinMAME's
+add ball debug key again. When you give a cabinet button that action
+and VPX has no mapping for it yet, DockAlign keeps VPX's keyboard key
+beside your button. It now keeps 2, where it kept B. A mapping you
+already saved is not changed.
+
+Nothing else changed for VPX 10.9.0 RC2, RC3 and RC4. Only
+DockAlign.exe changed. The OpenXR layer is the 1.13.15 file and the
+plugin is unchanged since 1.13.11.
 
 New in 1.13.15
 
@@ -611,8 +706,8 @@ is on. Controls and nudge gives access to the map, button assignments and
 sensor settings. Save cabinet defaults stores your scale percentage and offsets.
 
 New installations start with 100% scale, Table right at 0 cm,
-Table away at -32 cm and Raise player at 0 cm. This brings the table
-32 cm closer and leaves its height as aligned. Adjust
+Table away at -30 cm and Raise player at -2 cm. This brings the table
+30 cm closer and raises it 2 cm. Adjust
 these values for your cabinet. Existing saved measurements take priority.
 
 Automatic alignment for normal VPX launches
@@ -909,7 +1004,8 @@ Save a position after playing
    new values and choose Keep position. Ignore the offer for a temporary
    adjustment. Choose Cabinet defaults or Current table only before saving.
 
-Auto-save position starts off on a fresh installation. Choose the
+The setup wizard sets Auto-save position and starts a new setup on
+Automatic. Until a mode is chosen it is off. Choose the
 destination before aligning. The helper saves at table close on VPX 10.9
 standalone sessions or on VPX exit otherwise. It saves only when all three directions are available. Width and rotation stay unchanged.
 
@@ -950,6 +1046,9 @@ Table overrides take priority over cabinet defaults. Each alignment uses the cur
 height and direction, plus your saved offsets. VPX still determines the
 geometry of individual tables and resets its TableZ adjustment during
 controller alignment. Use Raise player for a repeatable height correction.
+From 1.14.0 DockAlign evens out the height each table's author chose
+for the playfield under the controllers, so one Raise player fits every
+table that has no saved position of its own.
 Re-align after starting a new table or resetting your headset's room origin.
 
 Using an Arcade2TV-XR button in purple mode

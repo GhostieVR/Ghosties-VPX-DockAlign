@@ -40,6 +40,12 @@ typedef struct {
     bool showStand;
 } CabinetSettings;
 
+// primary is A (right) or X (left), secondary is B or Y. menu exists on the left only.
+typedef struct {
+    float trigger, squeeze, stickX, stickY;
+    bool stickClick, primary, secondary, menu;
+} CabinetHandInput;
+
 #define MAX_LAYERS_OUT 16
 typedef struct {
     XrCompositionLayerProjectionView views[2];
@@ -60,6 +66,8 @@ static inline void cabinetXrOnDestroySession(XrSession session) { (void)session;
 static inline void cabinetXrOnDestroyInstance(XrInstance instance) { (void)instance; }
 static inline void cabinetXrUpdateViews(XrSpace space, XrTime displayTime, uint32_t viewCount, const XrView *views, bool viewsValid) { (void)space; (void)displayTime; (void)viewCount; (void)views; (void)viewsValid; }
 static inline void cabinetXrSetAnchor(const CabinetAnchor *anchor) { (void)anchor; }
+static inline void cabinetXrSetControllers(XrSpace space, const XrPosef *left, const XrPosef *right) { (void)space; (void)left; (void)right; }
+static inline void cabinetXrSetControllerInputs(const CabinetHandInput *left, const CabinetHandInput *right) { (void)left; (void)right; }
 static inline void cabinetXrClearAnchor(void) {}
 static inline bool cabinetXrHasAnchor(void) { return false; }
 static inline const CabinetAnchor *cabinetXrGetAnchor(void) { return NULL; }
@@ -83,6 +91,11 @@ void cabinetXrOnDestroyInstance(XrInstance instance);
 void cabinetXrUpdateViews(XrSpace space, XrTime displayTime, uint32_t viewCount,
                           const XrView *views, bool viewsValid);
 void cabinetXrSetAnchor(const CabinetAnchor *anchor);
+// Grip poses of the Quest controllers in the view space of the same frame, or
+// NULL for one that has no valid pose. Drawn as models in the games list.
+void cabinetXrSetControllers(XrSpace space, const XrPosef *left, const XrPosef *right);
+// What each Quest controller's controls are doing, for the moving parts of its model.
+void cabinetXrSetControllerInputs(const CabinetHandInput *left, const CabinetHandInput *right);
 void cabinetXrClearAnchor(void);
 bool cabinetXrHasAnchor(void);
 const CabinetAnchor *cabinetXrGetAnchor(void);
