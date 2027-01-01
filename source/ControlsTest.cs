@@ -363,16 +363,201 @@ class ControlsTest {
         Check(soft(withInput(fresh,"Mapping.Test",id+";515;x;-0.300000"),true).StartsWith("error: A button on the other axis"),
             "plunger filter refuses a button that triggers below 45%");
         Check(soft("",true).StartsWith("error: Save a plunger axis"),"plunger filter needs a saved plunger");
+        // The same cabinet on X-Arcade's dedicated VPX firmware: one DirectInput device with its own
+        // button numbers and plunger axis. The purple-mode profile must stay exactly as it was.
+        {
+            string vpxId="SDLJoy_03004637be320000a020000000000000_1";
+            Func<string,object[],object> run=(method,values)=>app.GetMethod(method,Static).Invoke(null,values);
+            Func<object,string,object> field=(o,f)=>o.GetType().GetField(f).GetValue(o);
+            object xr=app.GetField("XR",Static).GetValue(null);
+            Check((bool)run("XrVpxDevice",new object[]{vpxId}) && !(bool)run("XrVpxDevice",new object[]{id}) &&
+                !(bool)run("XrVpxDevice",new object[]{null}),"VPX firmware device recognised by its USB ids");
+            Check(run("Identify",new object[]{"03004637be320000a0200000"})==xr && run("Identify",new object[]{"0300ffffbe320000a0200000"})==xr &&
+                run("Identify",new object[]{"0300fa675e0400008e020000"})==xr && run("Identify",new object[]{"0300fa665e0400008e020000"})==xr &&
+                run("Identify",new object[]{"03004637be320000a1200000"})==null,"both firmwares identify as the Arcade2TV-XR, whatever the name checksum");
+            var purple=((Array)run("PurpleLayout",new object[]{true})).Cast<object>().ToArray();
+            var same=((Array)run("LayoutOf",new object[]{xr,id,true})).Cast<object>().ToArray();
+            Check(purple.Select(r=>field(r,"Id")+"="+field(r,"Signal")+"@"+field(r,"Shared")).SequenceEqual(
+                same.Select(r=>field(r,"Id")+"="+field(r,"Signal")+"@"+field(r,"Shared"))) && (int)run("PullAxisOf",new object[]{xr,id})==4,
+                "purple-mode layout and plunger axis unchanged");
+            var vpxRows=(Array)run("LayoutOf",new object[]{xr,vpxId,true});
+            var vpx=vpxRows.Cast<object>().ToArray();
+            var vpxSignals=vpx.Select(r=>(string)field(r,"Signal")).ToArray();
+            Check(vpx.Length==purple.Length+2 && vpx.Take(purple.Length).Select(r=>field(r,"Id")).SequenceEqual(purple.Select(r=>field(r,"Id"))) &&
+                (string)field(vpx[purple.Length],"Signal")=="516;x;-0.500000" && (string)field(vpx[purple.Length+1],"Signal")=="516;o;0.500000" &&
+                ((string[])run("XrVpxActions",new object[]{0,vpx[purple.Length]})).SequenceEqual(new[]{"UIUp","UIPrev"}) && ((string[])run("XrVpxAltActions",new object[]{0,vpx[purple.Length]})).SequenceEqual(new[]{"VolumeUp"}) &&
+                ((string[])run("XrVpxActions",new object[]{1,vpx[purple.Length]})).SequenceEqual(new[]{"UIUp"}) &&
+                vpxSignals.All(s=>s!="") && vpxSignals.Distinct().Count()==vpxSignals.Length && vpx.All(r=>(string)field(r,"Shared")==""),
+                "VPX firmware keeps the positions and gives each its own input");
+            Func<string,object> at=rowId=>vpx.Single(r=>(string)field(r,"Id")==rowId);
+            Check((string)field(at("lf"),"Signal")=="6" && (string)field(at("rf"),"Signal")=="16" && (string)field(at("l31"),"Signal")=="4" &&
+                (string)field(at("r32"),"Signal")=="19" && (string)field(at("coin"),"Signal")=="7" && (string)field(at("start"),"Signal")=="17" &&
+                (int)run("PullAxisOf",new object[]{xr,vpxId})==5,"VPX firmware button numbers and plunger axis");
+            Check(((string[])run("XrVpxActions",new object[]{0,at("l11")})).SequenceEqual(new[]{"LeftMagna","UIUp"}) &&
+                ((string[])run("XrVpxActions",new object[]{0,at("r21")})).SequenceEqual(new[]{"ExitGame"}) &&
+                ((string[])run("XrVpxActions",new object[]{0,at("r13")})).Length==0 && ((string[])run("XrVpxActions",new object[]{0,at("r23")})).Length==0 &&
+                ((string[])run("XrVpxActions",new object[]{0,at("l23")})).Length==0 && (bool)run("XrVpxIsAlt",new object[]{0,at("l23")}) && !(bool)run("XrVpxIsAlt",new object[]{1,at("l23")}) &&
+                ((string[])run("XrVpxAltActions",new object[]{0,at("start")})).SequenceEqual(new[]{"Reset"}) && ((string[])run("XrVpxActions",new object[]{1,at("r13")})).SequenceEqual(new[]{"RightMagna"}) &&
+                ((string[])run("XrVpxActions",new object[]{1,at("l31")})).SequenceEqual(new[]{"LeftMagna"}) &&
+                ((string[])run("XrVpxActions",new object[]{1,at("r21")})).SequenceEqual(new[]{"ExitGame"}) &&
+                ((string[])run("XrVpxActions",new object[]{1,at("l21")})).Length==0,"two layouts: DockAlign's leaves the palm buttons empty and has Alt on L6, VPX's fills them and has Alt on L4");
+            Check(vpx.All(r=>(string)field(r,"Group")=="") && purple.Any(r=>(string)field(r,"Group")!=""),"VPX firmware layout has no linked buttons");
+            using(var list=new ListView())using(var bar=new ProgressBar())
+            using(var map=(Form)Activator.CreateInstance(app.GetNestedType("Cabinet",BindingFlags.NonPublic),
+                BindingFlags.Public|BindingFlags.Instance,null,new object[]{list,xr,bar,vpxRows},null)){
+                Check((bool)field(map,"OwnRodAxis"),"live map knows the VPX firmware");
+                Render(map,Path.Combine(dir,"map-vpx-firmware.png"));
+            }
+            string vpxFresh=(string)run("MapCabinet",new object[]{"",vpxId,vpxRows,new string[0],false,vpxId,5,false,"Arcade2TV-XR",null});
+            Check(Read(vpxFresh,"Mapping.LeftMagna").EndsWith(vpxId+";2") && Read(vpxFresh,"Mapping.Plunger0.Position").Contains(";517;P;") &&
+                Read(vpxFresh,"Device."+vpxId+".NoAutoLayout")=="1" && Read(vpxFresh,"Mapping.ExitGame").EndsWith(vpxId+";10") &&
+                Read(vpxFresh,"Mapping.Reset").EndsWith(vpxId+";8 & "+vpxId+";17") && Read(vpxFresh,"Mapping.VolumeUp").EndsWith(vpxId+";8 & "+vpxId+";516;x;-0.500000") &&
+                Read(vpxFresh,"Mapping.UIUp").Contains(vpxId+";516;x;-0.500000") && !Read(vpxFresh,"Mapping.RightMagna").Contains(vpxId+";15"),
+                "VPX firmware saves DockAlign's layout and stops VPX offering its own");
+            string taken=vpxFresh;
+            foreach(var pair in new[]{new[]{"Mapping.Reset",vpxId+";0 & "+vpxId+";9 | Key;60"},new[]{"Mapping.UIUp","Key;224 | "+vpxId+";516;x;-0.900000"},
+                new[]{"Mapping.Tilt",vpxId+";8"},new[]{"Mapping.Custom1",id+";3 | "+id+";0 & "+id+";1"}})
+                taken=(string)run("Put",new object[]{taken,"Input",pair[0],pair[1]});
+            Check((bool)run("PadChords",new object[]{taken,vpxId}) && !(bool)run("PadChords",new object[]{vpxFresh,id}),"VPX's own layout is detected by its chords");
+            string cleared2=(string)run("ClearPadActions",new object[]{taken,vpxId});
+            Check(Read(cleared2,"Mapping.Reset")=="Key;60" && Read(cleared2,"Mapping.UIUp")=="Key;224" && Read(cleared2,"Mapping.Tilt")=="" &&
+                Read(cleared2,"Mapping.Custom1")==id+";3 | "+id+";0 & "+id+";1" && Read(cleared2,"Mapping.LeftMagna")=="Key;224" &&
+                Read(cleared2,"Mapping.Plunger0.Position")==Read(taken,"Mapping.Plunger0.Position") && !(bool)run("PadChords",new object[]{cleared2,vpxId}),
+                "replacing VPX's layout clears the cabinet's actions and chords, and nothing else: "+Read(cleared2,"Mapping.LeftMagna"));
+            string again2=(string)run("MapCabinet",new object[]{cleared2,vpxId,vpxRows,new string[0],false,vpxId,5,false,"Arcade2TV-XR",null});
+            Check(Read(again2,"Mapping.LeftMagna")=="Key;224 | "+vpxId+";2" && Read(again2,"Mapping.Tilt")=="","DockAlign's layout is written back after the clear");
+            Check(Read(soft(vpxFresh,true),"Mapping.Plunger0.Velocity")==vpxId+";514;V;0.000000;20.000000;0.450000",
+                "plunger filter uses the free Axis 3 beside the VPX firmware's own plunger axis: "+soft(vpxFresh,true).Substring(0,Math.Min(120,soft(vpxFresh,true).Length)));
+            // Alt layer: one button is Alt; held with another it fires that one's Alt actions.
+            {
+                Action<object,string,object> set=(o,f,v)=>o.GetType().GetField(f).SetValue(o,v);
+                Func<Array> freshRows=()=>(Array)run("LayoutOf",new object[]{xr,vpxId,true});
+                Func<Array,string,object> rowOf=(rs,rowId)=>rs.Cast<object>().Single(r=>(string)field(r,"Id")==rowId);
+                Func<string,Array,string> save=(iniText,rs)=>{
+                    try{return (string)run("MapCabinet",new object[]{iniText,vpxId,rs,new string[0],false,vpxId,5,false,"Arcade2TV-XR",null});}
+                    catch(TargetInvocationException e){return "error: "+e.InnerException.Message;}
+                };
+                var altRows=freshRows();
+                set(rowOf(altRows,"l23"),"Alt",true);
+                set(rowOf(altRows,"l23"),"Actions",new string[0]);
+                set(rowOf(altRows,"start"),"AltActions",new[]{"Reset"});
+                set(rowOf(altRows,"stickU"),"AltActions",new[]{"VRFront"});
+                string withAlt=save("",altRows);
+                Check(Read(withAlt,"Mapping.Reset").EndsWith(vpxId+";8 & "+vpxId+";17") && Read(withAlt,"Mapping.VRFront")==vpxId+";8 & "+vpxId+";516;x;-0.500000" &&
+                    Read(withAlt,"Mapping.Start").EndsWith(vpxId+";17") && !Read(withAlt,"Mapping.Start").Contains("&"),
+                    "Alt actions are saved as Alt-and-button combinations: "+Read(withAlt,"Mapping.Reset"));
+                Check(((string)run("SignalText",new object[]{altRows})).Contains("\r\nalt=l23\r\n") && !((string)run("SignalText",new object[]{run("PurpleLayout",new object[]{false})})).Contains("alt="),
+                    "the Alt button is remembered with the saved inputs");
+                var back=freshRows();set(rowOf(back,"l23"),"Alt",true);
+                run("LoadAlt",new object[]{withAlt,vpxId,back});
+                Check(((string[])field(rowOf(back,"start"),"AltActions")).SequenceEqual(new[]{"Reset"}) && ((string[])field(rowOf(back,"stickU"),"AltActions")).SequenceEqual(new[]{"VRFront"}) &&
+                    ((string[])field(rowOf(back,"coin"),"AltActions")).SequenceEqual(new[]{"Credit2"}) && ((string[])field(rowOf(back,"r13"),"AltActions")).Length==0,"Alt actions load back from the VPX settings");
+                var guess=freshRows();
+                run("LoadAlt",new object[]{withAlt,vpxId,guess});
+                Check((bool)field(rowOf(guess,"l23"),"Alt") && guess.Cast<object>().Count(r=>(bool)field(r,"Alt"))==1 &&
+                    ((string[])field(rowOf(guess,"start"),"AltActions")).SequenceEqual(new[]{"Reset"}),"without a saved Alt button it is the input every combination shares");
+                // The user's own combinations stay: one without the Alt button, one on the keyboard.
+                string own=(string)run("Put",new object[]{withAlt,"Input","Mapping.Custom1",vpxId+";2 & "+vpxId+";3 | Key;1 & Key;2"});
+                set(rowOf(back,"start"),"AltActions",new string[0]);
+                string dropped=save(own,back);
+                Check(!Read(dropped,"Mapping.Reset").Contains("&") && Read(dropped,"Mapping.VRFront")==vpxId+";8 & "+vpxId+";516;x;-0.500000" &&
+                    Read(dropped,"Mapping.Custom1")==vpxId+";2 & "+vpxId+";3 | Key;1 & Key;2","clearing an Alt action removes its combination and no other: "+Read(dropped,"Mapping.Reset")+" / "+Read(dropped,"Mapping.Custom1"));
+                // Moving Alt to another button rewrites the old combinations.
+                set(rowOf(back,"l23"),"Alt",false);set(rowOf(back,"l13"),"Alt",true);set(rowOf(back,"l13"),"Actions",new string[0]);
+                string moved=save(dropped,back);
+                Check(Read(moved,"Mapping.VRFront")==vpxId+";5 & "+vpxId+";516;x;-0.500000","moving the Alt button rewrites its combinations: "+Read(moved,"Mapping.VRFront"));
+                var noAlt=freshRows();set(rowOf(noAlt,"l23"),"Alt",false);
+                Check(save("",noAlt).StartsWith("error: Choose an Alt button"),"Alt actions need an Alt button: "+save("",noAlt).Substring(0,Math.Min(60,save("",noAlt).Length)));
+                // VPX's own layout, Alt layer included.
+                var vpxOwn=freshRows();
+                foreach(object r in vpxOwn){
+                    set(r,"Actions",run("XrVpxActions",new object[]{1,r}));set(r,"AltActions",run("XrVpxAltActions",new object[]{1,r}));set(r,"Alt",run("XrVpxIsAlt",new object[]{1,r}));
+                }
+                string vpxSaved=save("",vpxOwn);
+                Check(Read(vpxSaved,"Mapping.Reset").EndsWith(vpxId+";0 & "+vpxId+";9") && Read(vpxSaved,"Mapping.ShowRules").EndsWith(vpxId+";0 & "+vpxId+";19") &&
+                    Read(vpxSaved,"Mapping.Pause").EndsWith(vpxId+";2") && Read(vpxSaved,"Mapping.VRRight")==vpxId+";0 & "+vpxId+";515;x;-0.500000" &&
+                    Read(vpxSaved,"Mapping.MouseLeft")==vpxId+";7" && Read(vpxSaved,"Mapping.Service1").EndsWith(vpxId+";0 & "+vpxId+";18") &&
+                    ((string)run("SignalText",new object[]{vpxOwn})).Contains("alt=l21"),"VPX's own layout with its Alt layer on L4: "+Read(vpxSaved,"Mapping.Reset"));
+                // Restore default actions, back and forth: DockAlign's, VPX's, DockAlign's again. Each save
+                // must leave exactly what that layout gives on a clean profile, with nothing of the other left.
+                Func<int,Array> layoutRows=which=>{
+                    var rs=freshRows();
+                    foreach(object r in rs){
+                        set(r,"Actions",run("XrVpxActions",new object[]{which,r}));set(r,"AltActions",run("XrVpxAltActions",new object[]{which,r}));set(r,"Alt",run("XrVpxIsAlt",new object[]{which,r}));
+                    }
+                    return rs;
+                };
+                Func<string,string> cabinetLines=iniText=>String.Join("\n",iniText.Replace("\r","").Split('\n')
+                    .Where(l=>l.StartsWith("Mapping.") && l.Contains(vpxId)).Select(l=>{
+                        int eq=l.IndexOf('=');
+                        return l.Substring(0,eq).Trim()+"="+String.Join("|",l.Substring(eq+1).Split('|').Select(p=>p.Trim()).Where(p=>p.Contains(vpxId)).OrderBy(p=>p,StringComparer.Ordinal));
+                    }).OrderBy(l=>l,StringComparer.Ordinal));
+                Func<string,int,string> restore=(iniText,which)=>save((string)run("ClearPadActions",new object[]{iniText,vpxId}),layoutRows(which));
+                string dockOnce=restore("",0),toVpx=restore(dockOnce,1),dockAgain=restore(toVpx,0),vpxAgain=restore(dockAgain,1);
+                Check(!dockOnce.StartsWith("error") && cabinetLines(dockOnce).Length>0 && cabinetLines(toVpx)==cabinetLines(vpxSaved) && cabinetLines(toVpx)!=cabinetLines(dockOnce),
+                    "DockAlign's layout then VPX's leaves only VPX's");
+                Check(cabinetLines(dockAgain)==cabinetLines(dockOnce) && cabinetLines(vpxAgain)==cabinetLines(toVpx),
+                    "swapping the default layouts back and forth leaves nothing behind");
+                Check(!cabinetLines(dockAgain).Contains("MouseLeft") && !cabinetLines(dockAgain).Contains(vpxId+";0 & ") && !cabinetLines(toVpx).Contains(vpxId+";8 & "),
+                    "no Alt combination or action of the other layout survives a swap");
+                // Pictures of VPX's layout on the live map and in the editor.
+                using(var list=new ListView())using(var bar=new ProgressBar())
+                using(var map=(Form)Activator.CreateInstance(app.GetNestedType("Cabinet",BindingFlags.NonPublic),
+                    BindingFlags.Public|BindingFlags.Instance,null,new object[]{list,xr,bar,vpxOwn},null)){
+                    string mark=(string)app.GetNestedType("ControlSetup",BindingFlags.NonPublic).GetField("AltMark",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+                    foreach(object r in vpxOwn){
+                        var altActs=(string[])field(r,"AltActions");
+                        string label=(string)r.GetType().GetProperty("Label").GetValue(r,null);
+                        var item=new ListViewItem(new[]{(string)field(r,"Place"),label+(altActs.Length==0?"":mark+(string)run("ShortAction",new object[]{altActs})),(string)field(r,"Signal")});
+                        item.Tag=r;list.Items.Add(item);
+                    }
+                    Render(map,Path.Combine(dir,"map-vpx-alt.png"));
+                }
+                using(var list=new ListView())using(var bar=new ProgressBar()){
+                    var dock=freshRows();
+                    using(var map=(Form)Activator.CreateInstance(app.GetNestedType("Cabinet",BindingFlags.NonPublic),
+                        BindingFlags.Public|BindingFlags.Instance,null,new object[]{list,xr,bar,dock},null)){
+                        string mark=(string)app.GetNestedType("ControlSetup",BindingFlags.NonPublic).GetField("AltMark",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+                        foreach(object r in dock){
+                            var altActs=(string[])field(r,"AltActions");
+                            string label=(string)r.GetType().GetProperty("Label").GetValue(r,null);
+                            var item=new ListViewItem(new[]{(string)field(r,"Place"),label+(altActs.Length==0?"":mark+(string)run("ShortAction",new object[]{altActs})),(string)field(r,"Signal")});
+                            item.Tag=r;list.Items.Add(item);
+                        }
+                        Render(map,Path.Combine(dir,"map-dockalign-layout.png"));
+                    }
+                }
+                using(var editor=(Form)Activator.CreateInstance(app.GetNestedType("ActionEditor",BindingFlags.NonPublic),
+                    BindingFlags.Public|BindingFlags.Instance,null,new object[]{rowOf(vpxOwn,"l32"),true},null)){
+                    var layerBox=(ComboBox)editor.Controls.Find("Layer",true)[0];
+                    Check(((string[])editor.GetType().GetProperty("Result").GetValue(editor,null)).SequenceEqual(new[]{"Start"}) &&
+                        ((string[])editor.GetType().GetProperty("AltResult").GetValue(editor,null)).SequenceEqual(new[]{"Reset"}),"editor opens with both layers");
+                    layerBox.SelectedIndex=1;
+                    Check(((string[])editor.GetType().GetProperty("Result").GetValue(editor,null)).SequenceEqual(new[]{"Start"}) &&
+                        ((string[])editor.GetType().GetProperty("AltResult").GetValue(editor,null)).SequenceEqual(new[]{"Reset"}),"switching layers keeps both");
+                    Render(editor,Path.Combine(dir,"editor-alt.png"));
+                    ((CheckBox)editor.Controls.Find("AltKey",true)[0]).Checked=true;
+                    Check((bool)editor.GetType().GetProperty("IsAlt").GetValue(editor,null) && layerBox.SelectedIndex==0 && !layerBox.Enabled &&
+                        ((string[])editor.GetType().GetProperty("AltResult").GetValue(editor,null)).Length==0,"the Alt button has no Alt actions of its own");
+                }
+                // Purple mode: no Alt button, so combinations on the cabinet are never touched.
+                var purpleRows=(Array)run("PurpleLayout",new object[]{false});
+                string kept=(string)run("MapCabinet",new object[]{(string)run("Put",new object[]{"","Input","Mapping.Custom1",id+";0 & "+id+";1"}),id,purpleRows,new string[0],false,id,4,false,"Arcade2TV-XR",null});
+                Check(Read(kept,"Mapping.Custom1")==id+";0 & "+id+";1","purple mode keeps every combination");
+            }
+            Check(soft(withInput(fresh,"Mapping.Plunger0.Position",id+";517;P;0.000000;1.000000;1.000000"),true).StartsWith("error: The X-Arcade plunger filter needs the plunger on a stick axis"),
+                "purple mode still refuses a trigger axis for the plunger filter");
+        }
         using(var home=(Form)Activator.CreateInstance(app,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null)){
             var defaults=(NumericUpDown[])app.GetField("measures",Private).GetValue(home);
-            var startingPosition=new decimal[]{65,0,-30,-2};
+            var startingPosition=new decimal[]{65,0,-30,-1};
             Check(defaults.Select(f=>f.Value).SequenceEqual(startingPosition),"fresh cabinet defaults");
             var snapshot=app.GetMethod("Snapshot",Static).Invoke(null,new object[]{null});
             Check(((decimal[])snapshot.GetType().GetField("Position").GetValue(snapshot)).SequenceEqual(startingPosition),
                 "first-run settings export uses the same cabinet defaults");
             app.GetMethod("SaveProfile",Private).Invoke(home,null);
             var initial=File.ReadAllText((string)app.GetField("Profile",Static).GetValue(null)).Trim().Split(' ');
-            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.30m,.02m}),"fresh native offsets");
+            Check(initial.Select(v=>decimal.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).SequenceEqual(new decimal[]{.65m,0,-.30m,.01m}),"fresh native offsets");
             Check(home.Text=="Ghostie's DockAlign","branded main window");
             Render(home,Path.Combine(dir,"home.png"));
             CheckBanner(home);

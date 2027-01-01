@@ -20,7 +20,7 @@ sealed partial class DockAlign {
             .Select((s,i)=>Num(s)*DisplayCentimetresPerMetre(i)).ToArray();
     }
     static decimal[] SavedOrDefaultPosition(){
-        return File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-30,-2};
+        return File.Exists(Profile)?Values(Profile):new decimal[]{65,0,-30,-1};
     }
     static string Summary(decimal[] from,decimal[] to){
         return String.Join("\n",Enumerable.Range(1,3).Where(i=>from[i]!=to[i])

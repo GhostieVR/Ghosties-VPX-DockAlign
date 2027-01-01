@@ -224,9 +224,9 @@ sealed partial class DockAlign {
                 Action refreshDevices=null;
                 switch(step){
                     case 0:
-                        PlaceSetup(f,new Label(),"Choose Arcade2TV-XR for the purple-mode button layout. Choose Generic cabinet to assign your own controller buttons.",22,96,496,60);
+                        PlaceSetup(f,new Label(),"Choose Arcade2TV-XR for its button layout, in purple mode or on X-Arcade's VPX firmware. Choose Generic cabinet to assign your own controller buttons.",22,96,496,60);
                         var mode=PlaceSetup(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},"",22,164,496,32);
-                        mode.Items.AddRange(new[]{"Arcade2TV-XR (purple mode)","Generic cabinet (learn inputs)"});
+                        mode.Items.AddRange(new[]{"Arcade2TV-XR","Generic cabinet (learn inputs)"});
                         mode.SelectedIndex=generic?1:0;
                         mode.SelectedIndexChanged+=(s,e)=>generic=mode.SelectedIndex==1;
                         PlaceSetup(f,new Label{ForeColor=Muted},"Click Next to save your choice. You can change it later in Setup wizard.",22,221,496,54);
@@ -240,7 +240,7 @@ sealed partial class DockAlign {
                             var profiles=WizardXrDevices();
                             fresh=profiles.Length==0;
                             PlaceSetup(f,new Label{Name="WizardButtonsIntro"},fresh?
-                                "Connect the X-Arcade in purple mode and click Use default buttons. It saves the standard buttons, plunger and nudge. Use Open controls to change what a button does.":
+                                "Connect the X-Arcade, in purple mode or on its VPX firmware, and click Use default buttons. It saves the standard buttons, plunger and nudge. Use Open controls to change what a button does.":
                                 "Your X-Arcade buttons are saved (last saved "+File.GetLastWriteTime(XR.SignalFile(profiles[0])).ToString("d MMM yyyy",Inv)+"). Use Open controls to check or change them, or continue below.",22,92,496,58);
                             preset=PlaceSetup(f,new CheckBox{Name="WizardGhostieNudge",ForeColor=WizardAccent},
                                 "Apply Ghostie's nudge defaults (recommended for X-Arcade users)",22,215,496,30);
@@ -347,7 +347,7 @@ sealed partial class DockAlign {
                         if(xrSetup && fresh){
                             var quick=PlaceSetup(f,new Button{Name="WizardDefaultButtons"},"Use default buttons",22,155,236,34);
                             primary=quick;
-                            tips.SetToolTip(quick,"Finds the X-Arcade's main port and saves the standard purple-mode buttons, the plunger on its usual axis and the nudge sensor. "+
+                            tips.SetToolTip(quick,"Finds the X-Arcade's main port and saves the standard buttons, the plunger on its usual axis and the nudge sensor. "+
                                 "It is the same as Open controls followed by Save all, with a backup. Close VPX first.\n"+
                                 "If VPX applied its own Xbox 360 layout to the cabinet, that is removed.");
                             quick.Click+=(s,e)=>Try(()=>{

@@ -27,7 +27,7 @@
 - Windows x64 and a working PC VR setup that can already play a VPX table through OpenXR.
 - **Visual Pinball X 10.8.1 BGFX x64** (builds **5436** and **6935**) with matching scripts, or **VPX 10.9.0** (beta builds **7267** and **7328**, or RC **7447**) as described under [VPX setup](#vpx-setup).
 - Two tracked VR controllers and fixed holders on the cabinet. Alignment works on any cabinet that holds the two controllers in a repeatable position.
-- For the included control layout, the original **X-Arcade Arcade2TV-XR**, connected by USB in **purple Pinball/Solo mode**. The physical plunger accessory is optional.
+- For the included control layout, the original **X-Arcade Arcade2TV-XR**, connected by USB in **purple Pinball/Solo mode** or running [X-Arcade's VPX firmware](#x-arcades-vpx-firmware). The physical plunger accessory is optional.
 
 Any build of VPX 10.8.1 (from 5436) or 10.9.0 allows alignment automatically. A different VPX release, such as 10.9.1, asks for approval the first time you use alignment. VPX 10.8.0 is unsupported for alignment. The original XR is the only cabinet with a built-in control layout in this release.
 
@@ -231,6 +231,8 @@ The preview uses a separate stereo layer. Check physical fit, readability, menu 
 
 From 1.13.17, with the X-Arcade model showing, a Quest 3 controller is drawn at each real controller. You can see where they are and watch them dock. The A, B, X, Y and menu buttons, the thumbsticks, the triggers and the grips move with the real ones and turn amber while pressed. The Meta button is drawn but does not move, because the headset keeps that button to itself. A controller that is asleep or not tracked is not drawn.
 
+From 1.15.0, pressing **L2** (show controls) also labels each Quest controller with what its buttons do in the games list. Press L2 again to hide them.
+
 The models are fitted to Quest 3 controllers through Virtual Desktop. If they sit off on your setup, hold **Ctrl+Alt** with the games list showing and tap a key. Each tap is 1 degree or 1 mm.
 
 | Keys | Moves the models |
@@ -257,6 +259,7 @@ To check the fit on your own cabinet, put `1` in `settings/cabinet-see-through.t
 - **R7** (bottom left of the right bank) selects a different random table in the current filtered list. Press Play when ready. With one game there is no change. Random appears only on the menu labels. The in-game labels show R7's table binding or leave it blank.
 - **R8** (bottom right of the right bank) switches the games list between your favorites and the list you had before. Hold R8 for about half a second to add the highlighted table to your favorites, or to remove it. VPX confirms each change on screen, with a quiet two-note sound (rising for added, falling for removed), and updates the list a couple of seconds later. VPX's list has no favorite mark of its own, so R8 on the model shows it: while the highlighted table is a favorite, R8 turns rose and reads "♥ Favorite". The favorites shortcut needs VPX 10.9 Beta 2 or later.
 - **Height + and Height -** appear on the games list controls wherever you mapped them. On the purple preset L4 and R4 raise the list and L7 lowers it.
+- **Favorite badge.** From 1.15.0 a rose **Favorite** badge also floats above the back of the cabinet while the highlighted table is a favorite, so you need not look down at R8. It swells for a moment when you add a favorite and reads **Removed** when you take one away. To move it, hold **Ctrl+Shift** with the games list showing: the arrow keys slide it across and up, Page Up and Page Down move it away and nearer, and Backspace puts it back. The place is remembered.
 - **R3, R5 and R6** have no DockAlign shortcuts.
 
 R7 and R8 keep their table bindings (ROM volume down and up by default), so they need no change in VPX. A shortcut turns off only if you map its button to something the games list itself uses, such as Start or Launch. The shortcuts require the refreshed DockAlign plugin, a readable 10.9 input profile and separate signals for these buttons. Existing bindings take priority. The controls editor shows table assignments, so R7 and R8 can say Unassigned there.
@@ -343,7 +346,7 @@ Cabinet defaults apply wherever a table has no position override. The defaults f
 | Table scale (%) | 100 | Enlarges each table proportionally |
 | Table right | 0 cm | Moves the table to your right |
 | Table away | −30 cm | Moves the table farther from you |
-| Raise player | −2 cm | Makes you feel taller by lowering the table |
+| Raise player | −1 cm | Makes you feel taller by lowering the table |
 
 At 100%, DockAlign uses the dimensions saved by the table author. A widebody stays wider than a standard game. The midpoint stays aligned, so the virtual side rails can sit inside or outside your physical cabinet. The result depends on the accuracy of the table model.
 
@@ -518,7 +521,7 @@ The line shows how far the virtual plunger travels for each physical pull. The d
 - Raise **Sensitivity curve** for finer skill shots. At 100%, half a pull gives 25% travel while full pull still reaches 100% with other settings at defaults.
 - Increase **Full release time** to slow a fast return. Try 80 ms. A slow physical release may already take longer.
 - Check **X-Arcade plunger filter** if you bring the plunger home by hand (VPX 10.9). VPX treats any return faster than about one stroke a second as a release: the plunger on screen jitters and the ball is launched. With this on, a guided plunger pushes the ball only as fast as it arrives, and a plunger you let go launches as usual. DockAlign sends the plunger's speed to VPX on the other axis of the same stick, so the plunger must be on a stick axis and that axis must not be a nudge sensor. Buttons on it keep working. It applies in VR, where DockAlign runs. In desktop play with this on, a released plunger pushes the ball more softly. Leave it off for a plunger that reports its own speed, such as a Pinscape.
-- Lower **Guided return strength** if a plunger you guide home knocks the ball too far. It needs the X-Arcade plunger filter. VPX pushes the ball as fast as the plunger arrives, counted in plunger travels, and the X-Arcade's travel is short, so the same hand pushes harder than on a longer plunger. At 60% the last fifth of the travel comes in at about 60% of your hand's speed, and the plunger in the game comes to rest about a tenth of a second after your hand. A return between a hand's speed and a spring's gets a launch that grows with its speed. 100% changes nothing, and a plunger you let go launches as usual. Try 60%, then 50% or 70%.
+- Lower **Guided return strength** if a plunger you guide home knocks the ball too far. It needs the X-Arcade plunger filter. VPX pushes the ball as fast as the plunger arrives, counted in plunger travels, and the X-Arcade's travel is short, so the same hand pushes harder than on a longer plunger. At 60% the last fifth of the travel comes in at about 60% of your hand's speed, and the plunger in the game comes to rest about a tenth of a second after your hand. A return between a hand's speed and a spring's gets a launch that grows with its speed. 100% changes nothing, and a plunger you let go launches as usual. Try 70%, then 60% or 80%.
 - Older profiles with reduced **Maximum virtual pull** retain it as **Previous maximum pull**. It applies before the dead zone and limit. Set it to 100% and save to retire it.
 
 Choose **Use settings**, then **Save all** in cabinet controls. **Save buttons only** leaves plunger changes unsaved.
@@ -597,9 +600,50 @@ DockAlign started as table alignment, which works on any cabinet with two contro
 | [VR cabinet model](#vr-cabinet-preview) | Shows the controller and its button labels under the games list | VPX 10.9 standalone |
 | [Quiet controllers](#in-the-headset) | Stops VPX vibrating the Quest controllers in their holders | VPX 10.9 |
 | [Games list shortcuts](#games-list-buttons-on-the-purple-x-arcade) | Random table, favorites and a controls legend from the button banks | VPX 10.9 standalone |
+| [X-Arcade's VPX firmware](#x-arcades-vpx-firmware) | Built-in layout with an Alt button for X-Arcade's own VPX firmware, and no tilt from the plunger | VPX 10.9 |
 | [Undo VPX's pad defaults](#if-vpx-applied-its-own-controller-defaults) | Removes the Xbox 360 layout VPX can add on top of the cabinet's | VPX 10.9 |
 
 The nudge and plunger work was tuned from recordings of one cabinet, mine. The charts below come from those recordings. If yours feels different, change **Cabinet settle** or go back to one of VPX's own sensor types.
+
+### X-Arcade's VPX firmware
+
+X-Arcade has a dedicated VPX firmware for the original Arcade2TV-XR (v1.03 when this was written), flashed from their configurator. The cabinet then appears as one controller instead of two Xbox pads. Every button has its own input, the right stick has all four directions and the plunger has its own axis.
+
+From 1.15.0 DockAlign recognizes this firmware by itself. Choose **Arcade2TV-XR** in the setup wizard as before. Purple mode on the earlier firmware works as it always has, and nothing changes for it.
+
+After flashing, close VPX, open **Controls and nudge**, connect the cabinet and choose **Restore default actions**. It offers two layouts: **DockAlign**, below, and **VPX default**, the one VPX applies to this firmware itself. Save when the map looks right. If you switch firmware again later, open the controls and save once more.
+
+| Button | Press | With Alt held |
+| --- | --- | --- |
+| Side buttons | Flippers | |
+| Top left | Coin 1 | Coin 2 |
+| Top right | Start | Reset |
+| L1 | Left magna save | |
+| L2 | Free (games list: show controls) | |
+| L3 | Pause | Performance overlay |
+| L4 | Height + | |
+| L5 | DockAlign alignment | |
+| L6 | Alt | |
+| L7 | Height − | |
+| L8 | Tweak menu | Rules |
+| R1 | Right magna save | Coin door |
+| R2 | Launch | |
+| R3 | Empty (under the right palm) | |
+| R4 | Exit | |
+| R5 | Extra ball | |
+| R6 | Empty (under the right palm) | |
+| R7 | ROM volume − | Service cancel |
+| R8 | ROM volume + | Service enter |
+| Right stick up / down | Menu up / down | VPX volume + / − |
+| Right stick left / right | Menu left / right | |
+
+The flippers and magna saves also move through VPX's menus, as before.
+
+**Alt button.** Hold Alt and press another button for a second action. Click a button on the live map to choose what it does **When pressed** and **With Alt held**, or tick **This is the Alt button** to move Alt. Alt actions are teal on the map and read "Alt: ..." on the VR model. The Alt layer is available on this firmware only, because in purple mode several buttons share one signal.
+
+**Plunger guard.** Letting the plunger go jolts the cabinet, and the tilt sensor reads the jolt as a shove, so a ball could start with the tilt bob already swinging. On this firmware DockAlign ignores nudges while the plunger is pulled and for 0.4 seconds after it comes back. The left stick sends the same signal as the tilt sensor, so it is quiet for that moment too. It applies in VR, where DockAlign runs inside VPX.
+
+Two things to know. The plunger reports a full pull a little before the rod reaches its stop; that is the firmware, and it was the same before. And the sticks on the VR model: the right one follows your hand, the left one does not move.
 
 ### One slap, one push
 
@@ -667,6 +711,7 @@ Choose **Refresh** after connecting a controller or aligning a table.
 
 ![VPX compatibility, cabinet, plunger mappings and last alignment](images/status.png)
 
+- **VR in VPX** shows VPX's own VR switch: On, Autodetect or Off. Off means tables started from VPX itself open on the desktop. That is fine if you use DockAlign for the cabinet controls only. VPX 10.9's setup wizard switches VR off for every display mode except VR, so check this row if VR stops starting after you run it.
 - **Copy diagnostics** copies the displayed report to your clipboard. Review it before posting. It includes the last recorded alignment time and scale. It omits table names, paths, hardware IDs and raw logs.
 - **Export settings** writes saved offsets, table overrides, scale, auto-save, sounds, learned inputs and controller mappings to JSON. Save edits first. Review the file before sharing because it contains device IDs and may include other controllers.
 - **Import settings** works with VPX closed. By default it restores alignment, auto-save and sounds. It replaces unsaved edits and clears pending position adjustments. Align again afterward.

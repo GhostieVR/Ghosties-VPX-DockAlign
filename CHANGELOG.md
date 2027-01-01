@@ -4,6 +4,24 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.15.0
+
+For Arcade2TV-XR owners who flash X-Arcade's VPX firmware, and for anyone who uses the VR games list.
+
+**X-Arcade's VPX firmware.** X-Arcade now has a dedicated VPX firmware for the original Arcade2TV-XR. Every button has its own input, the right stick has all four directions and the plunger has its own axis. DockAlign recognizes it by itself: after flashing, open **Controls and nudge**, connect the cabinet, choose **Restore default actions**, pick DockAlign's layout or VPX's own, and save. Purple mode on the earlier firmware works exactly as before. The [guide](docs/guide.md#x-arcades-vpx-firmware) has the layout.
+
+**An Alt button.** On that firmware one button can be Alt: hold it and press another for a second action. DockAlign's layout has Alt on L6, with Reset, Rules, Coin 2, the coin door, the service buttons and VPX volume behind it, and leaves the two buttons under the right palm empty.
+
+**No tilt from the plunger.** On that firmware DockAlign ignores nudges while the plunger is pulled and for 0.4 seconds after, so letting it go no longer swings the tilt bob.
+
+**Favorite badge.** In the VR games list a rose **Favorite** badge floats above the cabinet while the highlighted table is a favorite. Hold **Ctrl+Shift** and use the arrow keys, Page Up and Page Down to move it.
+
+**Quest controller labels.** Show controls (L2) also labels each Quest controller with what its buttons do in the games list.
+
+**Status and backups shows whether VR is switched on in VPX.** VPX 10.9's setup wizard switches VR off for every display mode except VR. The new **VR in VPX** row shows On, Autodetect or Off.
+
+The guided return hint suggests 70% first, and a new installation starts **Raise player** at -1 cm. Updating keeps your values.
+
 ## 1.14.0
 
 For everyone.

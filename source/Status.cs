@@ -248,6 +248,16 @@ sealed partial class DockAlign {
         }
         return mapped.Count==0?"No connected joystick with a mapped pull axis":String.Join(", ",mapped);
     }
+    // VPX's own VR switch (PlayerVR.AskToTurnOn: 0 on, 1 autodetect, 2 off) in the
+    // normal profile. VPX 10.9 on a PC defaults to off, and its setup wizard writes
+    // off for every display mode except VR. Off is a valid choice for someone who
+    // uses DockAlign for the cabinet controls only, so this is a note, not a fault.
+    const string VrOff="Off. Tables started from VPX itself open on the desktop. Fine for controls only. To play in VR, turn VR on in the VPX settings or choose VR in its setup wizard.";
+    static string VrStatus(string ini,bool newer){
+        string value=Read(ini,"PlayerVR","AskToTurnOn");
+        if(value=="")return newer?VrOff:"VPX default";
+        return value=="0"?"On":value=="1"?"Autodetect":value=="2"?VrOff:"Unrecognized setting ("+value+")";
+    }
     static List<KeyValuePair<string,string>> Diagnostics(){
         var rows=new List<KeyValuePair<string,string>>();
         Action<string,string> add=(key,value)=>rows.Add(new KeyValuePair<string,string>(key,value));
@@ -259,6 +269,7 @@ sealed partial class DockAlign {
             if(Is109(Root) && String.IsNullOrEmpty(version))version="10.9.0.7267";
             add("VPX BGFX",version);
             add("VPX profile",Normal);
+            if(File.Exists(Normal))add("VR in VPX",VrStatus(Bytes.GetString(File.ReadAllBytes(Normal)),Is109(Root)));
             add("Compatibility",BuildLabel(state)+"   /   "+PermissionLabel(state));
             if(version=="10.8.1.5436")add("Plunger update","Build 6935 includes the weak analog launch fix.");
             add("Auto-save position",Modes[AutoMode()]);

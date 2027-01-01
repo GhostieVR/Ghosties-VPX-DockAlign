@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.14.0
+DockAlign 1.15.0
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -360,7 +360,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.14.0
+Updating to 1.15.0
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -368,6 +368,49 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.15.0
+
+X-Arcade's VPX firmware, an Alt button and a favorite badge.
+
+X-Arcade now has a dedicated VPX firmware for the original
+Arcade2TV-XR. It turns the cabinet into one controller where every
+button has its own input. DockAlign recognizes it by itself. After
+flashing, open Controls and nudge, connect the cabinet, choose Restore
+default actions and pick DockAlign's layout or VPX's own, then save.
+Purple mode on the earlier firmware works exactly as before.
+
+On that firmware:
+- The live map and the VR model show one input per button, and the
+  right stick's up and down can be assigned.
+- One button can be Alt. Hold it and press another for a second
+  action. DockAlign's layout puts Alt on L6, with Reset, Rules, Coin 2,
+  the coin door, the service buttons and VPX volume behind it.
+- The two buttons under the right palm, R3 and R6, start empty.
+- Nudges are ignored while the plunger is pulled and for 0.4 seconds
+  after, so letting it go no longer swings the tilt bob.
+
+In the games list, on any firmware:
+- A rose Favorite badge floats above the cabinet while the highlighted
+  table is a favorite. Hold Ctrl+Shift and use the arrow keys, Page Up
+  and Page Down to move it.
+- Show controls (L2) also labels the Quest controllers.
+
+Also: Status and backups shows whether VR is switched on in VPX, the
+guided return hint suggests 70% first, and a new installation starts
+Raise player at -1 cm (it was -2 cm). Updating keeps your values.
+
+After updating, open Automatic alignment and choose Install or refresh
+for each VPX installation.
+
+New in 1.14.1 (not released on its own; included here)
+
+Status and backups shows whether VR is switched on in VPX.
+
+VPX 10.9 has a setup wizard, and it switches VR off for every display
+mode except VR. Tables started from VPX itself then open on the desktop
+with nothing to say why. The new VR in VPX row shows On, Autodetect or
+Off. Off is fine if you use DockAlign for the cabinet controls only.
 
 New in 1.14.0
 
@@ -706,8 +749,8 @@ is on. Controls and nudge gives access to the map, button assignments and
 sensor settings. Save cabinet defaults stores your scale percentage and offsets.
 
 New installations start with 100% scale, Table right at 0 cm,
-Table away at -30 cm and Raise player at -2 cm. This brings the table
-30 cm closer and raises it 2 cm. Adjust
+Table away at -30 cm and Raise player at -1 cm. This brings the table
+30 cm closer and raises it 1 cm. Adjust
 these values for your cabinet. Existing saved measurements take priority.
 
 Automatic alignment for normal VPX launches
@@ -755,6 +798,9 @@ Build 6935 includes the VPX fix for weak physical launches on some tables.
 Status and backups
 Refresh checks the player, plugin, connected cabinet and mapped pull axes.
 Copy diagnostics puts the displayed report on the clipboard.
+VR in VPX shows VPX's own VR switch. Off means tables started from VPX itself
+open on the desktop, which is fine if you use DockAlign for controls only.
+VPX's setup wizard switches VR off for every display mode except VR.
 
 Export settings saves alignment, scale, table overrides, auto-save, sounds and controls to
 JSON. Save edits first. Review device identifiers before sharing the file.

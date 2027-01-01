@@ -51,9 +51,17 @@ static const GUID kIID_ID3D11Device = {0xdb6f6ddb, 0xac77, 0x4e88, {0x82, 0x53, 
 #define MAX_OVERLAY_VERTS    65536
 
 
-#define CTRL_COUNT           22
+#define CTRL_COUNT           24
+// The first 22 controls are the ones the games list shortcuts know (WheelInput.h reads exactly 22).
+#define CTRL_PANEL           22
+// Quest controller labels: eight per hand, in the atlas after the "10 cm" bar slot.
+#define QUEST_LABELS         8
+// The last slot is the favorite badge (see favoriteBadge).
+#define ATLAS_SLOTS          (CTRL_COUNT + 1 + 2 * QUEST_LABELS + 1)
+#define FAV_SLOT             (ATLAS_SLOTS - 1)
+#define QUEST_LABEL_VERTS     (2 * QUEST_LABELS * 12 + 6)
 #define ATLAS_COLS           4
-#define ATLAS_ROWS           6
+#define ATLAS_ROWS           11
 #define ATLAS_SLOT_W         256
 #define ATLAS_SLOT_H         84
 #define ATLAS_TEX_W          (ATLAS_COLS * ATLAS_SLOT_W)
@@ -118,6 +126,9 @@ static const ControlDef kControls[CTRL_COUNT] = {
     // Right stick left/right navigation actions
     {"stickL", L"\x2190", L"", KIND_STICK_LEFT,   0.120f, 0.098f, 0.0f, 0.088f, -0.042f, -0.012f},
     {"stickR", L"\x2192", L"", KIND_STICK_RIGHT,   0.120f, 0.098f, 0.0f, 0.068f,  0.025f, -0.026f},
+    // Right stick up/down: bindable on the VPX firmware only (in purple mode that axis is the plunger's).
+    {"stickU", L"\x2191", L"", KIND_STICK_LEFT,   0.120f, 0.098f, 0.0f, 0.088f,  0.000f, -0.012f},
+    {"stickD", L"\x2193", L"", KIND_STICK_RIGHT,  0.120f, 0.098f, 0.0f, 0.068f,  0.000f, -0.026f},
 };
 
 // Optional live XInput polling (Purple mode) for analog 2-axis stick tilt & fallback button press
@@ -179,7 +190,23 @@ static float normThumbCab(SHORT raw) {
     return (v > 0.0f) ? mag : -mag;
 }
 
+static bool g_xrVpx;
 static void pollCabinetXInput(void) {
+    // On the VPX firmware the cabinet is not an XInput pad, so any pad found here is another controller.
+    if (g_xrVpx) {
+        for (int i = 0; i < CTRL_COUNT; i++) if (g_xiBtn[i] != 0.f) { g_xiBtn[i] = 0.f; g_meshDirty = true; }
+        for (int a = 0; a < 2; a++) if (g_xiStick[0][a] != 0.f) { g_xiStick[0][a] = 0.f; g_meshDirty = true; }
+        // The right stick: the plugin reads its two axes and passes them on (DOCKALIGN_STICK, thousandths).
+        char stick[32] = {0};
+        int sx = 0, sy = 0;
+        DWORD got = GetEnvironmentVariableA("DOCKALIGN_STICK", stick, sizeof stick);
+        if (!got || got >= sizeof stick || sscanf(stick, "%d %d", &sx, &sy) != 2) sx = sy = 0;
+        float nx = fminf(1.f, fmaxf(-1.f, sx * .001f)), ny = -fminf(1.f, fmaxf(-1.f, sy * .001f)); // SDL: up is negative
+        if (fabsf(nx - g_xiStick[1][0]) > 0.02f || fabsf(ny - g_xiStick[1][1]) > 0.02f || (!sx && !sy && (g_xiStick[1][0] != 0.f || g_xiStick[1][1] != 0.f))) {
+            g_xiStick[1][0] = nx; g_xiStick[1][1] = ny; g_meshDirty = true;
+        }
+        return;
+    }
     if (!g_xinputInitTried) {
         g_xinputInitTried = true;
         const wchar_t *dlls[3] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
@@ -303,8 +330,25 @@ static const char *const kDefaultPurpleSignals[CTRL_COUNT] = {
     "4", "5", "10", "7",
     "2", "3", "4", "0", "1", "5", "514;o;0.500000", "517;o;0.500000",
     "6", "258", "8", "0", "259", "9", "256", "257",
-    "515;x;-0.500000", "515;o;0.500000"
+    "515;x;-0.500000", "515;o;0.500000", "", ""
 };
+
+// The same cabinet on X-Arcade's VPX firmware (USB 32BE:20A0): every button has its own
+// number and nothing reaches XInput. Matches XrVpxSignals in Hardware.cs.
+static const char *const kDefaultVpxSignals[CTRL_COUNT] = {
+    "6", "16", "7", "17",
+    "2", "3", "5", "0", "1", "8", "4", "9",
+    "12", "13", "15", "10", "11", "18", "14", "19",
+    "515;x;-0.500000", "515;o;0.500000", "516;x;-0.500000", "516;o;0.500000"
+};
+static bool g_xrVpx = false;
+static bool xrVpxDevice(const char *id) {
+    return strlen(id) >= 31 && !_strnicmp(id, "SDLJoy_0300", 11) && !_strnicmp(id + 15, "be320000a0200000", 16);
+}
+
+static const char *ctrlId(int i) { return kControls[i].id; }
+static const wchar_t *ctrlCode(int i) { return kControls[i].code; }
+static const char *ctrlSignal(int i) { return g_xrVpx ? kDefaultVpxSignals[i] : kDefaultPurpleSignals[i]; }
 
 static HANDLE g_iniWatch = INVALID_HANDLE_VALUE;
 static wchar_t g_iniWatchDir[32768];
@@ -322,6 +366,25 @@ static void resetPanelHeight(void){
 
 // Per-control resolved label text (from settings/wheel-labels.txt or defaults).
 static wchar_t g_ctrlLabels[CTRL_COUNT][64];
+// Quest controller labels per OpenXR hand (0 left, 1 right), resolved from VPX's "OpenXR" device mappings.
+enum { QL_MENU, QL_SECONDARY, QL_PRIMARY, QL_STICK, QL_STICK_UD, QL_STICK_LR, QL_TRIGGER, QL_SQUEEZE };
+static wchar_t g_questLabels[2][QUEST_LABELS][64];
+static const wchar_t *const kQuestCodes[2][QUEST_LABELS] = {
+    {L"Menu", L"Y", L"X", L"Stick", L"", L"", L"Trig", L"Grip"},
+    {L"", L"B", L"A", L"Stick", L"", L"", L"Trig", L"Grip"},
+};
+static wchar_t g_favLabel[24]; static ULONGLONG g_favR8At;
+static const wchar_t *slotLabel(int s) {
+    if (s == FAV_SLOT) return g_favLabel;
+    if (s < CTRL_COUNT) return g_ctrlLabels[s];
+    if (s == CTRL_COUNT) return L"";
+    return g_questLabels[(s - CTRL_COUNT - 1) / QUEST_LABELS][(s - CTRL_COUNT - 1) % QUEST_LABELS];
+}
+static const wchar_t *slotCode(int s) {
+    if (s < CTRL_COUNT) return ctrlCode(s);
+    if (s == CTRL_COUNT || s == FAV_SLOT) return L"";
+    return kQuestCodes[(s - CTRL_COUNT - 1) / QUEST_LABELS][(s - CTRL_COUNT - 1) % QUEST_LABELS];
+}
 static uint32_t g_labelVersion = 1;
 static uint32_t g_atlasVersion = 0;
 
@@ -398,13 +461,13 @@ static ID3D11PixelShader *g_psColor = NULL;
 static ID3D11PixelShader *g_psTex = NULL;
 static ID3D11InputLayout *g_layout = NULL;
 static ID3D11Buffer *g_vb = NULL;
-static ID3D11Buffer *g_questVb = NULL, *g_questCb = NULL;
+static ID3D11Buffer *g_questVb = NULL, *g_questCb = NULL, *g_questLabelVb = NULL;
 static ID3D11VertexShader *g_questVs = NULL;
 static ID3D11InputLayout *g_questLayout = NULL;
 static ID3D11Buffer *g_cb = NULL;
 static ID3D11RasterizerState *g_rs = NULL;
 static ID3D11DepthStencilState *g_dssWrite = NULL;
-static ID3D11DepthStencilState *g_dssNoWrite = NULL;
+static ID3D11DepthStencilState *g_dssNoWrite = NULL, *g_dssOff = NULL;
 static ID3D11BlendState *g_blend = NULL;
 static ID3D11BlendState *g_blendDepthOnly = NULL;
 static ID3D11SamplerState *g_sampler = NULL;
@@ -470,6 +533,7 @@ static const wchar_t *gameLabel(const char *action){
         {"LeftFlipper",L"L Flip"},{"RightFlipper",L"R Flip"},{"LeftMagna",L"L Magna"},{"RightMagna",L"R Magna"},
         {"Start",L"Start"},{"LaunchBall",L"Launch"},{"Credit1",L"Coin 1"},{"Credit2",L"Coin 2"},
         {"Credit3",L"Coin 3"},{"Credit4",L"Coin 4"},{"CoinDoor",L"Coin door"},{"Service2",L"ROM Vol -"},
+        {"Service1",L"ROM cancel"},{"Service4",L"ROM enter"},{"VRLeft",L"VR left"},{"VRRight",L"VR right"},
         {"Service3",L"ROM Vol +"},{"VRUp",L"Height +"},{"VRDown",L"Height -"},{"VRCenter",L"VR View"},
         {"VRControllerCalibration",L"DockAlign"},{"InGameUI",L"Tweak"},{"ExitGame",L"Exit game"},
         {"VolumeUp",L"Volume +"},{"VolumeDown",L"Volume -"},{"ShowRules",L"Rules"},{"Pause",L"Pause"},
@@ -693,13 +757,73 @@ static bool resolveLabelsFromIni(void) {
     fclose(f);
     if (!sawInput) return false;
 
+    // Quest controllers: VPX maps them as the device "OpenXR". Buttons are element numbers,
+    // sticks are axes 20 to 23 with x (left, down) or o (right, up).
+    {
+        wchar_t dir[2][2][2][64];
+        memset(g_questLabels, 0, sizeof g_questLabels);
+        memset(dir, 0, sizeof dir);
+        for (int m = 0; m < mapCount; m++) {
+            const wchar_t *wLabel = wheelLabelForAction(mapActions[m]); // always the games list actions
+            if (!wLabel) continue;
+            wchar_t text[64];
+            wcsncpy(text, wLabel, 63); text[63] = 0; // gameLabel may return a shared buffer
+            char copy[4096];
+            strncpy(copy, mapLines[m], sizeof copy - 1);
+            copy[sizeof copy - 1] = 0;
+            for (char *tok = strtok(copy, "|"); tok; tok = strtok(NULL, "|")) {
+                char *t = trimSpan(tok);
+                if (strchr(t, '&') || _strnicmp(t, "OpenXR;", 7)) continue;
+                int el = atoi(t + 7);
+                const char *kind = strchr(t + 7, ';');
+                char side = kind ? kind[1] : 0;
+                if (kind && side != 'o' && side != 'x') continue; // sensor slots
+                int hand = el & 1, slot = -1;
+                switch (el) {
+                case 2: case 3: slot = QL_MENU; break;
+                case 4: case 5: case 18: case 19: slot = QL_SQUEEZE; break;
+                case 6: case 7: case 16: case 17: slot = QL_TRIGGER; break;
+                case 8: hand = 0; slot = QL_PRIMARY; break;
+                case 9: hand = 0; slot = QL_SECONDARY; break;
+                case 10: hand = 1; slot = QL_PRIMARY; break;
+                case 11: hand = 1; slot = QL_SECONDARY; break;
+                case 12: case 13: slot = QL_STICK; break;
+                case 20: case 21: case 22: case 23:
+                    if (kind) appendWheelLabel(dir[el >= 22][el & 1][side == 'o'], 64, text);
+                    continue;
+                default: continue;
+                }
+                if (el == 3) continue; // the right controller's Meta button cannot be mapped
+                appendWheelLabel(g_questLabels[hand][slot], 64, text);
+            }
+        }
+        // One label for a stick's left and right, one for up and down. Two actions on a side share a line.
+        for (int h = 0; h < 2; h++)
+            for (int a = 0; a < 2; a++) {
+                wchar_t *out = g_questLabels[h][a ? QL_STICK_UD : QL_STICK_LR], part[2][64];
+                for (int s = 0; s < 2; s++) {
+                    wchar_t *src = dir[h][a][a ? 1 - s : s];
+                    part[s][0] = 0;
+                    if (!src[0]) continue;
+                    for (wchar_t *p = wcsstr(src, L" / "); p; p = wcsstr(p, L" / ")) wmemcpy(p, L" + ", 3);
+                    _snwprintf(part[s], 64, L"%lc %ls", a ? (s ? 0x2193 : 0x2191) : (s ? 0x2192 : 0x2190), src);
+                    part[s][63] = 0;
+                }
+                if (part[0][0] && part[1][0]) _snwprintf(out, 64, L"%ls / %ls", part[0], part[1]);
+                else _snwprintf(out, 64, L"%ls", part[0][0] ? part[0] : part[1]);
+                out[63] = 0;
+            }
+    }
+
     if (!devId[0] && devLine[0]) {
         // Fallback: identify Arcade2TV-XR main port GUIDs in INI [Input] Devices.
         char *tok = strtok(devLine, ";");
         while (tok) {
             char *t = trimSpan(tok);
             if (!_strnicmp(t, "SDLJoy_0300fa665e0400008e020000", 31) ||
-                !_strnicmp(t, "SDLJoy_0300fa675e0400008e020000", 31)) {
+                !_strnicmp(t, "SDLJoy_0300fa675e0400008e020000", 31) ||
+                // The same cabinet on X-Arcade's VPX firmware (USB 32BE:20A0), by its USB ids.
+                xrVpxDevice(t)) {
                 strncpy(devId, t, sizeof devId - 1);
                 devId[sizeof devId-1]=0;
                 break;
@@ -708,8 +832,14 @@ static bool resolveLabelsFromIni(void) {
         }
     }
     if (!devId[0]) return false;
+    g_xrVpx = xrVpxDevice(devId);
 
     // Build signal list per control (defaults + optional learned .inputs overrides).
+    int altIdx = -1;
+    bool altUsed = false;
+    // Alt actions are added after the plain ones, so a label reads "action" then "Alt: action".
+    static wchar_t altLabels[CTRL_COUNT][64];
+    memset(altLabels, 0, sizeof altLabels);
     char sigs[CTRL_COUNT][64];
     for (int i = 0; i < CTRL_COUNT; i++) {
         strncpy(sigs[i], kDefaultPurpleSignals[i], 63);
@@ -732,6 +862,11 @@ static bool resolveLabelsFromIni(void) {
                 if (!eq) continue;
                 *eq = 0;
                 const char *val = (eq[1] == '@') ? eq + 2 : eq + 1;
+                // "alt=<position>": the Alt button. Held with another, it fires that one's Alt actions.
+                if (!strcmp(iline, "alt")) {
+                    for (int i = 0; i < CTRL_COUNT; i++) if (!strcmp(val, ctrlId(i))) altIdx = i;
+                    continue;
+                }
                 for (int i = 0; i < CTRL_COUNT; i++) {
                     if (!strcmp(iline, kControls[i].id)) {
                         strncpy(sigs[i], val, 63);
@@ -755,7 +890,25 @@ static bool resolveLabelsFromIni(void) {
         char *tok = strtok(copy, "|");
         while (tok) {
             char *t = trimSpan(tok);
-            if (!strchr(t, '&') && !_strnicmp(t, devId, devLen) && t[devLen] == ';') {
+            char *amp = strchr(t, '&');
+            if (amp && altIdx >= 0 && !strchr(amp + 1, '&')) {
+                // A two-button combination with the Alt button: label the other button "Alt: action".
+                *amp = 0;
+                char *a = trimSpan(t), *b = trimSpan(amp + 1);
+                if (!_strnicmp(a, devId, devLen) && a[devLen] == ';' && !_strnicmp(b, devId, devLen) && b[devLen] == ';') {
+                    const char *sa = a + devLen + 1, *sb = b + devLen + 1;
+                    const char *other = signalMatches(sigs[altIdx], sa) ? sb : signalMatches(sigs[altIdx], sb) ? sa : NULL;
+                    if (other && wLabel) {
+                        wchar_t text[64];
+                        _snwprintf(text, 64, L"Alt: %ls", wLabel);
+                        text[63] = 0;
+                        for (int i = 0; i < CTRL_COUNT; i++)
+                            if (i != altIdx && signalMatches(sigs[i], other)) { appendWheelLabel(altLabels[i], 64, text); altUsed = true; }
+                    }
+                }
+            }
+            // A combination never counts as a plain press of either button.
+            if (!amp && !_strnicmp(t, devId, devLen) && t[devLen] == ';') {
                 const char *iniSig = t + devLen + 1;
                 for (int i = 0; i < CTRL_COUNT; i++) {
                     if (signalMatches(sigs[i], iniSig)) {
@@ -763,12 +916,24 @@ static bool resolveLabelsFromIni(void) {
                         // R7 and R8 keep their table actions. Only an action the games list uses is in the way.
                         if(wheelLabelForAction(mapActions[m]))menuBusy[i]=true;
                         appendWheelLabel(g_ctrlLabels[i], 64, wLabel);
+                        // With the game's controls shown, a stick direction that moves through menus says so.
+                        // Buttons do not: a flipper's menu duty would only crowd its label.
+                        if (gameLabels && !wLabel && i >= 20) {
+                            const char *a = mapActions[m];
+                            appendWheelLabel(g_ctrlLabels[i], 64,
+                                !_stricmp(a, "UIUp") || !_stricmp(a, "UIPrev") ? L"Menu up" :
+                                !_stricmp(a, "UIDown") || !_stricmp(a, "UINext") ? L"Menu down" :
+                                !_stricmp(a, "UILeft") || !_stricmp(a, "UIDecrease") ? L"Menu left" :
+                                !_stricmp(a, "UIRight") || !_stricmp(a, "UIIncrease") ? L"Menu right" : NULL);
+                        }
                     }
                 }
             }
             tok = strtok(NULL, "|");
         }
     }
+    for (int i = 0; i < CTRL_COUNT; i++) if (altLabels[i][0]) appendWheelLabel(g_ctrlLabels[i], 64, altLabels[i]);
+    if (altIdx >= 0 && altUsed && !g_ctrlLabels[altIdx][0]) wcscpy(g_ctrlLabels[altIdx], L"Alt (hold)");
     if(GetEnvironmentVariableA("DOCKALIGN_PANEL_SUPPORTED",NULL,0)){
         unsigned available=0;
         bool favorites=GetEnvironmentVariableA("DOCKALIGN_FAVORITES",NULL,0)!=0;
@@ -777,14 +942,14 @@ static bool resolveLabelsFromIni(void) {
             if(i==5?occupied[i]:menuBusy[i] || (i==19 && !favorites))continue;
             bool shared=false;
             for(int j=0;j<CTRL_COUNT;j++)if(i!=j && signalMatches(sigs[i],sigs[j]))shared=true;
-            if(shared || !strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))continue;
+            if(shared || (!g_xrVpx && (!strcmp(sigs[i],"8") || !strcmp(sigs[i],"9"))))continue;
             available|=1u<<i;
             if(i==5)wcscpy(g_ctrlLabels[i],gameLabels?L"Show menu / controls":L"Show in-game / controls");
             else if(!gameLabels)wcscpy(g_ctrlLabels[i],i==18?L"Random":favoriteTable?L"\x2665 Favorite / Hold: remove":L"Favorites / Hold: add this table");
         }
         char config[2048];
         snprintf(config,sizeof config,"%s|%u",devId,available);
-        for(int i=0;i<CTRL_COUNT;i++){strcat(config,"|");strcat(config,sigs[i][0]?sigs[i]:"-");}
+        for(int i=0;i<CTRL_PANEL;i++){strcat(config,"|");strcat(config,sigs[i][0]?sigs[i]:"-");}
         // Keep the mapped plunger port independent of the button device.
         strcat(config,"|");strcat(config,pullMapping);
         SetEnvironmentVariableA("DOCKALIGN_PANEL",config);
@@ -794,9 +959,12 @@ static bool resolveLabelsFromIni(void) {
 
 static void reloadLabelsOnly(void) {
     wchar_t prev[CTRL_COUNT][64];
+    static wchar_t prevQuest[2][QUEST_LABELS][64];
     memcpy(prev, g_ctrlLabels, sizeof prev);
+    memcpy(prevQuest, g_questLabels, sizeof prevQuest);
 
     for (int i = 0; i < CTRL_COUNT; i++) g_ctrlLabels[i][0] = 0;
+    memset(g_questLabels, 0, sizeof g_questLabels);
 
     if (!resolveLabelsFromIni()) {
         SetEnvironmentVariableA("DOCKALIGN_PANEL",NULL);
@@ -825,7 +993,7 @@ static void reloadLabelsOnly(void) {
         }
     }
 
-    if (memcmp(prev, g_ctrlLabels, sizeof prev) != 0) {
+    if (memcmp(prev, g_ctrlLabels, sizeof prev) != 0 || memcmp(prevQuest, g_questLabels, sizeof prevQuest) != 0) {
         g_labelVersion++;
         g_meshDirty = true;
     }
@@ -961,6 +1129,7 @@ void cabinetXrSyncEnvFlag(void) {
     char keys[32]={0};unsigned mask=0;int labels=0;
     DWORD n=GetEnvironmentVariableA("DOCKALIGN_KEYS",keys,sizeof keys);
     if(n && n<sizeof keys)sscanf(keys,"%u %d",&mask,&labels);
+    if(mask & (1u<<19))g_favR8At=GetTickCount64(); // R8: hold adds or removes the favorite
     bool keysLive=n && n<sizeof keys;
     if(keysLive!=g_keysLive){g_keysLive=keysLive;g_meshDirty=true;}
     // Set by the plugin while the highlighted table is a favorite.
@@ -969,7 +1138,7 @@ void cabinetXrSyncEnvFlag(void) {
     ULONGLONG now=GetTickCount64();
     float dt=lastTravel?(float)(now-lastTravel):16.f;
     lastTravel=now;
-    for(int i=0;i<CTRL_COUNT;i++){
+    for(int i=0;i<CTRL_PANEL;i++){
         float old=travel[i];
         travel[i]=(mask&(1u<<i))?fminf(1.f,old+dt/42.f):fmaxf(0.f,old-dt/70.f);
         if(old!=travel[i])g_meshDirty=true;
@@ -1090,6 +1259,112 @@ static void questLoadFit(bool force) {
 // Main keyboard: [ ] yaw, ; ' pitch, , . roll, 9 0 left/right, - = head/strap end,
 // 7 8 down/up, Backspace back to zero.
 // Saved to quest-fit.txt a moment after the last step.
+// Favorite badge.
+// A heart that floats above the cabinet, toward the games list, while the highlighted table is a
+// favorite: the player need not look down at the R8 label to know. It is anchored to the cabinet,
+// the one thing here whose place is known; where the list's screen is, VPX does not say.
+// settings\favorite-heart.txt holds its place in centimetres (right, up, forward from the cabinet's
+// middle). Ctrl+Shift with the arrow keys moves it across and up, Page Up / Page Down away and
+// nearer, Backspace puts it back. While it is being moved it shows even with no favorite selected.
+#define FAV_RIGHT_CM 0.0
+#define FAV_UP_CM 25.0
+#define FAV_FWD_CM 30.0
+static double g_favPos[3] = {FAV_RIGHT_CM, FAV_UP_CM, FAV_FWD_CM};
+// The badge swells and settles when the player adds or removes the favorite (R8 was just down), so the
+// change is seen without looking at the button. Moving onto a favorite in the list does not pulse.
+#define FAV_PULSE_MS 450
+#define FAV_REMOVED_MS 1100
+static ULONGLONG g_favR8At, g_favPulseAt, g_favRemovedUntil;
+static void favoriteBadgeUpdate(void) {
+    static ULONGLONG lastStep, saveAt, showUntil;
+    static bool loaded;
+    ULONGLONG now = GetTickCount64();
+    wchar_t file[32768];
+    if (!loaded && g_profilePath[0]) {
+        loaded = true;
+        siblingFile(file, g_profilePath, L"favorite-heart.txt");
+        FILE *f = _wfopen(file, L"r");
+        if (f) {
+            double p[3];
+            if (fscanf(f, "%lf %lf %lf", &p[0], &p[1], &p[2]) == 3 && fabs(p[0]) <= 300 && fabs(p[1]) <= 300 && fabs(p[2]) <= 300)
+                memcpy(g_favPos, p, sizeof p);
+            fclose(f);
+        }
+    }
+    if (saveAt && now >= saveAt && g_profilePath[0]) {
+        saveAt = 0;
+        siblingFile(file, g_profilePath, L"favorite-heart.txt");
+        FILE *f = _wfopen(file, L"w");
+        if (f) { fprintf(f, "%.0f %.0f %.0f\n", g_favPos[0], g_favPos[1], g_favPos[2]); fclose(f); }
+    }
+    if (now - lastStep >= 60 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
+        static const struct { int vk, idx; double step; } keys[] = {
+            {VK_LEFT, 0, -1}, {VK_RIGHT, 0, 1}, {VK_UP, 1, 1}, {VK_DOWN, 1, -1}, {VK_PRIOR, 2, 1}, {VK_NEXT, 2, -1},
+        };
+        bool stepped = false;
+        if (GetAsyncKeyState(VK_BACK) & 0x8000) {
+            g_favPos[0] = FAV_RIGHT_CM; g_favPos[1] = FAV_UP_CM; g_favPos[2] = FAV_FWD_CM;
+            stepped = true;
+        }
+        for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++) {
+            if (!(GetAsyncKeyState(keys[k].vk) & 0x8000)) continue;
+            double next = g_favPos[keys[k].idx] + keys[k].step;
+            if (fabs(next) > 300) continue;
+            g_favPos[keys[k].idx] = next;
+            stepped = true;
+        }
+        if (stepped) { lastStep = now; saveAt = now + 1500; showUntil = now + 4000; }
+    }
+    // For the offline render check: DOCKALIGN_FAVORITE_PREVIEW="right up forward" shows the badge there.
+    char preview[64] = {0};
+    DWORD pn = GetEnvironmentVariableA("DOCKALIGN_FAVORITE_PREVIEW", preview, sizeof preview);
+    if (pn && pn < sizeof preview) sscanf(preview, "%lf %lf %lf", &g_favPos[0], &g_favPos[1], &g_favPos[2]);
+    static bool was;
+    if (favoriteTable != was) {
+        if (g_favR8At && now - g_favR8At < 2500) {
+            g_favPulseAt = now;
+            g_favRemovedUntil = favoriteTable ? 0 : now + FAV_REMOVED_MS;
+        } else g_favRemovedUntil = 0;
+        was = favoriteTable;
+    }
+    if (now < g_favRemovedUntil && !favoriteTable) {
+        if (wcscmp(g_favLabel, L"\x2665 Removed")) { wcscpy(g_favLabel, L"\x2665 Removed"); g_labelVersion++; }
+        return;
+    }
+    const wchar_t *want = favoriteTable || pn ? L"\x2665 Favorite" : now < showUntil ? L"\x2665 Favorite spot" : L"";
+    if (wcscmp(want, g_favLabel)) { wcscpy(g_favLabel, want); g_labelVersion++; }
+}
+static XrVector3f vAdd(XrVector3f a, XrVector3f b);
+static XrVector3f vScale(XrVector3f a, float s);
+static XrVector3f localToWorld(float rightM, float upM, float fwdM);
+// One quad from the atlas, flat to the headset. Returns the vertex count.
+static uint32_t favoriteBadge(OverlayVertex *v) {
+    if (!g_favLabel[0]) return 0;
+    float halfW = 0.075f;
+    ULONGLONG since = GetTickCount64() - g_favPulseAt;
+    if (g_favPulseAt && since < FAV_PULSE_MS) {
+        float t = (float)since / FAV_PULSE_MS;
+        halfW *= 1.f + 0.45f * sinf(3.14159265f * t) * (1.f - t);
+    }
+    const float halfH = halfW * ATLAS_SLOT_H / ATLAS_SLOT_W;
+    XrVector3f c = localToWorld((float)g_favPos[0] * .01f, (float)g_favPos[1] * .01f, (float)g_favPos[2] * .01f);
+    XrQuaternionf q = g_views[0].pose.orientation;
+    XrVector3f r = {1.f - 2.f * (q.y * q.y + q.z * q.z), 2.f * (q.x * q.y + q.z * q.w), 2.f * (q.x * q.z - q.y * q.w)};
+    XrVector3f u = {2.f * (q.x * q.y - q.z * q.w), 1.f - 2.f * (q.x * q.x + q.z * q.z), 2.f * (q.y * q.z + q.x * q.w)};
+    r = vScale(r, halfW); u = vScale(u, halfH);
+    int col = FAV_SLOT % ATLAS_COLS, row = FAV_SLOT / ATLAS_COLS;
+    float u0 = (float)col / ATLAS_COLS, u1 = (float)(col + 1) / ATLAS_COLS;
+    float v0 = (float)row / ATLAS_ROWS, v1 = (float)(row + 1) / ATLAS_ROWS;
+    XrVector3f c0 = vAdd(vAdd(c, vScale(r, -1.f)), vScale(u, -1.f)), c1 = vAdd(vAdd(c, r), vScale(u, -1.f));
+    XrVector3f c2 = vAdd(vAdd(c, r), u), c3 = vAdd(vAdd(c, vScale(r, -1.f)), u);
+    OverlayVertex quad[6] = {
+        {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f}, {c1.x, c1.y, c1.z, u1, v1, 1.f, 1.f, 1.f, 1.f},
+        {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f}, {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f},
+        {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f}, {c3.x, c3.y, c3.z, u0, v0, 1.f, 1.f, 1.f, 1.f},
+    };
+    memcpy(v, quad, sizeof quad);
+    return 6;
+}
 static void questAdjustKeys(void) {
     static ULONGLONG lastStep, saveAt;
     ULONGLONG now = GetTickCount64();
@@ -1369,12 +1644,14 @@ static void releaseSessionResources(void) {
     safeRelease(&g_blendDepthOnly);
     safeRelease(&g_blend);
     safeRelease(&g_dssNoWrite);
+    safeRelease(&g_dssOff);
     safeRelease(&g_dssWrite);
     safeRelease(&g_rs);
     safeRelease(&g_cb);
     safeRelease(&g_vb);
     safeRelease(&g_questVb);
     safeRelease(&g_questCb);
+    safeRelease(&g_questLabelVb);
     safeRelease(&g_questLayout);
     safeRelease(&g_questVs);
     safeRelease(&g_layout);
@@ -1483,18 +1760,19 @@ static bool rebuildLabelAtlas(void) {
     SetBkMode(memDc, TRANSPARENT);
     const COLORREF alignmentText = RGB(137, 255, 213);
 
-    // Slots 0..CTRL_COUNT-1: button/stick labels. Slot CTRL_COUNT (22): "10 cm" bar label.
-    for (int s = 0; s <= CTRL_COUNT; s++) {
+    // Slots 0..CTRL_COUNT-1: button/stick labels. Slot CTRL_COUNT: "10 cm" bar label. Then the Quest controllers'.
+    for (int s = 0; s < ATLAS_SLOTS; s++) {
         int col = s % ATLAS_COLS;
         int row = s / ATLAS_COLS;
         int x0 = col * ATLAS_SLOT_W;
         int y0 = row * ATLAS_SLOT_H;
 
         bool isBar = (s == CTRL_COUNT);
-        bool active = isBar || (g_ctrlLabels[s][0] != 0);
-        bool isAlignment = !isBar && wcsstr(g_ctrlLabels[s], L"DockAlign") != NULL;
+        const wchar_t *lbl = slotLabel(s), *code = slotCode(s);
+        bool active = isBar || (lbl[0] != 0);
+        bool isAlignment = !isBar && wcsstr(lbl, L"DockAlign") != NULL;
         // The highlighted table is a favorite: R8 turns rose, readable at a glance.
-        bool isFavorite = !isBar && g_ctrlLabels[s][0] == 0x2665;
+        bool isFavorite = !isBar && lbl[0] == 0x2665;
 
         uint8_t bgR = active ? 20 : 18, bgG = active ? 28 : 24, bgB = active ? 46 : 36;
         uint8_t bdR = isBar ? 255 : active ? 130 : 62;
@@ -1531,22 +1809,24 @@ static bool rebuildLabelAtlas(void) {
         } else if (!active) {
             SelectObject(memDc, fontSmall);
             RECT rc = {x0 + padX + 4, y0 + padY + 2, x0 + ATLAS_SLOT_W - padX - 4, y0 + ATLAS_SLOT_H - padY - 2};
-            drawOutlinedText(memDc, kControls[s].code, rc, RGB(150, 165, 190));
+            drawOutlinedText(memDc, code, rc, RGB(150, 165, 190));
         } else {
             // Check for " / " shared-action split onto second line.
             wchar_t line1[96], line2[64];
             line2[0] = 0;
-            const wchar_t *slash = wcsstr(g_ctrlLabels[s], L" / ");
+            const wchar_t *slash = wcsstr(lbl, L" / ");
             if (slash) {
-                size_t len1 = (size_t)(slash - g_ctrlLabels[s]);
+                size_t len1 = (size_t)(slash - lbl);
                 if (len1 > 40) len1 = 40;
                 wchar_t part1[48];
-                wmemcpy(part1, g_ctrlLabels[s], len1);
+                wmemcpy(part1, lbl, len1);
                 part1[len1] = 0;
-                _snwprintf(line1, 96, L"%ls \x00B7 %ls", kControls[s].code, part1);
+                if (code[0]) _snwprintf(line1, 96, L"%ls \x00B7 %ls", code, part1);
+                else _snwprintf(line1, 96, L"%ls", part1);
                 _snwprintf(line2, 64, L"%ls", slash + 3);
             } else {
-                _snwprintf(line1, 96, L"%ls \x00B7 %ls", kControls[s].code, g_ctrlLabels[s]);
+                if (code[0]) _snwprintf(line1, 96, L"%ls \x00B7 %ls", code, lbl);
+                else _snwprintf(line1, 96, L"%ls", lbl);
             }
             line1[95] = 0;
             line2[63] = 0;
@@ -1566,11 +1846,12 @@ static bool rebuildLabelAtlas(void) {
     }
 
     // Restore alpha for GDI-drawn pixels inside active/dimmed boxes while converting BGRA -> RGBA.
-    for (int s = 0; s <= CTRL_COUNT; s++) {
+    for (int s = 0; s < ATLAS_SLOTS; s++) {
         int col = s % ATLAS_COLS, row = s / ATLAS_COLS;
         int x0 = col * ATLAS_SLOT_W, y0 = row * ATLAS_SLOT_H;
         bool isBar = (s == CTRL_COUNT);
-        bool active = isBar || (g_ctrlLabels[s][0] != 0);
+        const wchar_t *lbl = slotLabel(s);
+        bool active = isBar || (lbl[0] != 0);
         uint32_t alpha = (uint32_t)(active ? 240 : 175) << 24;
         int padX = active ? 4 : 44, padY = active ? 4 : 16;
         for (int y = padY; y < ATLAS_SLOT_H - padY; y++) {
@@ -1653,6 +1934,9 @@ static bool initD3D11Resources(ID3D11Device *device, uint32_t width, uint32_t he
     vbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(ID3D11Device_CreateBuffer(g_device, &vbd, NULL, &g_vb)))
         return false;
+    // Optional: the Quest controllers' labels, rebuilt every frame because the controllers move.
+    vbd.ByteWidth = QUEST_LABEL_VERTS * (UINT)sizeof(OverlayVertex);
+    if (FAILED(ID3D11Device_CreateBuffer(g_device, &vbd, NULL, &g_questLabelVb))) g_questLabelVb = NULL;
     // Optional: without these the cabinet still draws and the controllers do not.
     {
         D3D11_BUFFER_DESC qvd = {0}, qcd = {0};
@@ -1718,6 +2002,9 @@ static bool initD3D11Resources(ID3D11Device *device, uint32_t width, uint32_t he
     dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
     if (FAILED(ID3D11Device_CreateDepthStencilState(g_device, &dsd, &g_dssNoWrite)))
         return false;
+    // The Quest controllers' labels draw over everything: docked, the cabinet would hide half of them.
+    dsd.DepthEnable = FALSE;
+    if (FAILED(ID3D11Device_CreateDepthStencilState(g_device, &dsd, &g_dssOff))) g_dssOff = NULL;
 
     D3D11_BLEND_DESC bld = {0};
     bld.RenderTarget[0].BlendEnable = TRUE;
@@ -2361,6 +2648,7 @@ static void rebuildGeometryCache(void) {
             else if(k<6)lblPos=localToWorld(x,.044f,-.148f);
             else lblPos=localToWorld(x,-.072f,-.287f);
         }else if(i==2 || i==3)lblPos=localToWorld(i==2?-.086f:.086f,.104f,-.074f);
+        else if(i>=22)lblPos=i==22?localToWorld(.000f,.104f,-.074f):localToWorld(.030f,.000f,-.190f); // up between the TL and TR labels, down below left/right
         else if(i>=20)lblPos=localToWorld(.030f,i==20?.074f:.036f,i==20?-.136f:-.163f);
         labelAnchors[i] = lblPos;
 
@@ -2434,6 +2722,105 @@ static Mat4 buildEyeMVP(const XrView *view) {
     return MVP;
 }
 
+// Labels for the Quest controllers: set around each controller near their own controls (stick labels
+// above, buttons beside the faceplate, trigger and grip beside the handle), flat to the headset,
+// each with a short stem to its control. Stems first (plain colour), then the label quads (atlas).
+// Returns the stem vertex count; *quads gets the label vertex count.
+static uint32_t buildQuestLabels(OverlayVertex *v, uint32_t *quads) {
+    static const int joint[QUEST_LABELS] = {QUEST_J_SYSTEM, QUEST_J_SECONDARY, QUEST_J_PRIMARY, QUEST_J_STICK,
+                                            QUEST_J_STICK, QUEST_J_STICK, QUEST_J_TRIGGER, QUEST_J_SQUEEZE};
+    const float halfW = 0.034f, halfH = 0.0119f;
+    // Where each label sits from the thumbstick, in metres across and up the view. Across is toward the
+    // controller's outer side (left of the left controller), so the right one mirrors. Side labels
+    // stay on the outer side: docked, the inner side is where the cabinet's own labels are.
+    static const float place[QUEST_LABELS][2] = {
+        {-0.074f,  0.002f}, // menu: inner side
+        {-0.037f,  0.047f}, // Y / B: above, inner
+        { 0.088f,  0.018f}, // X / A: outer side
+        { 0.037f,  0.047f}, // stick click: above, outer
+        {-0.037f,  0.074f}, // stick up/down: top row, inner
+        { 0.037f,  0.074f}, // stick left/right: top row, outer
+        { 0.088f, -0.009f}, // trigger: outer side, lower
+        { 0.088f, -0.036f}, // grip: outer side, below it (kept above the cabinet's top label row when docked)
+    };
+    XrVector3f head = {(g_views[0].pose.position.x + g_views[1].pose.position.x) * .5f,
+                       (g_views[0].pose.position.y + g_views[1].pose.position.y) * .5f - panelHeightOffset,
+                       (g_views[0].pose.position.z + g_views[1].pose.position.z) * .5f};
+    XrVector3f centers[2 * QUEST_LABELS], rights[2 * QUEST_LABELS], ups[2 * QUEST_LABELS];
+    int slots[2 * QUEST_LABELS], n = 0;
+    uint32_t count = 0;
+    *quads = 0;
+    for (int hand = 0; hand < 2; hand++) {
+        int pose = g_questSwap ? 1 - hand : hand;
+        if (!g_questWant[pose]) continue;
+        int shown = 0;
+        for (int k = 0; k < QUEST_LABELS; k++) if (g_questLabels[pose][k][0]) shown++;
+        if (!shown) continue;
+        const float *sp = g_questJoints[hand][QUEST_J_STICK].pivot;
+        const Mat4 *S = &g_questWorld[hand][QUEST_J_STATIC];
+        XrVector3f c = {sp[0] * S->m[0][0] + sp[1] * S->m[1][0] + sp[2] * S->m[2][0] + S->m[3][0],
+                        sp[0] * S->m[0][1] + sp[1] * S->m[1][1] + sp[2] * S->m[2][1] + S->m[3][1],
+                        sp[0] * S->m[0][2] + sp[1] * S->m[1][2] + sp[2] * S->m[2][2] + S->m[3][2]};
+        XrVector3f f = {head.x - c.x, head.y - c.y, head.z - c.z};
+        float fl = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+        if (fl < 0.05f) continue;
+        f = vScale(f, 1.f / fl);
+        // Flat to the headset's own view, so the text reads level wherever the controller is.
+        XrQuaternionf q = g_views[0].pose.orientation;
+        XrVector3f r = {1.f - 2.f * (q.y * q.y + q.z * q.z), 2.f * (q.x * q.y + q.z * q.w), 2.f * (q.x * q.z - q.y * q.w)};
+        XrVector3f u = {2.f * (q.x * q.y - q.z * q.w), 1.f - 2.f * (q.x * q.x + q.z * q.z), 2.f * (q.y * q.z + q.x * q.w)};
+        // A little toward the headset, clear of the controller and the dock.
+        c = vAdd(c, vScale(f, 0.03f));
+        float out = pose == 0 ? -1.f : 1.f;
+        for (int k = 0; k < QUEST_LABELS; k++) {
+            if (!g_questLabels[pose][k][0]) continue;
+            XrVector3f lc = vAdd(vAdd(c, vScale(r, out * place[k][0])), vScale(u, place[k][1]));
+            const float *jp = g_questJoints[hand][joint[k]].pivot;
+            const Mat4 *W = &g_questWorld[hand][joint[k]];
+            XrVector3f a = {jp[0] * W->m[0][0] + jp[1] * W->m[1][0] + jp[2] * W->m[2][0] + W->m[3][0],
+                            jp[0] * W->m[0][1] + jp[1] * W->m[1][1] + jp[2] * W->m[2][1] + W->m[3][1],
+                            jp[0] * W->m[0][2] + jp[1] * W->m[1][2] + jp[2] * W->m[2][2] + W->m[3][2]};
+            // Stem: a thin strip from the control to the nearest point of the label's edge.
+            XrVector3f toA = {a.x - lc.x, a.y - lc.y, a.z - lc.z};
+            float ax = toA.x * r.x + toA.y * r.y + toA.z * r.z, ay = toA.x * u.x + toA.y * u.y + toA.z * u.z;
+            ax = fmaxf(-halfW, fminf(halfW, ax));
+            ay = fmaxf(-halfH, fminf(halfH, ay));
+            XrVector3f b = vAdd(lc, vAdd(vScale(r, ax), vScale(u, ay)));
+            XrVector3f d = {b.x - a.x, b.y - a.y, b.z - a.z};
+            XrVector3f w = {d.y * f.z - d.z * f.y, d.z * f.x - d.x * f.z, d.x * f.y - d.y * f.x};
+            float wl = sqrtf(w.x * w.x + w.y * w.y + w.z * w.z);
+            if (wl > 1e-5f) {
+                w = vScale(w, 0.0007f / wl);
+                XrVector3f p[4] = {vAdd(a, w), vAdd(a, vScale(w, -1.f)), vAdd(b, vScale(w, -1.f)), vAdd(b, w)};
+                static const int order[6] = {0, 1, 2, 0, 2, 3};
+                for (int i = 0; i < 6; i++) {
+                    OverlayVertex s = {p[order[i]].x, p[order[i]].y, p[order[i]].z, 0.f, 0.f, 0.78f, 0.68f, 0.98f, 0.92f};
+                    v[count++] = s;
+                }
+            }
+            centers[n] = lc; rights[n] = vScale(r, halfW); ups[n] = vScale(u, halfH);
+            slots[n++] = CTRL_COUNT + 1 + pose * QUEST_LABELS + k;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        int col = slots[i] % ATLAS_COLS, rowA = slots[i] / ATLAS_COLS;
+        float u0 = (float)col / ATLAS_COLS, u1 = (float)(col + 1) / ATLAS_COLS;
+        float v0 = (float)rowA / ATLAS_ROWS, v1 = (float)(rowA + 1) / ATLAS_ROWS;
+        XrVector3f c0 = vAdd(vAdd(centers[i], vScale(rights[i], -1.f)), vScale(ups[i], -1.f));
+        XrVector3f c1 = vAdd(vAdd(centers[i], rights[i]), vScale(ups[i], -1.f));
+        XrVector3f c2 = vAdd(vAdd(centers[i], rights[i]), ups[i]);
+        XrVector3f c3 = vAdd(vAdd(centers[i], vScale(rights[i], -1.f)), ups[i]);
+        OverlayVertex q[6] = {
+            {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f}, {c1.x, c1.y, c1.z, u1, v1, 1.f, 1.f, 1.f, 1.f},
+            {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f}, {c0.x, c0.y, c0.z, u0, v1, 1.f, 1.f, 1.f, 1.f},
+            {c2.x, c2.y, c2.z, u1, v0, 1.f, 1.f, 1.f, 1.f}, {c3.x, c3.y, c3.z, u0, v0, 1.f, 1.f, 1.f, 1.f},
+        };
+        memcpy(v + count + *quads, q, sizeof q);
+        *quads += 6;
+    }
+    return count;
+}
+
 static bool renderEyeImage(uint32_t imageIndex) {
     if (g_atlasVersion != g_labelVersion || !g_atlasSrv) {
         if (!rebuildLabelAtlas()) return false;
@@ -2470,6 +2857,20 @@ static bool renderEyeImage(uint32_t imageIndex) {
     questLoadFit(false);
     questAdjustKeys();
     bool questDraw = questUpdate();
+    uint32_t questStems = 0, questQuads = 0;
+    // The Quest controllers' labels come up with the game's controls (Show controls), not before.
+    favoriteBadgeUpdate();
+    if (g_questLabelVb) {
+        static OverlayVertex labels[QUEST_LABEL_VERTS];
+        if (questDraw && gameLabels) questStems = buildQuestLabels(labels, &questQuads);
+        questQuads += favoriteBadge(labels + questStems + questQuads);
+        if (questStems + questQuads) {
+            if (SUCCEEDED(ID3D11DeviceContext_Map(g_context, (ID3D11Resource *)g_questLabelVb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+                memcpy(mapped.pData, labels, (questStems + questQuads) * sizeof(OverlayVertex));
+                ID3D11DeviceContext_Unmap(g_context, (ID3D11Resource *)g_questLabelVb, 0);
+            } else questStems = questQuads = 0;
+        }
+    }
 
     D3D11_VIEWPORT vp = {0.f, 0.f, (float)g_eyeWidth, (float)g_eyeHeight, 0.f, 1.f};
     UINT stride = (UINT)sizeof(OverlayVertex), offset = 0;
@@ -2543,6 +2944,18 @@ static bool renderEyeImage(uint32_t imageIndex) {
             ID3D11DeviceContext_PSSetShader(g_context, g_psTex, NULL, 0);
             ID3D11DeviceContext_PSSetShaderResources(g_context, 0, 1, &g_atlasSrv);
             ID3D11DeviceContext_Draw(g_context, g_cachedAtlasCount, g_cachedAtlasOff);
+        }
+        if (g_atlasSrv && questQuads) {
+            ID3D11DeviceContext_IASetVertexBuffers(g_context, 0, 1, &g_questLabelVb, &stride, &offset);
+            ID3D11DeviceContext_OMSetDepthStencilState(g_context, g_dssOff ? g_dssOff : g_dssNoWrite, 0);
+            if (questStems) {
+                ID3D11DeviceContext_PSSetShader(g_context, g_psColor, NULL, 0);
+                ID3D11DeviceContext_Draw(g_context, questStems, 0);
+            }
+            ID3D11DeviceContext_PSSetShader(g_context, g_psTex, NULL, 0);
+            ID3D11DeviceContext_PSSetShaderResources(g_context, 0, 1, &g_atlasSrv);
+            ID3D11DeviceContext_Draw(g_context, questQuads, questStems);
+            ID3D11DeviceContext_IASetVertexBuffers(g_context, 0, 1, &g_vb, &stride, &offset);
         }
     }
 

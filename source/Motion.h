@@ -389,12 +389,24 @@ static NudgeRing *ringAxis(const MotionAxis *m){
 #define GUIDED_ZONE (.2*32768)
 static double guidedSpeed;
 static bool guidedOn(uint64_t now){return guidedPercent<100 && speedDevice && now>=speedUntil;}
+// Plunger guard, X-Arcade on its VPX firmware.
+// Letting the rod go jolts the cabinet, and the tilt sensor inside reads it as a hard shove: a full
+// release recorded on 31 Dec 2026 sent front/back to 62% of full scale and kept it above 3% for
+// 470 ms, so a game began with the tilt bob already swinging. The conventional firmware stopped
+// reporting nudges while the rod was out. This does the same here: no nudge while the plunger is
+// pulled, and for a short while after it comes in.
+// 0.4 s: in that recording the jolt was under 10% of full scale 345 ms after the rod came in.
+#define PLUNGER_GUARD_NS 400000000ULL
+#define PLUNGER_GUARD_PULL .08
+static bool plungerGuard;
+static uint64_t plungerGuardUntil;
+static bool plungerQuiet(uint64_t now){return plungerGuard && now<plungerGuardUntil;}
 static void advanceMotion(MotionAxis *m,uint64_t now){
     double elapsed=now>m->last?(now-m->last)/1e6:0;
     m->last=now;
     NudgeRing *ring=ringAxis(m);
     if(ring){
-        ring->mute=mashing(now);
+        ring->mute=mashing(now) || plungerQuiet(now);
         nudgeRingAdvance(ring,elapsed,m->dead/32768.0);
         m->output=ring->out*32768;
         return;
@@ -438,6 +450,7 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
         advanceMotion(m,now);
         double pull=raw*m->sign;
         double full=m->sign>0?32767:32768;
+        if(plungerGuard && pull>PLUNGER_GUARD_PULL*full)plungerGuardUntil=now+PLUNGER_GUARD_NS;
         m->target=pull>0?pull*(1.0-curvePercent*0.01*(1.0-pull/full)):pull;
         if(m->target>0)m->target=fmin(full,m->target*maxPull*0.01);
         bool guided=guidedOn(now);
@@ -450,10 +463,10 @@ static int sampleMotion(MotionAxis *m,int raw,uint64_t now){
         }
     }else if(ringAxis(m)){
         advanceMotion(m,now);
-        ringAxis(m)->in=raw/32768.0;
+        ringAxis(m)->in=plungerQuiet(now)?0:raw/32768.0;
         if(mashOn)mashPeak[m-motionAxes]=fmax(mashPeak[m-motionAxes],abs(raw)/32768.0);
     }else{
-        m->target=copysign(fmax(0,abs(raw)-m->dead),raw);
+        m->target=plungerQuiet(now)?0:copysign(fmax(0,abs(raw)-m->dead),raw);
         advanceMotion(m,now);
     }
     return motionValue(m);
@@ -648,7 +661,9 @@ static void startMotion(void){
     if(suppression<0 || suppression>100 || recoveryMs<0 || recoveryMs>1000 ||
        maxPull<1 || maxPull>200 || nudgeGain<0 || nudgeGain>200 || smoothMs<0 || smoothMs>100 ||
        releaseMs<0 || releaseMs>500 || curvePercent<0 || curvePercent>100 ||
-       !(settle>=0||smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100||softPlunger))return;
+       false)return;
+    // With no filter chosen, only the plunger guard (below) has work to do.
+    bool anyFilter=settle>=0||smoothMs||(suppression && recoveryMs)||releaseMs||curvePercent||maxPull!=100||nudgeGain!=100||softPlunger;
     if(!recoveryMs)suppression=0;
     DWORD n=GetEnvironmentVariableW(L"DOCKALIGN_INPUT_INI",ini,32768);
     if(n>=32768)return;
@@ -673,7 +688,18 @@ static void startMotion(void){
     }
     // The speed axis needs the plunger's position even with no plunger filter set.
     bool plungerFilter=releaseMs || curvePercent || maxPull!=100;
-    if(plungerFilter || softPlunger)bindMotion(ini,L"Mapping.Plunger0.Position",2);
+    // The plunger guard needs the plunger's position too, and the nudge axes to act on.
+    wchar_t rodMap[512],nudgeMap[512];
+    GetPrivateProfileStringW(L"Input",L"Mapping.Plunger0.Position",L"",rodMap,512,ini);
+    GetPrivateProfileStringW(L"Input",L"Mapping.Nudge0.AccX",L"",nudgeMap,512,ini);
+    plungerGuard=wcsstr(rodMap,L"be320000a0200000") && wcsstr(nudgeMap,L"be320000a0200000");
+    plungerGuardUntil=0;
+    if(!anyFilter && !plungerGuard)return;
+    if(plungerGuard && !motionAxes[0].device){
+        bindMotion(ini,L"Mapping.Nudge0.AccX",0);
+        bindMotion(ini,L"Mapping.Nudge0.AccY",1);
+    }
+    if(plungerFilter || softPlunger || plungerGuard)bindMotion(ini,L"Mapping.Plunger0.Position",2);
     speedDevice=0;
     if(softPlunger)bindSpeed(ini);
     if(speedDevice && guidedPercent<100){
@@ -681,7 +707,11 @@ static void startMotion(void){
         snprintf(line,sizeof line,"Guided return strength %d%%.",guidedPercent);
         report(line);
     }
-    if(!plungerFilter && !speedDevice)motionAxes[2].device=0;
+    if(!plungerFilter && !speedDevice && !plungerGuard)motionAxes[2].device=0;
+    if(plungerGuard){
+        plungerGuard=motionAxes[2].device && (motionAxes[0].device || motionAxes[1].device);
+        report(plungerGuard?"Plunger guard on: no nudge while the plunger is out or for 0.4 s after.":"Plunger guard missing the plunger or nudge axis.");
+    }
     if(settle<0 && (smoothMs || suppression || nudgeGain!=100))report(motionAxes[0].device && motionAxes[1].device?
         "Anti-Jiggy connected.":"Anti-Jiggy missing one or both mapped SDL axes.");
     if(plungerFilter)report(motionAxes[2].device?

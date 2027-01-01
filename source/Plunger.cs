@@ -22,7 +22,7 @@ sealed partial class DockAlign {
     }}
     const string GuidedReturnHelp=
         "Softens the push the ball gets when you guide the plunger home by hand.\n"+
-        "At 60% the plunger meets the ball at about 60% of your hand's speed. Try 60% if a guided plunger knocks the ball too far.\n"+
+        "At 60% the plunger meets the ball at about 60% of your hand's speed. Try 70% first if a guided plunger knocks the ball too far.\n"+
         "100% changes nothing. A plunger you let go launches as usual.\n"+
         "Needs the X-Arcade plunger filter. The plunger in the game comes to rest a moment after your hand.";
     // Full input is 20 strokes a second. VPX's full launch is 7.7, so DockAlign
@@ -50,6 +50,8 @@ sealed partial class DockAlign {
                 throw new Exception("Save a plunger axis in controls first, then turn on the X-Arcade plunger filter.");
             // Sticks rest at zero. Triggers rest at one end and would read as a constant speed.
             int partner=axis==512?513:axis==513?512:axis==515?516:axis==516?515:0;
+            // On the VPX firmware the plunger has Axis 6 to itself. Axis 3 is unused there and rests at zero.
+            if(axis==517 && XrVpxDevice(position[0]))partner=514;
             if(partner==0)
                 throw new Exception("The X-Arcade plunger filter needs the plunger on a stick axis (Axis 1, 2, 4 or 5).");
             if(speed.Length>0 && !OwnSpeed(speed))

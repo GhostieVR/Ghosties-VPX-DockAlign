@@ -215,6 +215,10 @@ sealed partial class DockAlign {
             Expect(NextTable(firstTable)==null,"single table and unrelated files");
             Write(second,"");
             Expect(NextTable(firstTable)==second && NextTable(second)==firstTable,"random selection excludes current table");
+            Expect(VrStatus("[PlayerVR]\r\nAskToTurnOn = 0\r\n",true)=="On" && VrStatus("[PlayerVR]\nAskToTurnOn=1\n",true)=="Autodetect" &&
+                   VrStatus("[PlayerVR]\r\nAskToTurnOn = 2\r\n",true)==VrOff && VrStatus("[PlayerVR]\r\nAskToTurnOn = 2\r\n",false)==VrOff,"VR switch read from the VPX profile");
+            Expect(VrStatus("[Player]\r\nAskToTurnOn = 0\r\n",true)==VrOff && VrStatus("",true)==VrOff && VrStatus("",false)=="VPX default" &&
+                   VrStatus("[PlayerVR]\r\nAskToTurnOn = 7\r\n",true).StartsWith("Unrecognized"),"unset VR switch is off on 10.9 only, odd values are reported");
             TestTransfer(dir);
             TestTables(dir);
             if(args.Length>1 && args[1]=="live")Console.WriteLine("GitHub latest "+LatestRelease().Tag);

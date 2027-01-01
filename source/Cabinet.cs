@@ -11,6 +11,8 @@ sealed partial class DockAlign {
         readonly Binding[] positions;
         public Action<int> Edit;
         public bool FactoryRod=true;
+        // The VPX firmware gives the rod its own axis and each button its own input.
+        public bool OwnRodAxis;
         public int[] NudgePeaks=new int[2],CurrentAxes=new int[2];
         public string CurrentText {get{return "X "+CurrentAxes[0]+"%    Y "+CurrentAxes[1]+"%";}}
         public string NudgeText {get{return "X "+NudgePeaks[0]+"%    Y "+NudgePeaks[1]+"%";}}
@@ -22,8 +24,10 @@ sealed partial class DockAlign {
         const int W=1420,H=728;
         static Color Ink=Color.FromArgb(22,32,51), Paper=Color.FromArgb(242,245,251),
                      Mint=Color.FromArgb(24,176,126), Purple=Color.FromArgb(113,68,196);
-        public Cabinet(ListView list, Hardware hardware, ProgressBar rod) {
-            grid=list;model=hardware;travel=rod;positions=model.Layout(true);hits=new Rectangle[positions.Length];
+        // ownInputs: the X-Arcade on its VPX firmware, where no two buttons share an input.
+        public Cabinet(ListView list, Hardware hardware, ProgressBar rod):this(list,hardware,rod,null){}
+        public Cabinet(ListView list, Hardware hardware, ProgressBar rod, Binding[] ownInputs) {
+            grid=list;model=hardware;travel=rod;positions=ownInputs??model.Layout(true);OwnRodAxis=ownInputs!=null;hits=new Rectangle[positions.Length];
             DarkCaption(this);Icon=AppIcon;Text=Brand+"   /   Live cabinet map";
             DoubleBuffered=true; BackColor=Ink; KeyPreview=true;
             StartPosition=FormStartPosition.CenterParent;
@@ -70,11 +74,11 @@ sealed partial class DockAlign {
             using(var brush=new LinearGradientBrush(rect,a,b,80f))g.FillEllipse(brush,rect);
         }
         bool Active(int i){return i>=0 && i<grid.Items.Count && grid.Items[i].BackColor==PressedRow;}
-        void ActionTag(Graphics g,int i,string title,int x,int y,int w){
+        void ActionTag(Graphics g,int i,string title,int x,int y,int w,bool small=false){
             Color c=Active(i)?Mint:chosen==i?Purple:Ink;
             bool lit=Active(i)||chosen==i;
             if(lit)Box(g,c,x-w/2,y,w,28,7);
-            Label(g,title,title.Length>13&&w<130?13:16,Active(i)?Ink:!lit && title=="Assign"?Muted:Paper,x-w/2,y,w,28);
+            Label(g,title,small||(title.Length>13&&w<130)?13:16,Active(i)?Ink:!lit && title=="Assign"?Muted:Paper,x-w/2,y,w,28);
             hits[i]=new Rectangle(x-w/2,y,w,28);
         }
         void ButtonAt(Graphics g,int i,string title,int x,int y){
@@ -113,13 +117,13 @@ sealed partial class DockAlign {
             g.TranslateTransform((ClientSize.Width-W*k)/2,(ClientSize.Height-H*k)/2);
             g.ScaleTransform(k,k);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             GhostArt.Draw(g,24,13,50);Label(g,model.Name,25,Color.White,85,12,208,52,true);
-            Box(g,Purple,294,23,149,31,15);Label(g,model.Mode.ToUpperInvariant(),16,Color.White,294,23,149,31);
+            Box(g,Purple,294,23,149,31,15);Label(g,OwnRodAxis?"VPX FIRMWARE":model.Mode.ToUpperInvariant(),16,Color.White,294,23,149,31);
             Label(g,grid.Items.Count==positions.Length?"Press a button to test it. Click a mapped button to change its actions.":"Reference layout   /   Connect the cabinet for live input.",18,Paper,476,17,912,44);
             Box(g,Color.FromArgb(7,13,25),22,87,1376,498,74);
             Box(g,Field,27,76,1366,500,70);
             Box(g,Ink,586,113,248,44,12);Label(g,"X - A R C A D E",20,Paper,586,113,248,44);
             Stick(g,134,318,"LEFT STICK","Cabinet nudge",Teal);
-            Stick(g,910,318,"RIGHT STICK","Plunger (up/down)",Color.FromArgb(193,170,255));
+            Stick(g,910,318,"RIGHT STICK",OwnRodAxis?"Four directions":"Plunger (up/down)",Color.FromArgb(193,170,255));
             Label(g,"Shared X/Y input",16,Paper,34,380,200,25);
             Label(g,"Now",15,Teal,34,405,200,22);
             Label(g,grid.Items.Count==0?"Connect to test":CurrentText,16,Paper,34,427,200,22);
@@ -134,12 +138,21 @@ sealed partial class DockAlign {
                     if(source!=null)title=source.Label;
                 }
                 bool unknown=row.Unknown;
-                if(title=="Unassigned")title=unknown?"Identify":"Assign";
-                if(pos.Shape!="button" && pos.Shape!="east" && pos.Shape!="west")title=row.Code+"  "+title;
+                // The grid text carries the Alt action after its mark. The map draws it on its own line.
+                int altAt=title.IndexOf(ControlSetup.AltMark,StringComparison.Ordinal);
+                string altTitle=altAt<0?"":title.Substring(altAt+ControlSetup.AltMark.Length);
+                if(altAt>=0)title=title.Substring(0,altAt);
+                if(title=="Unassigned")title=unknown?"Identify":altTitle!=""?"—":"Assign";
+                if(altTitle!="" && pos.Shape!="button")title+=" ✱";
+                if(pos.Shape=="left" || pos.Shape=="right")title=row.Code+"  "+title;
 
                 switch(pos.Shape){
                     case "button":
                         ButtonAt(g,i,title,pos.X,pos.Y);
+                        // The two top buttons have the stick captions below them: their Alt action goes beside the tag.
+                        if(altTitle!="" && (pos.Id=="coin" || pos.Id=="start"))Label(g,"Alt: "+altTitle,13,Teal,pos.X+62,pos.Y+41,120,28,true);
+                        else if(altTitle!="")Label(g,"Alt: "+altTitle,13,Teal,pos.X-62,pos.Y+66,124,16);
+                        if(row.Alt)using(var pen=new Pen(Teal,4))g.DrawEllipse(pen,pos.X-37,pos.Y-37,74,74);
                         if(unknown || row.Group!=""){
                             Color edgeColor=unknown?Color.DarkOrange:row.LinkColor;
                             using(var pen=new Pen(edgeColor,5))g.DrawEllipse(pen,pos.X-36,pos.Y-36,72,72);
@@ -158,8 +171,11 @@ sealed partial class DockAlign {
                         int edge=pos.Shape=="left"?12:1386;
                         Box(g,Active(i)?Mint:row.Group!=""?row.LinkColor:Color.Firebrick,edge,122,22,74,10);
                         hits[i]=Rectangle.Union(hits[i],new Rectangle(edge,122,22,74));break;
-                    case "west":ActionTag(g,i,"← "+title,pos.X,pos.Y+9,114);break;
-                    case "east":ActionTag(g,i,title+" →",pos.X-4,pos.Y+9,108);break;
+                    // Long titles (an Alt mark, "Menu right") drop to the small size so they are not cut off.
+                    case "west":ActionTag(g,i,"← "+title,pos.X,pos.Y+9,114,OwnRodAxis || title.Length>9);break;
+                    case "east":ActionTag(g,i,title+" →",pos.X-4,pos.Y+9,110,OwnRodAxis || title.Length>9);break;
+                    case "north":ActionTag(g,i,"↑ "+title,pos.X,pos.Y+9,114,OwnRodAxis || title.Length>9);break;
+                    case "south":ActionTag(g,i,title+" ↓",pos.X-4,pos.Y+9,110,OwnRodAxis || title.Length>9);break;
                 }
                 if(row.Group!="" && pos.Shape!="button"){
                     Box(g,row.LinkColor,pos.X-30,pos.Y+31,60,23,8);
@@ -168,14 +184,19 @@ sealed partial class DockAlign {
             }
             Disc(g,710,333,84,Ink,Color.Gray);Disc(g,710,333,74,Color.White,Color.LightSteelBlue);
             Label(g,"TRACKBALL",14,Muted,618,429,184,28);
-            Label(g,FactoryRod?"Plunger / YR":"Selected plunger",21,Paper,38,585,227,40,true);
+            Label(g,FactoryRod?(OwnRodAxis?"Plunger":"Plunger / YR"):"Selected plunger",21,Paper,38,585,227,40,true);
             Box(g,Color.FromArgb(64,77,101),267,596,961,18,9);
             int fill=961*travel.Value/100;
             if(fill>0)Box(g,Mint,267,596,fill,18,Math.Min(9,fill/2));
             Label(g,travel.Value+"%",23,Paper,1240,581,132,48);
-            Label(g,"Matching link colors and labels identify buttons that share one input. Editing either button changes both.",17,Paper,38,626,1110,27,true);
+            Label(g,OwnRodAxis?"Every button has its own input. Teal ring: the Alt button. Teal text: the action with Alt held (✱ on a stick direction)."
+                :"Matching link colors and labels identify buttons that share one input. Editing either button changes both.",17,Paper,38,626,1110,27,true);
+
             Label(g,"Moving the left stick and nudging the cabinet send the same X/Y inputs (APAD). VPX applies the same nudge settings to both.",17,Color.PaleTurquoise,38,654,1110,26,true);
-            Label(g,FactoryRod?"The right stick and rod share Axis 5. Stick down pulls the plunger. Cabinet nudging pauses until the rod is released."
+            if(OwnRodAxis)Label(g,FactoryRod?"The rod has Axis 6 to itself. The right stick no longer moves the plunger."
+                :"The right stick no longer moves the plunger. The meter follows your selected plunger input.",
+                17,Color.LightSkyBlue,38,682,1110,26,true);
+            else Label(g,FactoryRod?"The right stick and rod share Axis 5. Stick down pulls the plunger. Cabinet nudging pauses until the rod is released."
                 :"The cabinet rod and vertical right stick share Axis 5. The meter follows your selected plunger input.",
                 17,Color.LightSkyBlue,38,682,1110,26,true);
             Box(g,Purple,1160,650,224,48,12);Label(g,"Back to setup",19,Color.White,1160,650,224,48);

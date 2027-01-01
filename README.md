@@ -49,7 +49,7 @@ On the X-Arcade Arcade2TV-XR, the VR games list shows a model of the cabinet und
 
 - **Windows x64** with working OpenXR and two tracked controllers in fixed holders.
 - **VPX BGFX x64.** See the table below.
-- **A cabinet that holds both controllers in the same place every time.** The **X-Arcade Arcade2TV-XR** has a built-in layout for purple Pinball/Solo mode. Other cabinets use the generic mode with learnable buttons.
+- **A cabinet that holds both controllers in the same place every time.** The **X-Arcade Arcade2TV-XR** has a built-in layout, in purple Pinball/Solo mode or on X-Arcade's dedicated VPX firmware. Other cabinets use the generic mode with learnable buttons.
 
 | VPX | Builds | What works |
 | --- | --- | --- |

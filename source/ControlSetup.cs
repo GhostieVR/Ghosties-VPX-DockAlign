@@ -212,13 +212,50 @@ sealed partial class DockAlign {
                 return name==""?p:name;
             }));
         }
-        void RestoreDefaults(){
-            for(int i=0;i<rows.Length;i++)if(Source(i)==i)SetActions(i,rows[i].Defaults);
+        // On the VPX firmware the cabinet's own mappings are replaced as a whole, VPX's Alt layer included.
+        bool clearMain;
+        Label modeNote;
+        bool VpxFirmware {get{return model==XR && Selected!=null && XrVpxDevice(Selected.Id);}}
+        void RestoreDefaults(int layout=0){
+            bool vpx=VpxFirmware;
+            for(int i=0;i<rows.Length;i++)if(Source(i)==i){
+                if(vpx){rows[i].AltActions=XrVpxAltActions(layout,rows[i]);rows[i].Alt=XrVpxIsAlt(layout,rows[i]);}
+                SetActions(i,vpx?XrVpxActions(layout,rows[i]):rows[i].Defaults);
+            }
             clearOthers=otherPorts.Length>0;
+            clearMain=vpx;
+        }
+        // Which layout Restore default actions applies on the VPX firmware. -1 when cancelled.
+        int ChooseLayout(){
+            using(var f=new Form{Text=Brand+"   /   Restore actions",Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,
+                MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(470,236)}){
+                var note=new Label{Text="Choose the layout to restore. It replaces every action on the cabinet's buttons, including VPX's own layout and its Alt layer. Learned inputs, plunger and nudge stay in place. Save to apply.",Bounds=new Rectangle(18,14,434,82)};
+                var pick=new ComboBox{Name="LayoutPick",DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(18,102,434,30)};
+                pick.Items.AddRange(XrVpxLayouts);pick.SelectedIndex=0;
+                var detail=new Label{Bounds=new Rectangle(18,138,434,44),ForeColor=Muted};
+                EventHandler describe=delegate{detail.Text=pick.SelectedIndex==0
+                    ?"DockAlign's layout: Alt on L6, menus on the right stick, and R3 and R6 under the right palm left empty."
+                    :"VPX's own layout for this firmware, with its Alt layer on L4.";};
+                pick.SelectedIndexChanged+=describe;describe(null,null);
+                var ok=new Button{Text="Restore",DialogResult=DialogResult.OK,Bounds=new Rectangle(244,188,100,34)};
+                var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(352,188,100,34)};
+                f.Controls.AddRange(new Control[]{note,pick,detail,ok,cancel});
+                f.AcceptButton=ok;f.CancelButton=cancel;Style(f,ok);
+                return f.ShowDialog(this)==DialogResult.OK?pick.SelectedIndex:-1;
+            }
         }
         // Shown on load when VPX's Xbox 360 layout is found on the cabinet. People may not know they applied it.
         void OfferUndo(){
             if(IsDisposed || grid.Items.Count==0 || learning>=0 || detecting)return;
+            if(VpxFirmware){
+                if(MessageBox.Show(this,"VPX has applied its own Arcade2TV-XR layout to the cabinet. It gives every button an action, including the ones under your palms, and adds an Alt layer on L4."+
+                    "\n\nReplace it with DockAlign's layout now? This saves. Learned inputs, plunger and nudge stay as they are. A backup is kept."+
+                    "\n\nChoose No to keep VPX's layout. Restore default actions offers both layouts later.",
+                    "Replace VPX's layout",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                RestoreDefaults();
+                SaveChanges(false);
+                return;
+            }
             string other=otherPorts.Length==0?"":"\n\nIt also mapped the cabinet's other port, which DockAlign leaves unused: "+PortNames()+". Those mappings will be removed.";
             if(MessageBox.Show(this,"VPX has applied its Xbox 360 controller defaults to the X-Arcade. They make some buttons do two things, such as Play also moving to the previous game."+other+
                 "\n\nUndo them now? This restores this model's default actions and saves. Learned inputs, plunger and nudge stay as they are. A backup is kept.",
@@ -237,9 +274,9 @@ sealed partial class DockAlign {
                 editor.started=true;
                 editor.Scan();
                 if(editor.devices.Items.Count==0)
-                    return "No controller detected. Connect the X-Arcade, switch it to purple mode and try again.";
+                    return "No controller detected. Connect the X-Arcade, switch it to purple mode (or use its VPX firmware) and try again.";
                 if(editor.Selected==null || editor.Selected.Model!=XR)
-                    return "DockAlign could not tell which controller is the X-Arcade's main port. Check that it is in purple mode, or choose the port in Open controls.";
+                    return "DockAlign could not tell which controller is the X-Arcade's main port. Check that it is in purple mode or on its VPX firmware, or choose the port in Open controls.";
                 return editor.SaveSelectedDefaults(out savedId,out undid);
             }
         }
@@ -289,11 +326,12 @@ sealed partial class DockAlign {
             MaximizeBox = false;
             MinimizeBox = false;
             var header=Banner(this,"Cabinet controls",model.Name+"    /    "+model.Mode,57,216);
+            modeNote=header.Controls.OfType<Label>().LastOrDefault();
             var map = new Button { BackColor=Color.FromArgb(94,55,165), ForeColor=Color.White, FlatStyle=FlatStyle.Flat };
             Place(map, "View live cabinet map", 419, 9, 188, 38);map.BringToFront();cabinetMap=map;
             map.Click += (s,e) => {
                 bool identify=false;
-                using(var picture=new Cabinet(grid,model,travel)){
+                using(var picture=new Cabinet(grid,model,travel,VpxFirmware?LayoutOf(model,Selected.Id,true):null)){
                     picture.NudgePeaks=peak;picture.CurrentAxes=currentAxes;
                     picture.FactoryRod=Pull!=null && Pull.Standard;
                     picture.Edit=i=>{
@@ -324,6 +362,11 @@ sealed partial class DockAlign {
             Place(reset,"Restore default actions",375,389,232,37);
             reset.Click+=(s,e)=>{
                 if(grid.Items.Count==0 || learning>=0 || detecting)return;
+                if(VpxFirmware){
+                    int layout=ChooseLayout();
+                    if(layout>=0)RestoreDefaults(layout);
+                    return;
+                }
                 string other=otherPorts.Length==0?"":" This also removes what VPX mapped to the cabinet's unused port ("+PortNames()+").";
                 if(MessageBox.Show(this,"Restore this model's default actions?"+other+" Learned inputs stay in place. Save to apply.","Restore actions",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
                 RestoreDefaults();
@@ -371,14 +414,14 @@ sealed partial class DockAlign {
             Place(apply,"Save all",451,776,156,36);
             Style(this,map,edit,tunePlunger,tune,apply);map.Name="LiveMap";header.Controls.Add(map);map.Visible=model==XR;
             help.SetToolTip(map,"Test live inputs on the cabinet map. Click a position to edit its actions.");
-            help.SetToolTip(devices,"Choose the main cabinet port in purple mode. Save before switching ports.");
+            help.SetToolTip(devices,"Choose the main cabinet port: purple mode, or the single device of the VPX firmware. Save before switching ports.");
             help.SetToolTip(refresh,"Scan for controllers again. Save first because this reloads your mappings.");
             help.SetToolTip(edit,"Choose one or more VPX actions for this input. Linked positions change together.");
             help.SetToolTip(swap,"Exchange the actions of two inputs. Their physical positions stay the same.");
             help.SetToolTip(reset,"Restore the default actions while keeping learned inputs. Save to keep the changes.");
             help.SetToolTip(learn,"Select a row, click here, then press the physical control to identify its signal. Click again to cancel.");
             help.SetToolTip(detect,"Start with the plunger at rest. Pull fully, hold briefly and release within 12 seconds. Keep both sticks still.");
-            help.SetToolTip(pull,"Choose the axis that moves when you pull. The XR usually shares Axis 5 with the right stick.\nFor a separate port, select Show all devices and axes. Save all and reopen VPX.\nThe VR games list uses this mapping to move the plunger on the cabinet.");
+            help.SetToolTip(pull,"Choose the axis that moves when you pull. In purple mode the XR shares Axis 5 with the right stick. On its VPX firmware the plunger is Axis 6.\nFor a separate port, select Show all devices and axes. Save all and reopen VPX.\nThe VR games list uses this mapping to move the plunger on the cabinet.");
             help.SetToolTip(reverse,"Check this if the meter falls as you pull. A released plunger should read near zero.");
             help.SetToolTip(showAxes,"Show axes from every controller, including separate plungers. This only expands the list.");
             help.SetToolTip(travel,"Pull slowly and watch the percentage rise. Release and check that it returns to zero.\nIf it runs backward, try Reverse pull. If it stays still, try Detect plunger.\nSave all and reopen VPX to check the plunger in the VR games list.");
@@ -493,12 +536,13 @@ sealed partial class DockAlign {
                        .ToArray();
             if (rest.Length < model.MinAxes || SDL.SDL_GetNumJoystickHats(handle) < model.MinHats ||
                 SDL.SDL_GetNumJoystickButtons(handle) < model.MinButtons)
-                throw new Exception("Expected the purple-mode main port. Check the mode and refresh.");
+                throw new Exception("Expected the X-Arcade's main port, in purple mode or on its VPX firmware. Check the mode and refresh.");
             nudgeButton.Enabled=analog.Enabled=rest.Length>=2;
             if(model==Generic || !analog.Enabled)analog.Checked=false;
             if(model==Generic)showAxes.Checked=true;
             bool split = model.SplitTriggers(rest);
-            rows = model.Layout(split);
+            rows = LayoutOf(model,Selected.Id,split);
+            int pullAxis=PullAxisOf(model,Selected.Id);
             string current = InitialSettings(ControlSource);
             loadedControls=current;
             bool saved = File.Exists(Path.Combine(InputData, Selected.Id + ".preset"));
@@ -509,9 +553,9 @@ sealed partial class DockAlign {
                 if (device != Selected)
                     opened.Add(h);
                 for (int i = 0; i < SDL.SDL_GetNumJoystickAxes(h); i++)
-                    allAxes.Add(new PullInput { Standard=device==Selected && i==model.PullAxis, Device = device, Handle = h, Index = i });
+                    allAxes.Add(new PullInput { Standard=device==Selected && i==pullAxis, Device = device, Handle = h, Index = i });
             }
-            var preferred = allAxes.FirstOrDefault(p => p.Device == Selected && p.Index == model.PullAxis);
+            var preferred = allAxes.FirstOrDefault(p => p.Device == Selected && p.Index == pullAxis);
             int sensorCount;
             int.TryParse(Read(current,"Input","PlungerSensorCount"),out sensorCount);
             for(int i=Math.Min(100,sensorCount)-1;i>=0;i--){
@@ -557,7 +601,16 @@ sealed partial class DockAlign {
             clearOthers=false;
             otherPorts=new string[0];
             vpxDefaults=false;
-            if(model==XR){
+            clearMain=false;
+            if(modeNote!=null)modeNote.Text=model.Name+"    /    "+(VpxFirmware?"VPX firmware":model.Mode);
+            if(VpxFirmware){
+                // A chord on the cabinet is VPX's own layout: DockAlign never writes one.
+                if(vpxDefaults=PadChords(current,Selected.Id) && !File.Exists(model.SignalFile(Selected.Id))){
+                    feedback.Text="VPX's own layout is on the X-Arcade. Restore default actions and save to replace it.";
+                    if(IsHandleCreated)BeginInvoke((MethodInvoker)OfferUndo);
+                }
+            }
+            else if(model==XR){
                 string rod=saved?File.ReadAllText(Path.Combine(InputData,Selected.Id+".preset")).Trim():Selected.Id;
                 otherPorts=OtherPorts(current,Selected.Id,rod);
                 if(vpxDefaults=otherPorts.Length>0 || StrayThresholds(current,Selected.Id,rows)){
@@ -1062,7 +1115,12 @@ sealed partial class DockAlign {
             }catch(Exception e){MessageBox.Show(this,e.Message,"Nudge settings");}
         }
         int SelectedRow(){return grid.SelectedIndices.Count==0?-1:grid.SelectedIndices[0];}
-        static string ActionDetail(Binding r){return String.Join(" + ",r.Actions.Select(a=>Actions[a]));}
+        static string ActionDetail(Binding r){
+            return (r.Alt?"Alt button. ":"")+String.Join(" + ",r.Actions.Select(a=>Actions[a]))+
+                (r.AltActions.Length==0?"":"\nWith Alt held: "+String.Join(" + ",r.AltActions.Select(a=>Actions[a])));
+        }
+        // Shown after a row's action when it has an Alt action. The live map cuts the text here.
+        internal const string AltMark="   ·   Alt: ";
         int Source(int i){
             if(rows[i].Shared=="")return i;
             int owner=Array.FindIndex(rows,r=>r.Signal==rows[i].Shared);
@@ -1074,9 +1132,9 @@ sealed partial class DockAlign {
                 var src=rows[Source(i)];
                 var item=grid.Items[i];
                 item.ForeColor=src.Group==""?Light:src.LinkColor;
-                item.SubItems[1].Text=src.Label;
+                item.SubItems[1].Text=src.Label+(src.AltActions.Length==0?"":AltMark+ShortAction(src.AltActions));
                 item.SubItems[2].Text=(src.Group==""?"":src.Group+"  ")+Describe(src.Signal);
-                item.ToolTipText=rows[i].Place+"\n"+(src.Actions.Length==0?"Unassigned":ActionDetail(src))+"\n"+
+                item.ToolTipText=rows[i].Place+"\n"+(src.Actions.Length==0 && src.AltActions.Length==0 && !src.Alt?"Unassigned":ActionDetail(src))+"\n"+
                     (src.Group==""?"Double-click to edit actions.":"Changes also apply to "+String.Join(", ",rows.Where(x=>x!=rows[i] && x.Group==src.Group).Select(x=>x.Place))+".");
             }
         }
@@ -1093,10 +1151,17 @@ sealed partial class DockAlign {
         void EditActions(int i,IWin32Window owner){
             if(!Editable(i))return;
             i=Source(i);
-            using(var f=new ActionEditor(rows[i]))if(f.ShowDialog(owner)==DialogResult.OK)SetActions(i,f.Result);
+            using(var f=new ActionEditor(rows[i],VpxFirmware))if(f.ShowDialog(owner)==DialogResult.OK){
+                if(VpxFirmware){
+                    if(f.IsAlt)foreach(var r in rows)r.Alt=false;
+                    rows[i].Alt=f.IsAlt;rows[i].AltActions=f.AltResult;
+                }
+                SetActions(i,f.Result);
+            }
         }
         void Exchange(int i,int j){
             i=Source(i);j=Source(j);if(i==j)return;
+            var oldAlt=rows[i].AltActions;rows[i].AltActions=rows[j].AltActions;rows[j].AltActions=oldAlt;
             var old=rows[i].Actions;SetActions(i,rows[j].Actions);SetActions(j,old);
         }
         void SwapActions(){
@@ -1147,6 +1212,7 @@ sealed partial class DockAlign {
                 return text;
             };
             Func<string,string> update=text=>{
+                if(clearMain)text=ClearPadActions(text,id);
                 if(!all)return clear(MapButtons(text,id,rows,before,model.Name));
                 if(previous!=Pull.Device.Id && Uses(Read(text,"Input","Mapping.Plunger0.Position"),previous)){
                     text=Put(text,"Input","Mapping.Plunger0.Position","");
@@ -1184,6 +1250,8 @@ sealed partial class DockAlign {
             SaveControlFiles(changes,originals);
             if(model==XR)ExportWheelLabels(sync?merged:next,id);
             before=rows.Select(r=>r.Signal).ToArray();
+            foreach(var r in rows)r.WasAlt=r.Alt;
+            clearMain=false;
             DialogResult=DialogResult.OK;
         }
     }

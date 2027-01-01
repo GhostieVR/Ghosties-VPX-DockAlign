@@ -15,8 +15,19 @@ static void publishPull(int value){
     char text[16];sprintf(text,"%d",value);
     SetEnvironmentVariableA("DOCKALIGN_PULL",value?text:NULL);
 }
+// The X-Arcade's right stick on its VPX firmware (axes 3 and 4), for the VR model. Thousandths of full travel.
+static int lastStick[2];
+static void publishStick(int x,int y){
+    x=x*1000/32768;y=y*1000/32768;
+    if(abs(x)<60)x=0;
+    if(abs(y)<60)y=0;
+    if(abs(x-lastStick[0])<15 && abs(y-lastStick[1])<15 && (x || y || (!lastStick[0] && !lastStick[1])))return;
+    lastStick[0]=x;lastStick[1]=y;
+    char text[32];sprintf(text,"%d %d",x,y);
+    SetEnvironmentVariableA("DOCKALIGN_STICK",x || y?text:NULL);
+}
 static void resetWheelInput(void){
-    sampled=false;previousMask=0;showGameLabels=false;favoriteSince=0;publishPull(0);
+    sampled=false;previousMask=0;showGameLabels=false;favoriteSince=0;publishPull(0);publishStick(0,0);
     SetEnvironmentVariableA("DOCKALIGN_KEYS",NULL);
     publishFavorite(false,0);
 }
@@ -675,6 +686,7 @@ static void wheelFrame(unsigned id,void *ctx,void *data){
     unsigned mask=0;
     for(int i=0;i<22;i++)if(pressed(joy,signals[i]))mask|=1u<<i;
     publishPull(readPull(&pull,device,joy,now));
+    if(strlen(device)>=31 && !_strnicmp(device+15,"be320000a0200000",16))publishStick(wheelAxis(joy,3),wheelAxis(joy,4));
     bool held=(mask&FAVORITE_BIT)!=0;
     int favorite=favoriteAction(held,sampled?(previousMask&FAVORITE_BIT)!=0:held,(shortcuts&FAVORITE_BIT)!=0,now);
     if(favorite==1 && !switchFavoritesFilter())roomLog("Favorites filter unavailable. The games list is not ready.");

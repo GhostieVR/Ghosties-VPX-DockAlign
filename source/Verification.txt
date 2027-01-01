@@ -1,3 +1,86 @@
+1.15.0, December 31, 2026
+
+Packaging. Built in DockAlign-1.15.0-rc from the 1.14.1 sources (1.14.1
+was packaged but never published, so its VR in VPX row ships here).
+DockAlign.exe, layer\DockAlign.dll and plugin\DockAlignPlugin.dll are
+all rebuilt; the exe reports 1.15.0.0. The PinOne Mini work is not in
+this release. On the release build these pass: Build-Test (31 lines),
+Test-Preferences (69 checks), Test-Update, Test-Tables, Test-Return,
+Test-Auto, Test-Auto -Standalone109 -CabinetOverlay, and
+Test-Compatibility -Standalone109 against 10.9.0 RC5. Not run:
+MotionTest, Test-Scale, Test-Standard.
+
+X-Arcade VPX firmware v1.03 (Hardware.cs XrVpxFamily, cabinet_xr.c
+xrVpxDevice). One HID joystick, USB 32BE:20A0, 6 axes, 24 buttons,
+1 hat; matched on its USB ids because the four characters after the bus
+in the SDL id are a checksum of the name. The profile id stays
+arcade2tv-xr-purple-v1 so saved files keep working. Button numbers come
+from VPX's own table for the device (SDLInputHandler.h,
+ARCADE2TV_XR_PINBALL); axes 3/4 are the right stick, 5 the plunger,
+0/1 the tilt sensor and the left stick together (the owner confirmed on
+the cabinet that the left stick nudges). Purple-mode repairs in
+RestoreRows are skipped for this device. Played on one cabinet on
+10.9.0 RC5; not tried on 10.8.1.
+
+Layouts and Alt layer. Restore default actions offers DockAlign's
+layout and VPX's. An Alt row is saved as "alt=<row>" in the .inputs
+file and as "dev;alt & dev;button" combinations in the ini. Only
+two-member combinations of the cabinet's own inputs that include the
+Alt input are owned; any other combination is kept. Restoring defaults
+clears the cabinet's plain mappings first. ControlsTest covers saving,
+loading, inferring the Alt row from an ini, moving Alt, validation,
+both layouts, and swapping the two layouts back and forth with nothing
+left behind. Whether the owner's VPX build suppresses the plain action
+when Alt + button is pressed was not measured (VPX master does).
+
+Plunger guard (Motion.h plungerQuiet). With the plunger and nudge both
+mapped to the new device, nudge input is zeroed while the pull is above
+8% and for 0.4 s after. Basis: one recording where a release read 62%
+on the Y tilt axis, under 10% after 345 ms. It starts even when no
+other filter is chosen. No MotionTest case was added; the owner played
+it at 0.7 s and asked for shorter, 0.4 s was not played before
+packaging.
+
+VR layer. CTRL_COUNT 24 with stick up/down; the right stick of the
+model follows DOCKALIGN_STICK from the plugin on the new firmware (the
+left stick does not move there). Quest controller labels resolve from
+OpenXR mappings, show the games-list actions and only while Show
+controls is on. Favorite badge: one atlas slot, drawn with the Quest
+label buffer, placed from settings\favorite-heart.txt (cm, default
+0 25 30), moved with Ctrl+Shift keys; pulse and "Removed" only when R8
+was down within 2.5 s. The owner saw the Quest labels and the badge in
+the headset; the pulse and the L2 gating were checked in offline
+renders and by code only.
+
+Other. Guided return hint says 70% first. New-install Raise player is
+-1 cm (Capture.cs), was -2.
+
+1.14.1, December 30, 2026
+
+Packaging. Built in DockAlign-1.14.1-rc from the 1.14.0 sources. Only
+DockAlign.exe is rebuilt; it reports 1.14.1.0. layer\DockAlign.dll is
+byte for byte the 1.14.0 file, and plugin\DockAlignPlugin.dll and
+plugin.cfg are the 1.13.11 files. On the release build:
+Test-Preferences, Test-Update and Test-Tables (10.9 player: 10.9.0 RC5,
+build 7546) pass. The suites that exercise the layer and plugin were not
+rerun: neither changed.
+
+VR in VPX row (Status.cs VrStatus). Status and backups reads
+PlayerVR.AskToTurnOn from the normal VPX profile and shows On (0),
+Autodetect (1) or Off (2) with a short note. An unset value counts as
+Off on 10.9, VPX's default on a PC, and shows as VPX default on 10.8.
+The row is plain text, not amber: Off is a valid choice for controls
+only. Reason: the 10.9 startup wizard (StartupWizardModel.cpp,
+ApplyModePreset) writes AskToTurnOn = 2 for every display mode except
+VR. It writes nothing under [Input] or [Plugin.*]. Two checks added to
+PreferencesTest.cs. The row was not viewed on a 10.8 installation.
+
+VPX 10.9.0 RC5 (build 7546), checked without a headset on 1.14.0:
+LayoutTest resolves all 35 layout items from the RC5 PDB (13 moved since
+RC4, build 7482), Test-Compatibility -Standalone109 passes, and a live
+plugin load in a copy of RC5 logs "Games list layout confirmed against
+the running VPX". Not played in a headset on RC5.
+
 1.14.0, December 29, 2026
 
 Packaging. Built in DockAlign-1.14.0-rc from the 1.13.17 sources.
