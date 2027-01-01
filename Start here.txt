@@ -1,6 +1,6 @@
 Ghostie's DockAlign  |  VR cabinets  |  VPX BGFX for Windows x64
 
-DockAlign 1.15.0
+DockAlign 1.15.1
 
 The official Windows BGFX x64 standalone build 7267 is verified for alignment.
 Extract the full VPX package, including its assets. Start VPX once and check your table library. Close VPX. In Automatic alignment,
@@ -360,7 +360,7 @@ Recommended location
 Keep DockAlign in your own vPinball folder, for example C:\vPinball\DockAlign.
 Another permanent writable location works too.
 
-Updating to 1.15.0
+Updating to 1.15.1
 
 From 1.13.9, open DockAlign, click Check for updates and choose Update now. Version 1.13.8 and older have no Update now, so update by hand this once:
 
@@ -368,6 +368,22 @@ From 1.13.9, open DockAlign, click Check for updates and choose Update now. Vers
 2. Extract the ZIP. Copy the contents of the extracted DockAlign folder into your existing DockAlign folder.
 3. Replace matching files when prompted. Keep your settings folder to preserve your calibration, controls and tuning.
 4. Open Automatic alignment and select Install or refresh for each VPX installation. For a new VPX build such as the 10.9.0 RC, browse to the new VPinballX_BGFX64.exe first. Another 10.9.0 build does not ask. It needs VPinballX_BGFX64.pdb beside it for the games list features.
+
+New in 1.15.1
+
+Two additions for the controls. Only the DockAlign app changed.
+
+Other VPX settings. A second copy of VPX that starts with its own
+settings folder, such as a streaming or test copy, never read the
+controls DockAlign saves, so a new layout did nothing there. Open
+Controls and nudge, connect the cabinet and click Other VPX settings.
+Add that copy's VPinballX.ini and click Copy controls now. After that
+DockAlign copies your buttons, plunger and nudge mappings to it every
+time you save them, and keeps a backup first.
+
+No default-layout prompt. Install or refresh stops VPX 10.9 offering
+its own default layout for the X-Arcade at launch. Run Install or
+refresh once after updating to switch it off.
 
 New in 1.15.0
 

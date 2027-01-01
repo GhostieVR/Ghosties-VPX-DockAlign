@@ -4,6 +4,14 @@ What changed in each DockAlign release. Downloads and full notes are on the [rel
 
 After any update, open **Automatic alignment → Install or refresh** for each VPX installation, and keep your `settings` folder.
 
+## 1.15.1
+
+Optional. Only the DockAlign app changed. Run **Install or refresh** once to switch off the prompt below.
+
+**Other VPX settings.** A second copy of VPX that starts with its own settings folder, such as a streaming or test copy, never read the controls DockAlign saves. **Controls and nudge → Other VPX settings** now keeps such a copy on the same buttons, plunger and nudge mappings: add its `VPinballX.ini` once and DockAlign copies them every time you save. The [guide](docs/guide.md#a-vpx-copy-with-its-own-settings-folder) has more.
+
+**No default-layout prompt.** **Install or refresh** stops VPX 10.9 offering its own default layout for the X-Arcade at launch.
+
 ## 1.15.0
 
 For Arcade2TV-XR owners who flash X-Arcade's VPX firmware, and for anyone who uses the VR games list.

@@ -405,7 +405,11 @@ sealed partial class DockAlign {
             Place(new Label{BackColor=Line},"",18,739,589,1);
             Place(new Label(),OwnsNormal()
                 ? (Is109(Root) ? "VPX 10.9" : "VPX")+"    /    Close VPX before saving."
-                : "Changes apply to tables launched through DockAlign.",18,750,589,24);
+                : "Changes apply to tables launched through DockAlign.",18,750,410,24);
+            var others=new Button{Name="OtherVpx"};
+            Place(others,"Other VPX settings...",437,744,170,28);
+            others.Click+=(s,e)=>OtherProfilesDialog(this);
+            help.SetToolTip(others,"For a copy of VPX started with its own settings folder. DockAlign copies your saved controls to the files listed here.");
             var cancel = new Button { DialogResult = DialogResult.Cancel };
             Place(cancel, "Cancel", 333, 776, 108, 36);
             CancelButton = cancel;

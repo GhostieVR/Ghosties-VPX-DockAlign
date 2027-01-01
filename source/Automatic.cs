@@ -187,6 +187,20 @@ sealed partial class DockAlign {
         }else text=Put(text,"PlayerVR","ControllerLockbarScale","1");
         return Put(text,"PlayerVR","ControllerCabYOffset","0");
     }
+    // VPX 10.9 offers its own default layout for a controller it has not seen, in a dialog at launch,
+    // unless Device.<id>.NoAutoLayout is set. With the X-Arcade chosen, DockAlign owns the cabinet's
+    // layout, so the offer is switched off for the cabinet: every port of it the profile already
+    // names, and the one id its VPX firmware (v1.03) has, so the first launch after flashing is quiet too.
+    const string XrVpxKnownId="SDLJoy_03004637be320000a020000000000000_1";
+    static string QuietCabinetPrompt(string text){
+        if(GenericMode)return text;
+        var ids=Regex.Matches(text,@"SDLJoy_[0-9a-f]{32}_[1-9]\d*").Cast<Match>().Select(m=>m.Value)
+            .Where(id=>XR.Matches(id.Substring(7,24)) || XR.SecondaryPorts.Contains(id.Substring(7,24)))
+            .Concat(new[]{XrVpxKnownId}).Distinct().ToArray();
+        foreach(string id in ids)
+            if(Read(text,"Input","Device."+id+".NoAutoLayout")!="1")text=Put(text,"Input","Device."+id+".NoAutoLayout","1");
+        return text;
+    }
     static string NormalText(string old,bool newer,string marker) {
         string bom=Bytes.GetString(Encoding.UTF8.GetPreamble());
         bool marked=old.StartsWith(bom,StringComparison.Ordinal);
@@ -195,7 +209,7 @@ sealed partial class DockAlign {
             Path.GetFileNameWithoutExtension(marker),File.ReadAllText(marker).Trim());
         // Keep normal VR detection, graphics, audio and table paths.
         string action=Read(text,"Input","Mapping.VRControllerCalibration");
-        if(newer)CheckAlignmentBinding(text);
+        if(newer){CheckAlignmentBinding(text);text=QuietCabinetPrompt(text);}
         if(!action.Split('|').Any(x=>x.Trim()=="OpenXR;12"))
             text=Put(text,"Input","Mapping.VRControllerCalibration","OpenXR;12"+(action.Length==0?"":" | "+action));
         text=AlignmentSettings(text,newer);

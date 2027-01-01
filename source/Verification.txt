@@ -1,3 +1,33 @@
+1.15.1, December 31, 2026
+
+Packaging. Built in DockAlign-1.15.1-rc from the 1.15.0 sources (1.15.0
+was published the same day). Source changes are in Purple.cs,
+ControlSetup.cs, Automatic.cs and ControlsTest.cs only, so only
+DockAlign.exe differs in behaviour; it reports 1.15.1.0. The layer and
+plugin are the 1.15.0 files.
+
+Other VPX settings (Purple.cs MirrorInput, MirrorOthers). Files listed
+in settings\other-vpx-settings.txt get the Mapping.*, Device.* and
+Devices lines of [Input] from the profile just saved, after every save
+that goes through SaveControlFiles (controls, plunger, nudge
+and on demand from the dialog. The rest of each file is kept,
+in its own line endings, and the old file is saved as
+settings\before-other-<time>-<n>.ini. A file that cannot be written is
+reported and does not undo the save. Reason: the owner's streaming copy
+of VPX starts with -PrefPath and still had only the purple-mode device
+mapped after the firmware change. ControlsTest covers the text merge
+(copy, keep the rest, twice, no [Input] section). The dialog and the
+automatic copy after a save were not exercised by a test; the owner's
+streaming file was first fixed by hand with the same merge.
+
+Default-layout prompt (Automatic.cs QuietCabinetPrompt). On Install or
+refresh for 10.9, with the X-Arcade chosen, Device.<id>.NoAutoLayout is
+set to 1 for every X-Arcade port the profile names and for the one id
+the VPX firmware v1.03 has. VPX checks that flag before it proposes a
+layout (InputManager.cpp, pending layout apply). A later firmware with
+another product name would have another id and would be asked once.
+Not watched in VPX: the owner had already ticked "don't ask again".
+
 1.15.0, December 31, 2026
 
 Packaging. Built in DockAlign-1.15.0-rc from the 1.14.1 sources (1.14.1

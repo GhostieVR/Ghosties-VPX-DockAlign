@@ -144,6 +144,113 @@ sealed partial class DockAlign {
             return (marked?bom:"")+WriteSlot(text,id);
         }
     }
+    // Other VPX settings files.
+    // A VPX copy started with its own settings folder (-PrefPath or -Ini) never reads the profile
+    // DockAlign writes, so a changed layout did nothing there (the owner's streaming copy, 31 Dec 2026).
+    // Each file listed in settings\other-vpx-settings.txt gets the same controls after every save:
+    // the Mapping.*, Device.* and Devices lines of [Input]. Everything else in the file is left alone.
+    static string OtherProfilesFile {get{return Path.Combine(Data,"other-vpx-settings.txt");}}
+    static string[] OtherProfiles(){
+        return File.Exists(OtherProfilesFile)?File.ReadAllLines(OtherProfilesFile).Select(l=>l.Trim()).Where(l=>l.Length>0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray():new string[0];
+    }
+    static string InputKeyOf(string line){
+        int eq=line.IndexOf('=');
+        if(eq<=0)return null;
+        string key=line.Substring(0,eq).Trim();
+        return key.StartsWith("Mapping.",StringComparison.OrdinalIgnoreCase) || key.StartsWith("Device.",StringComparison.OrdinalIgnoreCase) ||
+            key.Equals("Devices",StringComparison.OrdinalIgnoreCase)?key:null;
+    }
+    static int[] InputSection(string[] lines){
+        int start=Array.FindIndex(lines,l=>l.Trim().Equals("[Input]",StringComparison.OrdinalIgnoreCase));
+        if(start<0)return null;
+        int end=Array.FindIndex(lines,start+1,l=>l.TrimStart().StartsWith("["));
+        return new[]{start,end<0?lines.Length:end};
+    }
+    // The target's text with the source's controls in place of its own.
+    static string MirrorInput(string source,string target){
+        string[] from=source.Replace("\r\n","\n").Split('\n');
+        int[] span=InputSection(from);
+        if(span==null)throw new InvalidDataException("The controls to copy have no [Input] section.");
+        var controls=from.Skip(span[0]+1).Take(span[1]-span[0]-1).Where(l=>InputKeyOf(l)!=null).Select(l=>l.Trim()).ToList();
+        string newline=target.Contains("\r\n") || target.Length==0?"\r\n":"\n";
+        var to=target.Replace("\r\n","\n").Split('\n').ToList();
+        int[] there=InputSection(to.ToArray());
+        if(there==null){
+            while(to.Count>0 && to[to.Count-1].Trim().Length==0)to.RemoveAt(to.Count-1);
+            to.Add("[Input]");to.AddRange(controls);to.Add("");
+            return String.Join(newline,to);
+        }
+        int at=-1;
+        for(int i=there[1]-1;i>there[0];i--)if(InputKeyOf(to[i])!=null){to.RemoveAt(i);at=i;there[1]--;}
+        if(at<0){
+            // No controls there yet: after the section's last line that has text.
+            at=there[1];
+            while(at>there[0]+1 && to[at-1].Trim().Length==0)at--;
+        }
+        to.InsertRange(at,controls);
+        return String.Join(newline,to);
+    }
+    // Copies the controls to every listed file. Returns what happened, one line per file; failed is set if any could not be written.
+    static string MirrorOthers(string source,out bool failed){
+        failed=false;
+        var notes=new List<string>();
+        string stamp=DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",Inv);
+        int n=0;
+        foreach(string path in OtherProfiles()){
+            n++;
+            try{
+                if(!File.Exists(path))throw new FileNotFoundException("File not found.");
+                string old=File.ReadAllText(path,Bytes),next=MirrorInput(source,old);
+                if(next==old){notes.Add("Already matches: "+path);continue;}
+                Write(Path.Combine(Data,"before-other-"+stamp+"-"+n+".ini"),old,Bytes);
+                Write(path,next,Bytes);
+                notes.Add("Updated: "+path);
+            }catch(Exception error){failed=true;notes.Add("Not updated: "+path+" ("+error.Message+")");}
+        }
+        return String.Join("\n",notes);
+    }
+    static void OtherProfilesDialog(Form owner){
+        using(var f=new Form{Text=Brand+"   /   Other VPX settings",Font=owner.Font,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(600,330)}){
+            var note=new Label{Text="Do you start a copy of VPX with its own settings folder, such as a streaming or test copy? It does not read the controls DockAlign saves. Add its VPinballX.ini here and DockAlign copies your buttons, plunger and nudge mappings to it every time you save them. A backup is kept in DockAlign's settings folder.",Bounds=new Rectangle(18,14,564,84)};
+            var list=new ListBox{Name="OtherList",Bounds=new Rectangle(18,102,564,130),HorizontalScrollbar=true};
+            var result=new Label{Name="OtherResult",Bounds=new Rectangle(18,238,564,40),ForeColor=Muted,AutoEllipsis=true};
+            var add=new Button{Text="Add...",Bounds=new Rectangle(18,284,96,34)};
+            var remove=new Button{Text="Remove",Bounds=new Rectangle(122,284,96,34)};
+            var copy=new Button{Text="Copy controls now",Bounds=new Rectangle(226,284,170,34)};
+            var close=new Button{Text="Close",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(486,284,96,34)};
+            Action reload=()=>{list.Items.Clear();foreach(string p in OtherProfiles())list.Items.Add(p);remove.Enabled=copy.Enabled=list.Items.Count>0;};
+            Action<IEnumerable<string>> store=paths=>{Directory.CreateDirectory(Data);Write(OtherProfilesFile,String.Join("\r\n",paths),Bytes);reload();};
+            add.Click+=(s,e)=>{
+                using(var pick=new OpenFileDialog{Title="Choose the other copy's VPinballX.ini",Filter="VPX settings (VPinballX.ini)|VPinballX.ini|Settings files (*.ini)|*.ini",CheckFileExists=true}){
+                    if(pick.ShowDialog(f)!=DialogResult.OK)return;
+                    string path=Path.GetFullPath(pick.FileName);
+                    bool own=new[]{PrivateIni,GlobalProfile(true),GlobalProfile(false)}.Any(p=>String.Equals(Path.GetFullPath(p),path,StringComparison.OrdinalIgnoreCase)) ||
+                        path.StartsWith(Path.GetFullPath(Data)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+                    if(own){result.Text="DockAlign already saves to that file.";return;}
+                    store(OtherProfiles().Concat(new[]{path}));
+                    result.Text="Added. Click Copy controls now to bring it up to date.";
+                }
+            };
+            remove.Click+=(s,e)=>{
+                if(list.SelectedItem==null){result.Text="Select a file to remove from the list. The file itself is not touched.";return;}
+                string gone=(string)list.SelectedItem;
+                store(OtherProfiles().Where(p=>!String.Equals(p,gone,StringComparison.OrdinalIgnoreCase)));
+                result.Text="Removed from the list. The file itself was not changed.";
+            };
+            copy.Click+=(s,e)=>{
+                try{
+                    RequireClosed();
+                    bool failed;
+                    result.Text=MirrorOthers(InitialSettings(ControlSource),out failed);
+                }catch(Exception error){result.Text=error.Message;}
+            };
+            f.Controls.AddRange(new Control[]{note,list,result,add,remove,copy,close});
+            f.CancelButton=close;Style(f,copy);reload();
+            f.ShowDialog(owner);
+        }
+    }
     static void SaveControlFiles(Dictionary<string,string> changes,Dictionary<string,string> originals){
         var done=new Stack<string>();
         try{
@@ -163,6 +270,14 @@ sealed partial class DockAlign {
             }catch{failures.Add(path);}
             if(failures.Count>0)throw new IOException(error.Message+" Check backups for "+String.Join(", ",failures));
             throw;
+        }
+        // The save itself is done. Other VPX copies follow; one that cannot be written is reported, not fatal.
+        if(OtherProfiles().Length>0){
+            string direct=changes.Keys.FirstOrDefault(k=>k.EndsWith("VPinballX.ini",StringComparison.OrdinalIgnoreCase) && k!=PrivateIni);
+            string source=direct!=null?changes[direct]:changes.ContainsKey(PrivateIni)?changes[PrivateIni]:null;
+            bool failed=false;
+            string note=source==null?"":MirrorOthers(source,out failed);
+            if(failed)MessageBox.Show("Your controls are saved, but another VPX settings file could not be updated.\n\n"+note,Brand,MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     static void SaveTune(string id,NudgeTune tune,string expected,MotionSettings motion){

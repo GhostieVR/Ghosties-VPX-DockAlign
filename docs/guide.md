@@ -441,7 +441,15 @@ Read the map from the player's side. **L** and **R** identify the two button ban
 
 Click a position on the live map or double-click a row in setup to change its VPX actions. Use **Learn selected input** if a physical button sends a different signal than expected. Hover over the setup controls for help.
 
+### A VPX copy with its own settings folder
+
+Some people keep a second copy of VPX that starts with its own settings folder, for streaming or testing (a shortcut with `-PrefPath` or `-Ini`). That copy never reads the controls DockAlign saves, so a new layout does nothing there.
+
+From 1.15.1, open **Controls and nudge**, connect the cabinet and click **Other VPX settings...**. Add that copy's `VPinballX.ini` and click **Copy controls now**. From then on DockAlign copies your buttons, plunger and nudge mappings to every file on the list each time you save them, and keeps a backup of the file in its settings folder first. Only the control mappings are copied. Graphics, sound, tilt angle and everything else in that file stay as they are. **Remove** takes a file off the list without touching it.
+
 ### If VPX applied its own controller defaults
+
+From 1.15.1, **Install or refresh** switches this offer off for the X-Arcade, so a cabinet that DockAlign has set up is not asked again. The rest of this section is for a layout that was already accepted.
 
 VPX 10.9 sees each port of the X-Arcade as an Xbox 360 controller. When it meets one it has not seen, it offers to apply default controls for that pad. This can happen again after a driver or VPX update changes how the cabinet identifies itself. Accepting the offer adds VPX's pad layout on top of the cabinet's. Some buttons then do two things. **Play** in the games list can also step to the previous game, so the wrong table launches.
 

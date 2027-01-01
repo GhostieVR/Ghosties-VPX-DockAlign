@@ -500,6 +500,20 @@ class ControlsTest {
                     "swapping the default layouts back and forth leaves nothing behind");
                 Check(!cabinetLines(dockAgain).Contains("MouseLeft") && !cabinetLines(dockAgain).Contains(vpxId+";0 & ") && !cabinetLines(toVpx).Contains(vpxId+";8 & "),
                     "no Alt combination or action of the other layout survives a swap");
+                // Other VPX settings files: the controls are copied, everything else in the file stays.
+                Func<string,string,string,string> rd=(iniText,sec,key)=>(string)run("Read",new object[]{iniText,sec,key});
+                string otherFile="[Player]\r\nSound = 1\r\n[Input]\r\nMapping.LeftFlipper = Key;1\r\nKeep = yes\r\nDevice.Old.Name = gone\r\nDevices = Key\r\n\r\n[PlayerVR]\r\nScale = 2\r\n";
+                string mirrored=(string)run("MirrorInput",new object[]{dockOnce,otherFile});
+                Check(cabinetLines(mirrored)==cabinetLines(dockOnce) && rd(mirrored,"Input","Keep")=="yes" && rd(mirrored,"Player","Sound")=="1" &&
+                    rd(mirrored,"PlayerVR","Scale")=="2" && rd(mirrored,"Input","Device.Old.Name")=="" && !mirrored.Contains("Key;1\r\n") &&
+                    rd(mirrored,"Input","Device."+vpxId+".NoAutoLayout")=="1" && mirrored.Contains("\r\n") && !mirrored.Replace("\r\n","").Contains("\n"),
+                    "another VPX settings file gets the controls and keeps the rest");
+                Check((string)run("MirrorInput",new object[]{dockOnce,mirrored})==mirrored,"copying the controls twice changes nothing");
+                string created=(string)run("MirrorInput",new object[]{dockOnce,"[Player]\nSound = 1\n"});
+                Check(cabinetLines(created)==cabinetLines(dockOnce) && rd(created,"Player","Sound")=="1" && !created.Contains("\r"),"a file with no [Input] section gets one, in its own line endings");
+                string quiet=(string)run("QuietCabinetPrompt",new object[]{"[Input]\r\nDevices = Key;SDLJoy_0300fa675e0400008e0200003e037801_1;SDLJoy_050057564c050000e60c000000006800_1\r\n"});
+                Check(rd(quiet,"Input","Device.SDLJoy_0300fa675e0400008e0200003e037801_1.NoAutoLayout")=="1" && rd(quiet,"Input","Device."+vpxId+".NoAutoLayout")=="1" &&
+                    rd(quiet,"Input","Device.SDLJoy_050057564c050000e60c000000006800_1.NoAutoLayout")=="","VPX's default-layout offer is switched off for the cabinet only");
                 // Pictures of VPX's layout on the live map and in the editor.
                 using(var list=new ListView())using(var bar=new ProgressBar())
                 using(var map=(Form)Activator.CreateInstance(app.GetNestedType("Cabinet",BindingFlags.NonPublic),
